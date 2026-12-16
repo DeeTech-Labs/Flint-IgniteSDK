@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <flint/resources.h>
 #include <iostream>
@@ -32,7 +34,39 @@ struct MemorySource {
         reads = readBytes = bitmapReads = 0;
     }
 };
+static void checkRoundedFill() {
+    using namespace FlintRender;
+    constexpr int width = 29, height = 21;
+    constexpr uint16_t ink = 0x1da7, background = 0x745e;
+    constexpr Bounds shapes[] = {{0, 0, 28, 20}, {1, 2, 17, 17}, {-5, -6, 23, 21},
+        {8, 4, 25, 24}, {5, 8, 1, 6}, {9, 2, 8, 0}, {0, 0, 640, 640}};
+    constexpr Bounds clips[] = {{0, 0, width, height}, {-2, 2, 14, 16}, {10, 8, 9, 5},
+        {19, 15, 17, 12}, {0, 0, 1, 1}, {27, 0, 1, 19}, {20, 14, 0, 2}};
+    std::array<uint16_t, width * height> pixels;
+    for (const bool swapped : {false, true})
+        for (const auto &box : shapes)
+            for (const auto &clip : clips)
+                for (int radius : {0, 1, 2, 3, 5, 8, 10, 65535}) {
+                    pixels.fill(background);
+                    Canvas canvas(pixels.data(), width, height, swapped);
+                    canvas.clip = clip;
+                    canvas.fill(box.x, box.y, box.w, box.h, ink, radius);
+                    const int r = std::min({radius, box.w / 2, box.h / 2});
+                    for (int y = 0; y < height; ++y)
+                        for (int x = 0; x < width; ++x) {
+                            const int u = x - box.x, v = y - box.y;
+                            const int dx = std::max(0, r - 1 - std::min(u, box.w - 1 - u));
+                            const int dy = std::max(0, r - 1 - std::min(v, box.h - 1 - v));
+                            const bool covered = x >= clip.x && x < clip.x + clip.w &&
+                                y >= clip.y && y < clip.y + clip.h && u >= 0 && u < box.w &&
+                                v >= 0 && v < box.h && (!r || dx * dx + dy * dy < r * r);
+                            CHECK(pixels[y * width + x] ==
+                                (covered ? (swapped ? swap(ink) : ink) : background));
+                        }
+                }
+}
 int main() {
+    checkRoundedFill();
     Writer font;
     font.n(0x46474c46);
     font.n(2, 2);
