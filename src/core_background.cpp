@@ -629,6 +629,11 @@ Error Core::ipcCall(HostBinding &host, const IpcRequest &request, IpcReply &repl
         return Error::quota_exceeded;
     if (b.nextTicket >= uint64_t(INT64_MAX))
         return Error::resource_exhausted;
+    auto &inbox = host.service ? b.slots[host.slot].inbox : b.foreground;
+    if (inbox.owner != host.key)
+        inbox.reset(host.key);
+    if (!inbox.hasRoom())
+        return Error::quota_exceeded;
     Writer writer;
     writer.n(0x31535046);
     writer.n(state->publisher, 8);
@@ -647,6 +652,7 @@ Error Core::ipcCall(HostBinding &host, const IpcRequest &request, IpcReply &repl
         host.key, std::string(package), std::move(writer.data), ++b.nextTicket, state->revision});
     if (!b.flush)
         return Error::resource_exhausted;
+    inbox.flushReserved = true;
     reply.ticket = b.nextTicket;
     return Error::ok;
 }
@@ -738,19 +744,23 @@ bool Core::backgroundTick(uint64_t at) {
     }
     if (b.flush && !install_) {
         auto pending = std::move(b.flush);
-        auto *owner = binding(pending->owner);
-        if (owner && caller(*owner).active && authorize(*owner, "storage.private") == Error::ok) {
-            const auto success = writeAtomic(
-                packages_.root() + "/shared-" + pending->package + ".bin", pending->data);
-            b.lastFlush = at;
-            b.flushed = true;
-            IpcEvent event;
-            event.kind = IpcEventKind::persisted;
-            event.ticket = pending->ticket;
-            event.revision = pending->revision;
-            event.error = success ? Error::ok : Error::io_error;
-            auto &queue = owner->service ? b.slots[owner->slot].inbox : b.foreground;
-            (void)queue.push(event);
+        if (auto *owner = binding(pending->owner)) {
+            auto &inbox = owner->service ? b.slots[owner->slot].inbox : b.foreground;
+            if (inbox.owner == pending->owner) {
+                inbox.flushReserved = false;
+                if (caller(*owner).active && authorize(*owner, "storage.private") == Error::ok) {
+                    const auto success = writeAtomic(
+                        packages_.root() + "/shared-" + pending->package + ".bin", pending->data);
+                    b.lastFlush = at;
+                    b.flushed = true;
+                    IpcEvent event;
+                    event.kind = IpcEventKind::persisted;
+                    event.ticket = pending->ticket;
+                    event.revision = pending->revision;
+                    event.error = success ? Error::ok : Error::io_error;
+                    (void)inbox.push(event);
+                }
+            }
         }
     }
     // Loading an autostart VM (or flushing state) can advance the clock during

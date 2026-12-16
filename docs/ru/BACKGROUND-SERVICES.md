@@ -45,7 +45,7 @@ local ticket, error = ignite.state.flush()
 
 Shared state содержит до 16 keys. Commit принимает 1..8 изменений: проверяет весь batch, capacity и ожидаемую revision до любой модификации, затем применяет всё атомарно в RAM. Конфликт revision — `conflict` (16); недопустимый batch не применяется частично. Чтение/commit/messages не пишут Flash.
 
-`flush()` ставит bounded asynchronous snapshot в очередь и возвращает ticket; это не подтверждение записи. Итог приходит в `persisted`. Один global flush обслуживается за раз; между попытками — минимум model `minFlushMs`, по умолчанию 60000 ms, для всех packages вместе. Installation имеет приоритет перед flush. Состояние сохраняется атомарно с integrity check; это не доказательство устойчивости при отключении питания на конкретной Flash.
+`flush()` ставит bounded asynchronous snapshot в очередь и возвращает ticket; это не подтверждение записи. Итог приходит в `persisted`. Для принятого ticket резервируется один из восьми слотов inbox, пока результат не поставлен в очередь. Если места уже нет, `flush()` возвращает `quota_exceeded` без записи. Один global flush обслуживается за раз; между попытками — минимум model `minFlushMs`, по умолчанию 60000 ms, для всех packages вместе. Installation имеет приоритет перед flush. Состояние сохраняется атомарно с integrity check; это не доказательство устойчивости при отключении питания на конкретной Flash.
 
 Пример thermometer-service хранит latest temperature/humidity/status и ring из шести пар readings: 12 history keys плюс latest/status/history_next дают максимум 16 keys. Каждый sample обновляет шесть keys одним atomic commit. RAM history ограничена; flush запрашивается не чаще 60 секунд. Нет записи на каждый sample и нет неограниченного журнала.
 
