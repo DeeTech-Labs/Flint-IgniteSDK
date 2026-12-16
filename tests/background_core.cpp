@@ -6,10 +6,22 @@
 #include <iostream>
 #include <map>
 #include <memory>
+#include <new>
 
 using namespace flint;
 namespace fs = std::filesystem;
 #define CHECK(x) do { if (!(x)) { std::cerr << __LINE__ << ": " #x "\n"; std::exit(1); } } while (false)
+static bool trackNothrowAllocations = false;
+static size_t nothrowBytes = 0;
+void *operator new(std::size_t size, const std::nothrow_t &) noexcept {
+    if (trackNothrowAllocations)
+        nothrowBytes += size;
+    try {
+        return ::operator new(size);
+    } catch (const std::bad_alloc &) {
+        return nullptr;
+    }
+}
 static std::string fileBytes(const fs::path &path) {
     std::ifstream input(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
@@ -333,5 +345,27 @@ int main(int argc, char **argv) {
     h.tick();
     const auto paired = h.rows();
     CHECK(paired.at(busyA).callbacks == 1 && paired.at(busyB).callbacks == 1);
+    // A configured pool that cannot hold the fixed infrastructure is not admitted.
+    // Compare it with background support disabled to isolate the bootstrap allocation.
+    Platform minimal = h.platform;
+    minimal.background.maxServices = 0;
+    const auto bootstrapBytes = [&](Platform platform) {
+        Core core((h.root / "bootstrap").string(), h.factory, std::move(platform));
+        nothrowBytes = 0;
+        trackNothrowAllocations = true;
+        const auto error = core.begin();
+        trackNothrowAllocations = false;
+        CHECK(error == Error::ok);
+        CHECK(core.runtime().state() == State::active);
+        return nothrowBytes;
+    };
+    const auto withoutBackground = bootstrapBytes(minimal);
+    minimal.background.maxServices = 1;
+    minimal.background.memoryBytes = 1;
+    const auto withTinyPool = bootstrapBytes(minimal);
+    if (withTinyPool != withoutBackground)
+        std::cerr << "Background bootstrap bytes (disabled / tiny pool): "
+                  << withoutBackground << " / " << withTinyPool << '\n';
+    CHECK(withTinyPool == withoutBackground);
     std::cout << "Background Core permissions, ownership, lifecycle, budgets, IPC, persistence and updates passed\n";
 }

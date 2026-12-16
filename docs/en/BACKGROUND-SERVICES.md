@@ -24,7 +24,7 @@ Closing UI or switching packages leaves services running. Pause/stop/revoke, upd
 
 ## One bounded service pool
 
-Model/host `Platform.background` configures maximum count, RAM pool, instruction/native/wall budgets, quantum and minimum intervals. SDK hard maximum is 4; models can allow fewer or zero. Accounting includes infrastructure, VM reservations, shared state and pending flush; admission also checks available memory. `resource_exhausted` preserves an already running UI/other service. Foreground reserve remains separate.
+Model/host `Platform.background` configures maximum count, RAM pool, instruction/native/wall budgets, quantum and minimum intervals. SDK hard maximum is 4; models can allow fewer or zero. Accounting includes infrastructure, VM reservations, shared state and pending flush; admission also checks available memory. The fixed infrastructure is not allocated if it alone would exceed the configured pool. `resource_exhausted` preserves an already running UI/other service. Foreground reserve remains separate.
 
 All services share a **fixed** instruction/native/wall pool per monotonic window. Adding VMs does not multiply it. Ready instances rotate, at most one callback batch per Core pass. Only dispatching a batch advances the rotation. Before consuming events, the Core reserves the service's declared instruction budget and the model's native-call quantum, then refunds unused tokens. Wake scheduling uses the same limits: a service need not wait for the full model instruction ceiling if its own budget fits. Insufficient global tokens defer execution until replenishment, without busy polling or faulting the service. All callbacks of one dispatch share its allowance.
 
