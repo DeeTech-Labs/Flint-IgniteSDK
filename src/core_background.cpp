@@ -438,30 +438,40 @@ bool Core::foregroundEventsPending() const {
     return background_ && background_->foreground.owner == foregroundBinding_.key &&
         background_->foreground.count;
 }
+Core::BackgroundState::Dispatch Core::BackgroundState::nextDispatch(
+    uint64_t at, const BackgroundPolicy &policy, const sensors::Broker &broker) const {
+    Dispatch next;
+    for (size_t attempt = 0; attempt < slots.size(); ++attempt) {
+        const auto index = (cursor + attempt) % slots.size();
+        const auto &slot = slots[index];
+        if (!slot.runtime || records[slot.record].info.state != ServiceState::running)
+            continue;
+        const auto ready = slot.inbox.count
+            ? uint64_t(0)
+            : std::min(slot.runtime->nextWake(), broker.nextWake(slot.host.key));
+        if (ready > at) {
+            next.wake = std::min(next.wake, ready);
+            continue;
+        }
+        // The model's instruction quantum is a ceiling, not every service's reservation.
+        const bool fits = instructions >= slot.runtime->component().budget.instructions &&
+            nativeCalls >= policy.quantumNativeCalls && wallUs;
+        if (!fits && !needsRefill(at))
+            return {slots.size(), std::min(next.wake, nextWindow)};
+        return {index, ready};
+    }
+    return next;
+}
 uint64_t Core::backgroundNextWake() const {
     if (!background_)
         return UINT64_MAX;
     const auto &b = *background_;
-    uint64_t next = UINT64_MAX;
     if (b.autostartPending || b.flush || foregroundEventsPending())
         return 0;
     for (const auto &state : b.shared)
         if (state && state->pending)
             return 0;
-    const auto now = platform_.monotonic();
-    const bool budget = b.nextWindow <= now ||
-        (b.instructions >= platform_.background.quantumInstructions &&
-            b.nativeCalls >= platform_.background.quantumNativeCalls && b.wallUs);
-    for (const auto &slot : b.slots)
-        if (slot.runtime && b.records[slot.record].info.state == ServiceState::running) {
-            auto ready = slot.inbox.count
-                ? uint64_t(0)
-                : std::min(slot.runtime->nextWake(), sensors_.nextWake(slot.host.key));
-            if (!budget && ready <= now)
-                ready = b.nextWindow;
-            next = std::min(next, ready);
-        }
-    return next;
+    return b.nextDispatch(platform_.monotonic(), platform_.background, sensors_).wake;
 }
 } // namespace flint
 
@@ -745,28 +755,20 @@ bool Core::backgroundTick(uint64_t at) {
     // Loading an autostart VM (or flushing state) can advance the clock during
     // this pass. Dispatch must not precede the VM's freshly initialized clock.
     at = platform_.monotonic();
-    if (at >= b.nextWindow || at < b.windowAt) {
+    if (b.needsRefill(at)) {
         b.windowAt = at;
         b.nextWindow = at > UINT64_MAX - policy.windowMs ? UINT64_MAX : at + policy.windowMs;
         b.instructions = policy.instructionsPerWindow;
         b.nativeCalls = policy.nativeCallsPerWindow;
         b.wallUs = policy.wallUsPerWindow;
     }
-    // Foreground/input and install operations have already run. Reserve a whole quantum
-    // before consuming events; lack of global tokens defers work rather than faulting it.
-    for (size_t attempt = 0; attempt < b.slots.size(); ++attempt) {
-        const auto index = b.cursor++ % b.slots.size();
+    // Only a dispatched batch consumes a turn. Extra Core passes while throttled must
+    // leave the next ready service first in line for the next window.
+    const auto index = b.nextDispatch(at, policy, sensors_).index;
+    if (index != b.slots.size()) {
+        b.cursor = (index + 1) % b.slots.size();
         auto &slot = b.slots[index];
-        if (!slot.runtime || b.records[slot.record].info.state != ServiceState::running)
-            continue;
-        const auto ready = slot.inbox.count
-            ? uint64_t(0)
-            : std::min(slot.runtime->nextWake(), sensors_.nextWake(slot.host.key));
-        if (ready > at)
-            continue;
         const auto instructions = slot.runtime->component().budget.instructions;
-        if (b.instructions < instructions || b.nativeCalls < policy.quantumNativeCalls || !b.wallUs)
-            break;
         b.instructions -= instructions;
         b.nativeCalls -= policy.quantumNativeCalls;
         const auto start = platform_.microseconds();
@@ -795,8 +797,6 @@ bool Core::backgroundTick(uint64_t at) {
             const std::string package = info.package.data();
             faultService(package, result);
         }
-        // At most one service callback batch per Core pass, rotating ready services.
-        break;
     }
     return false; // Background callbacks never request rendering or wake the display.
 }

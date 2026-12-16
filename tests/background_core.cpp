@@ -308,5 +308,30 @@ int main(int argc, char **argv) {
         CHECK(row.state == ServiceState::running && row.reserved == 49152);
         CHECK(row.used <= row.reserved && row.peak <= row.reserved && row.callbacks > 0);
     }
+    // One dispatch per window, plus one foreground-driven pass after the budget runs out.
+    // A deferred attempt must not consume a worker's turn in the next window.
+    h.platform.background.nativeCallsPerWindow = h.platform.background.quantumNativeCalls;
+    h.reboot();
+    for (const auto &id : {busyA, busyB})
+        CHECK(h.core->startService(id, "worker") == Error::ok);
+    for (unsigned window = 0; window < 4; ++window) {
+        h.tick(2, h.platform.background.windowMs);
+        CHECK(h.core->nextWake() > h.now);
+    }
+    const auto rotations = h.rows();
+    CHECK(rotations.at(busyA).callbacks == 2 && rotations.at(busyB).callbacks == 2);
+
+    // The model ceiling is higher than the workers' requested instruction budgets.
+    // The second worker can run immediately on the credits left by the first.
+    h.platform.background.nativeCallsPerWindow = 64;
+    h.platform.background.instructionsPerWindow = h.platform.background.quantumInstructions = 8192;
+    h.reboot();
+    for (const auto &id : {busyA, busyB})
+        CHECK(h.core->startService(id, "worker") == Error::ok);
+    h.tick(1, h.platform.background.windowMs);
+    CHECK(h.core->nextWake() <= h.now);
+    h.tick();
+    const auto paired = h.rows();
+    CHECK(paired.at(busyA).callbacks == 1 && paired.at(busyB).callbacks == 1);
     std::cout << "Background Core permissions, ownership, lifecycle, budgets, IPC, persistence and updates passed\n";
 }

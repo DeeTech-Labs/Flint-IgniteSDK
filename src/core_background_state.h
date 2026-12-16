@@ -54,6 +54,15 @@ struct Core::BackgroundState {
         Inbox inbox;
         size_t record{};
     };
+    struct Dispatch {
+        size_t index{MaxBackgroundServices};
+        uint64_t wake{UINT64_MAX};
+    };
+    bool needsRefill(uint64_t at) const {
+        return at >= nextWindow || at < windowAt;
+    }
+    Dispatch nextDispatch(uint64_t at, const BackgroundPolicy &policy,
+        const sensors::Broker &broker) const;
     struct Shared {
         std::array<char, 65> package{};
         uint64_t publisher{}, revision{};
