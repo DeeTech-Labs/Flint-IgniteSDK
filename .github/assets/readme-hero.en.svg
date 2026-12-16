@@ -1,6 +1,122 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="340" viewBox="0 0 1280 340" role="img" aria-labelledby="title desc">
-<title id="title">Flint IgniteSDK</title><desc id="desc">One platform. More possibilities.</desc>
-<defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#171b20"/><stop offset="1" stop-color="#24201d"/></linearGradient><radialGradient id="glow"><stop stop-color="#f57a32" stop-opacity=".18"/><stop offset="1" stop-color="#f57a32" stop-opacity="0"/></radialGradient><linearGradient id="disc" x2="1" y2="1"><stop stop-color="#322b25"/><stop offset="1" stop-color="#1d1c1b"/></linearGradient><pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0v32" fill="none" stroke="#fff" stroke-opacity=".025"/></pattern><clipPath id="clip"><rect x="1" y="1" width="1278" height="338" rx="20"/></clipPath></defs>
-<g clip-path="url(#clip)"><rect width="1280" height="340" fill="url(#bg)"/><rect width="1280" height="340" fill="url(#grid)"/><ellipse cx="1040" cy="145" rx="370" ry="320" fill="url(#glow)"/><path d="M64 63h28" stroke="#ff873e" stroke-width="3"/>
-<g font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif"><text x="108" y="68" fill="#c8ad98" font-size="12" font-weight="600" letter-spacing="3">DEVELOPER TOOLS / C++20</text><text x="61" y="159" fill="#faf5ee" font-size="62" font-weight="700" letter-spacing="-2">Flint IgniteSDK</text><text x="64" y="207" fill="#c5bcb2" font-size="23">One platform. More possibilities.</text><text x="64" y="283" fill="#8e8a85" font-size="13" letter-spacing="1">FLINT ECOSYSTEM</text><text x="245" y="283" fill="#a7a09a" font-size="13">/</text><text x="265" y="283" fill="#c6b8aa" font-size="13">by DeeTech Labs</text><rect x="896" y="68" width="224" height="184" rx="18" fill="url(#disc)" stroke="#65503f"/><path d="m957 128-27 30 27 30m100-60 27 30-27 30m-39-80-20 100" stroke="#ff9c5c" stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M922 227h172" stroke="#4e4034"/><circle cx="922" cy="227" r="3" fill="#e6b186"/><text x="1008" y="303" text-anchor="middle" fill="#b9a38f" font-size="11" letter-spacing="3">BUILD · VALIDATE · RUN</text></g></g><rect x=".5" y=".5" width="1279" height="339" rx="20" stroke="#69625c" stroke-opacity=".35" fill="none"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="510" viewBox="0 0 1200 510" role="img" aria-labelledby="title desc">
+  <title id="title">Flint IgniteSDK</title>
+  <desc id="desc">JSON and Lua sources are compiled into an .ignit package that runs in the Runtime.</desc>
+  <defs>
+    <linearGradient id="base" x2="1" y2="1">
+      <stop stop-color="#14171d"/><stop offset=".6" stop-color="#1e2025"/><stop offset="1" stop-color="#2b211e"/>
+    </linearGradient>
+    <radialGradient id="backlight">
+      <stop stop-color="#ef8b47" stop-opacity=".24"/><stop offset="1" stop-color="#ef8b47" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="surface" x2=".15" y2="1">
+      <stop stop-color="#343238"/><stop offset="1" stop-color="#222329"/>
+    </linearGradient>
+    <linearGradient id="featured" x2=".3" y2="1">
+      <stop stop-color="#49322b"/><stop offset=".55" stop-color="#2b2427"/><stop offset="1" stop-color="#242228"/>
+    </linearGradient>
+    <linearGradient id="edgeMetal" x2="0" y2="1">
+      <stop stop-color="#8c6e5e"/><stop offset="1" stop-color="#34353d"/>
+    </linearGradient>
+    <linearGradient id="lightMetal" x2="1" y2="1">
+      <stop stop-color="#ffe5bd"/><stop offset=".45" stop-color="#ffb272"/><stop offset="1" stop-color="#af532d"/>
+    </linearGradient>
+    <linearGradient id="brownMetal" x2="1" y2="1">
+      <stop stop-color="#c97140"/><stop offset=".48" stop-color="#a85535"/><stop offset="1" stop-color="#673c33"/>
+    </linearGradient>
+    <linearGradient id="hotMetal" x2="1" y2="1">
+      <stop stop-color="#ba5b32"/><stop offset=".5" stop-color="#e47e43"/><stop offset="1" stop-color="#f3a568"/>
+    </linearGradient>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="1" fill="#e8cfc0" opacity=".12"/>
+    </pattern>
+    <clipPath id="outer"><rect x="1" y="1" width="1198" height="508" rx="24"/></clipPath>
+  </defs>
+  <g clip-path="url(#outer)">
+    <rect width="1200" height="510" fill="url(#base)"/>
+    <ellipse cx="855" cy="271" rx="590" ry="425" fill="url(#backlight)"/>
+    <rect x="620" y="0" width="580" height="510" fill="url(#dots)"/>
+    <path d="M655 1l-207 508m302-508L544 509m326-508L666 509m332-508L796 509" fill="none" stroke="#ffe0bf" stroke-opacity=".045"/>
+    <path d="M0 458h1200M0 481h1200" stroke="#ffd5af" stroke-opacity=".06"/>
+    <path d="M67 57h31" stroke="#ffc188" stroke-width="4" stroke-linecap="round"/>
+    <g font-family="DejaVu Sans, Segoe UI, Arial, sans-serif">
+      <text x="113" y="63" fill="#f0c4a1" font-size="18" font-weight="700" letter-spacing="3.5">FLINT / DEVELOPER TOOLS</text>
+      <text x="65" y="135" fill="#fff6ee" font-size="72" font-weight="700" letter-spacing="-2">Flint IgniteSDK</text>
+      <text x="69" y="186" fill="#d9c3b6" font-size="30" font-weight="500">From source to runtime</text>
+    </g>
+    <!-- Existing IgniteSDK code mark, set into an inset metal plate. -->
+    <rect x="1001" y="52" width="132" height="112" rx="22" fill="#080b10" opacity=".45"/>
+    <rect x="996.5" y="44.5" width="132" height="112" rx="22" fill="url(#surface)" stroke="#947058"/>
+    <path d="M1011 58h32" stroke="#ddb290" stroke-opacity=".66" stroke-width="2" stroke-linecap="round"/>
+    <path d="m957 128-27 30 27 30m100-60 27 30-27 30m-39-80-20 100" transform="translate(1026 75) scale(.48) translate(-930 -108)"
+      fill="none" stroke="#ffb47b" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Ground plate, shadow and lower edges give the three stations depth. -->
+    <path d="M66 293h1068l58 183H8Z" fill="#101318" opacity=".46"/>
+    <path d="M40 470h1120" fill="none" stroke="#e9a775" stroke-opacity=".2"/>
+    <path d="M101 469h192m210 0h194m211 0h191" fill="none" stroke="#e9a775" stroke-opacity=".24" stroke-width="4" stroke-linecap="round"/>
+    <rect x="77" y="251" width="289" height="206" rx="24" fill="#101117"/>
+    <rect x="67.5" y="233.5" width="289" height="211" rx="23" fill="url(#surface)" stroke="url(#edgeMetal)"/>
+    <path d="M91 234h241" stroke="#e2b795" stroke-opacity=".48"/>
+    <rect x="426" y="235" width="351" height="230" rx="26" fill="#101116"/>
+    <rect x="422.5" y="214.5" width="355" height="235" rx="25" fill="url(#featured)" stroke="#cb8358" stroke-width="2"/>
+    <path d="M451 215h292" stroke="#ffd1a4" stroke-opacity=".8" stroke-width="2"/>
+    <rect x="843" y="251" width="290" height="206" rx="24" fill="#101117"/>
+    <rect x="842.5" y="233.5" width="290" height="211" rx="23" fill="url(#surface)" stroke="url(#edgeMetal)"/>
+    <path d="M867 234h242" stroke="#e2b795" stroke-opacity=".48"/>
+    <path d="M359 331h53m373 0h49" fill="none" stroke="#875e48" stroke-width="7" stroke-linecap="round"/>
+    <path d="M366 331h45m378 0h45" fill="none" stroke="#ffc08a" stroke-width="2" stroke-linecap="round"/>
+    <path d="M406 321l10 10-10 10m417-20 10 10-10 10" fill="none" stroke="#ffd1a7" stroke-width="3"
+      stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="375" cy="331" r="3" fill="#ffd6ab"/><circle cx="793" cy="331" r="3" fill="#ffd6ab"/>
+    <!-- Layered project files. -->
+    <g transform="translate(113 255)">
+      <path d="M8 27h123l24 23v83H8Z" fill="#181a21" stroke="#4d4851"/>
+      <path d="M20 14h119l23 22v82H20Z" fill="#2b2e35" stroke="#665851"/>
+      <path d="M36 0h114l26 25v83H36Z" fill="#45434b" stroke="#a38068"/>
+      <path d="M150 0v26h26" fill="#292a31" stroke="#a38068"/>
+      <path d="M53 35h54m-54 14h86m-86 14h29m12 0h49m-90 14h74" fill="none"
+        stroke="#e1c2ab" stroke-width="3" stroke-opacity=".63" stroke-linecap="round"/>
+      <path d="M53 35h24m-24 28h16m16-14h31" stroke="#ffbc86" stroke-width="3" stroke-linecap="round"/>
+      <path d="M114 82h70v34h-70z" fill="#13171c"/>
+      <rect x="111" y="81" width="69" height="31" rx="6" fill="#e79559"/>
+      <text x="145.5" y="102" text-anchor="middle" font-family="DejaVu Sans, Segoe UI, Arial, sans-serif"
+        font-size="15" font-weight="700" fill="#211a19">LUA</text>
+    </g>
+    <!-- Faceted .ignit package. -->
+    <ellipse cx="600" cy="369" rx="115" ry="22" fill="#0e1016" opacity=".51"/>
+    <path d="M513 286l87 39 86-39v68l-86 44-87-44Z" fill="#141416" opacity=".42"/>
+    <path d="M600 232l87 42-87 43-87-43Z" fill="url(#lightMetal)" stroke="#ffcf9d" stroke-width="2"/>
+    <path d="M513 274l87 43v68l-87-43Z" fill="url(#brownMetal)" stroke="#cd865c" stroke-width="2"/>
+    <path d="M687 274l-87 43v68l87-43Z" fill="url(#hotMetal)" stroke="#ffb67b" stroke-width="2"/>
+    <path d="M555 254l87 42v66l-26 13v-66l-87-42Z" fill="#ffe2aa" opacity=".54"/>
+    <path d="M565 256l86 42m-51 19v68M513 274l87 43 87-43" stroke="#fff0ce" stroke-opacity=".64" stroke-width="2" fill="none"/>
+    <path d="M533 326l25 12v4l-25-12Z" fill="#ffcb91" opacity=".78"/>
+    <path d="M533 337l35 17v3l-35-17Z" fill="#ffbd82" opacity=".48"/>
+    <path d="M662 310v18m-9-4 18-9" fill="none" stroke="#513126" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="487" cy="265" r="4" fill="#ffce9d"/><circle cx="712" cy="298" r="3" fill="#ffba7f"/>
+    <circle cx="704" cy="250" r="2.5" fill="#e8ab78"/><circle cx="489" cy="349" r="2.5" fill="#e8ab78"/>
+    <!-- Headless runtime display (the checked-in counter example). -->
+    <g transform="translate(883 255)">
+      <rect x="5" y="9" width="211" height="116" rx="18" fill="#101117" opacity=".82"/>
+      <rect width="211" height="116" rx="18" fill="#444149" stroke="#937760" stroke-width="1.4"/>
+      <rect x="9" y="8" width="193" height="99" rx="12" fill="#131920" stroke="#59505b"/>
+      <path d="M10 30h191" stroke="#363944"/>
+      <circle cx="21" cy="20" r="2.5" fill="#e9ae80"/>
+      <circle cx="31" cy="20" r="2.5" fill="#787176"/>
+      <circle cx="41" cy="20" r="2.5" fill="#575965"/>
+      <path d="M160 20h27" stroke="#675a5b" stroke-width="2" stroke-linecap="round"/>
+      <rect x="19" y="43" width="19" height="5" rx="2.5" fill="#86be90"/>
+      <text x="20" y="77" font-family="DejaVu Sans, Segoe UI, Arial, sans-serif" font-size="25" font-weight="700" fill="#f6e5d7">Count: 2</text>
+      <path d="M158 51l18 11-18 11z" fill="#efae76"/>
+      <path d="M21 91h76" stroke="#716166" stroke-width="2" stroke-linecap="round"/>
+    </g>
+    <g font-family="DejaVu Sans, Segoe UI, Arial, sans-serif" text-anchor="middle">
+      <text x="212" y="409" fill="#faf1e7" font-size="22" font-weight="700">Source files</text>
+      <text x="212" y="431" fill="#e5bfa2" font-size="13" letter-spacing="1.6">JSON + LUA</text>
+      <text x="600" y="420" fill="#fff1e1" font-size="34" font-weight="700">.ignit</text>
+      <text x="600" y="439" fill="#edb994" font-size="13" letter-spacing="1.8">PACKAGE</text>
+      <text x="988" y="409" fill="#faf1e7" font-size="22" font-weight="700">Runtime</text>
+      <text x="988" y="431" fill="#e5bfa2" font-size="13" letter-spacing="1.6">LOCAL RUN</text>
+    </g>
+  </g>
+  <rect x="1" y="1" width="1198" height="508" rx="24" fill="none" stroke="#8b6c5c"/>
 </svg>
