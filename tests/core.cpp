@@ -347,7 +347,16 @@ int main(int argc, char **argv) {
     CHECK(current.manifest.version == 1);
     CHECK(install(root + "/resources.ignit") == Error::ok);
     CHECK(core.launch("test.resources", "main") == Error::ok);
-    CHECK(core.scene(scene) == Error::ok);
+    // This component declares resource/UI permissions, not platform text bindings.
+    // Invalidating the cache must not allocate bindings it cannot use.
+    allocations = 0;
+    trackAllocations = true;
+    const auto firstResourceScene = core.scene(scene);
+    trackAllocations = false;
+    CHECK(firstResourceScene == Error::ok);
+    if (allocations)
+        std::cerr << "Unused platform binding allocations: " << allocations << '\n';
+    CHECK(allocations == 0);
     auto handle = core.runtime().resources().handle(5);
     std::array<uint8_t, 8> header{};
     CHECK(core.runtime().resources().read(handle, 0, header) == Error::ok);

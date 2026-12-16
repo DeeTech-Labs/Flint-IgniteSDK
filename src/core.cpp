@@ -811,37 +811,48 @@ const Values &Core::bindings() {
     bindingsMetrics_ = metrics;
     auto &values = bindings_;
     values.clear();
-    auto epoch = now();
-    int offset = 0;
-    auto setting = settings_.find("utc_offset");
-    if (setting != settings_.end()) {
-        char *end = nullptr;
-        const auto parsed = strtol(setting->second.c_str(), &end, 10);
-        if (end && *end == 0 && parsed >= -720 && parsed <= 840) {
-            offset = static_cast<int>(parsed);
+    const auto &permissions = runtime_.component().permissions;
+    const auto declares = [&](std::string_view permission) {
+        return std::any_of(permissions.begin(), permissions.end(),
+            [&](const Declaration &d) { return d.permission == permission; });
+    };
+    if (declares("time.read")) {
+        const auto epoch = now();
+        if (epoch) {
+            int offset = 0;
+            const auto setting = settings_.find("utc_offset");
+            if (setting != settings_.end()) {
+                char *end = nullptr;
+                const auto parsed = strtol(setting->second.c_str(), &end, 10);
+                if (end && *end == 0 && parsed >= -720 && parsed <= 840)
+                    offset = static_cast<int>(parsed);
+            }
+            const time_t local = epoch + offset * 60;
+            struct tm tm{};
+            gmtime_r(&local, &tm);
+            char time[32], date[40];
+            std::snprintf(time, sizeof(time), "%02d:%02d", tm.tm_hour, tm.tm_min);
+            std::snprintf(date, sizeof(date), "%02d.%02d.%04d",
+                tm.tm_mday, tm.tm_mon + 1, tm.tm_year + 1900);
+            values.emplace("time.read", time);
+            values.emplace("time.date", date);
+        } else {
+            const auto localized = locale_.find("sync_time");
+            values.emplace("time.read", "--:--");
+            values.emplace("time.date", localized == locale_.end()
+                    ? std::string_view("Sync time in Flare")
+                    : std::string_view(localized->second));
         }
     }
-    time_t local = epoch + offset * 60;
-    struct tm tm{};
-    gmtime_r(&local, &tm);
-    char time[32], date[40];
-    std::snprintf(time, sizeof(time), "%02d:%02d", tm.tm_hour, tm.tm_min);
-    std::snprintf(
-        date, sizeof(date), "%02d.%02d.%04d", tm.tm_mday, tm.tm_mon + 1, tm.tm_year + 1900);
-    values["time.read"] = epoch ? time : "--:--";
-    const auto localized = [&](const char *key, const char *fallback) -> std::string {
-        const auto found = locale_.find(key);
-        return found == locale_.end() ? fallback : found->second;
-    };
-    values["time.date"] = epoch ? date : localized("sync_time", "Sync time in Flare");
-    values["system.info"] = std::string(DeviceProfile);
-    for (auto &[key, value] : locale_)
-        values["locale:" + key] = value;
-    for (auto &[key, value] : settings_)
-        values["settings:" + key] = value;
-    const bool needsPackages = std::any_of(runtime_.component().permissions.begin(),
-        runtime_.component().permissions.end(),
-        [](const Declaration &d) { return d.permission == "packages.list"; });
+    if (declares("system.info"))
+        values.emplace("system.info", DeviceProfile);
+    if (declares("system.locale.read"))
+        for (const auto &[key, value] : locale_)
+            values.emplace("locale:" + key, value);
+    if (declares("system.settings.read"))
+        for (const auto &[key, value] : settings_)
+            values.emplace("settings:" + key, value);
+    const bool needsPackages = declares("packages.list");
     if (needsPackages && launcherCatalog_ != packages_.revision()) {
         launcher_.clear();
         packages_.visit([&](const Installed &installed) {
@@ -861,26 +872,11 @@ const Values &Core::bindings() {
         launcherCatalog_ = packages_.revision();
     }
     if (needsPackages)
-        values["packages.list"] = launcher_;
-    if (metrics) {
+        values.emplace("packages.list", launcher_);
+    if (metrics && declares("companion.pc.metrics")) {
         char b[48];
         snprintf(b, sizeof(b), "CPU %.1f%%  RAM %.1f%%", companion_.cpu, companion_.ram);
-        values["companion.pc.metrics"] = b;
-    }
-    for (auto it = values.begin(); it != values.end();) {
-        auto key = it->first;
-        std::string required = key.starts_with("locale:") ? "system.locale.read"
-            : key.starts_with("settings:")                ? "system.settings.read"
-            : key == "time.date"                          ? "time.read"
-                                                          : key;
-        bool declared = false;
-        for (auto &declaration : runtime_.component().permissions)
-            if (declaration.permission == required)
-                declared = true;
-        if (!declared)
-            it = values.erase(it);
-        else
-            ++it;
+        values.emplace("companion.pc.metrics", b);
     }
     return values;
 }
