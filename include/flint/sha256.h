@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <span>
@@ -12,7 +13,7 @@ class Sha256 {
     static uint32_t r(uint32_t x, unsigned n) {
         return x >> n | x << (32 - n);
     }
-    void block() {
+    void block(const uint8_t *data) {
         static constexpr uint32_t k[]{0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b,
             0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
             0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6,
@@ -23,10 +24,12 @@ class Sha256 {
             0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
             0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa,
             0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
-        std::array<uint32_t, 64> w{};
-        for (unsigned i = 0; i < 16; ++i)
-            for (unsigned j = 0; j < 4; ++j)
-                w[i] = w[i] << 8 | buffer_[4 * i + j];
+        std::array<uint32_t, 64> w;
+        for (unsigned i = 0; i < 16; ++i) {
+            const auto *p = data + 4 * i;
+            w[i] = (uint32_t(p[0]) << 24) | (uint32_t(p[1]) << 16) |
+                (uint32_t(p[2]) << 8) | uint32_t(p[3]);
+        }
         for (unsigned i = 16; i < 64; ++i)
             w[i] = w[i - 16] + (r(w[i - 15], 7) ^ r(w[i - 15], 18) ^ (w[i - 15] >> 3)) + w[i - 7] +
                 (r(w[i - 2], 17) ^ r(w[i - 2], 19) ^ (w[i - 2] >> 10));
@@ -56,12 +59,23 @@ class Sha256 {
 public:
     void update(std::span<const uint8_t> data) {
         bytes_ += data.size();
-        for (auto b : data) {
-            buffer_[used_++] = b;
-            if (used_ == 64) {
-                block();
-                used_ = 0;
-            }
+        if (used_ && !data.empty()) {
+            const auto count = std::min(data.size(), buffer_.size() - used_);
+            std::copy_n(data.data(), count, buffer_.data() + used_);
+            used_ += count;
+            data = data.subspan(count);
+            if (used_ < buffer_.size())
+                return;
+            block(buffer_.data());
+            used_ = 0;
+        }
+        while (data.size() >= buffer_.size()) {
+            block(data.data());
+            data = data.subspan(buffer_.size());
+        }
+        if (!data.empty()) {
+            std::copy(data.begin(), data.end(), buffer_.begin());
+            used_ = data.size();
         }
     }
     std::array<uint8_t, 32> finish() {
@@ -70,14 +84,14 @@ public:
         if (used_ > 56) {
             while (used_ < 64)
                 buffer_[used_++] = 0;
-            block();
+            block(buffer_.data());
             used_ = 0;
         }
         while (used_ < 56)
             buffer_[used_++] = 0;
         for (int i = 7; i >= 0; --i)
             buffer_[used_++] = uint8_t(bits >> (i * 8));
-        block();
+        block(buffer_.data());
         std::array<uint8_t, 32> out{};
         for (unsigned i = 0; i < 32; ++i)
             out[i] = uint8_t(h_[i / 4] >> (24 - 8 * (i % 4)));
