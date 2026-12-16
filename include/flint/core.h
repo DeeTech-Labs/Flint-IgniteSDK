@@ -107,6 +107,7 @@ class Core {
     void reconcileServices();
     void backgroundBegin();
     Error serviceControl(HostBinding &, const ServiceRequest &, ServiceInfo &);
+    void describeService(const Installed &, const ComponentInfo &, ServiceInfo &);
     Error serviceRow(uint16_t, ServiceInfo &);
     void loadSharedState(std::string_view);
     Error authorizeApp(std::string_view name, std::string_view scope = {}, uint64_t session = 0);

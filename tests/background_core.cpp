@@ -91,10 +91,17 @@ struct Harness {
         CHECK(core->postInput({InputKind::press, command, core->runtime().generation()}) == Error::ok);
         tick();
     }
-    std::map<std::string, ServiceInfo> rows() {
-        Writer w; w.n(0, 2); w.n(8, 1);
+    std::map<std::string, ServiceInfo> rows(uint16_t offset = 0, uint8_t limit = 8,
+        bool *hasMore = nullptr) {
+        Writer w; w.n(offset, 2); w.n(limit, 1);
         const auto frame = response(Method::services, w.data); Reader r{frame.payload}; CHECK(Error(r.n(2)) == Error::ok);
-        const auto count = r.n(1); CHECK(count <= 8); r.n(1); r.n(1);
+        const auto count = r.n(1);
+        CHECK(count <= limit);
+        const auto more = r.n(1);
+        CHECK(more <= 1);
+        if (hasMore)
+            *hasMore = more != 0;
+        r.n(1);
         for (unsigned i = 0; i < 4; ++i) r.n();
         r.n(1);
         std::map<std::string, ServiceInfo> result;
@@ -124,6 +131,30 @@ struct Harness {
 };
 int main(int argc, char **argv) {
     CHECK(argc == 3); Harness h(argv[1], argv[2]);
+    // Compare page contents with their individual rows, independent of directory order.
+    Harness catalog(h.root / "page-catalog", argv[2]);
+    for (unsigned i = 0; i < 10; ++i) {
+        const auto name = "page-" + std::to_string(i);
+        fs::copy_file(h.root / (name + ".ignit"), catalog.root / (name + ".ignit"));
+        const auto package = catalog.install(name);
+        if (i % 2 == 0)
+            CHECK(catalog.grant(package, "app.background.execute") == Error::ok);
+    }
+    bool more = false;
+    const auto page = catalog.rows(0, 8, &more);
+    CHECK(page.size() == 8 && more);
+    const auto tail = catalog.rows(8, 8, &more);
+    CHECK(tail.size() == 2 && !more);
+    CHECK(catalog.rows(10, 8, &more).empty() && !more);
+    CHECK(catalog.rows(UINT16_MAX, 1, &more).empty() && !more);
+    for (uint16_t n = 0; n < 10; ++n) {
+        const auto individual = catalog.rows(n, 1, &more);
+        CHECK(individual.size() == 1 && more == (n < 9));
+        const auto &[id, info] = *individual.begin();
+        const auto &expectedPage = n < 8 ? page : tail;
+        CHECK(expectedPage.contains(id));
+        CHECK(info.executeGranted == expectedPage.at(id).executeGranted);
+    }
     const auto a = h.install("a"), b = h.install("b");
     const auto busyA = h.install("busy-a"), busyB = h.install("busy-b");
     CHECK(h.core->launch(a, "main") == Error::ok);
