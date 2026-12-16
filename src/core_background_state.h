@@ -7,8 +7,12 @@ struct Core::BackgroundState {
     struct Inbox {
         InstanceKey owner{};
         std::array<IpcEvent, 8> events{};
-        size_t count{};
+        uint8_t count{};
+        bool flushReserved{};
         uint64_t rejected{}, coalesced{};
+        bool hasRoom() const {
+            return size_t(count) + size_t(flushReserved) < events.size();
+        }
         Error push(const IpcEvent &event) {
             if (event.kind == IpcEventKind::state_changed || event.kind == IpcEventKind::policy)
                 for (size_t i = 0; i < count; ++i)
@@ -17,7 +21,7 @@ struct Core::BackgroundState {
                         ++coalesced;
                         return Error::ok;
                     }
-            if (count == events.size()) {
+            if (!hasRoom()) {
                 ++rejected;
                 return Error::quota_exceeded;
             }
@@ -34,13 +38,14 @@ struct Core::BackgroundState {
         }
         void reset(InstanceKey key) {
             count = 0;
+            flushReserved = false;
             owner = key;
         }
         void cancelFrom(InstanceKey sender) {
             auto end = std::remove_if(events.begin(), events.begin() + count, [&](const auto &e) {
                 return e.kind == IpcEventKind::message && e.sender == sender;
             });
-            count = size_t(end - events.begin());
+            count = uint8_t(end - events.begin());
         }
     };
     struct Record {

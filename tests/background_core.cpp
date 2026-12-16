@@ -398,5 +398,35 @@ int main(int argc, char **argv) {
         std::cerr << "Background bootstrap bytes (disabled / tiny pool): "
                   << withoutBackground << " / " << withTinyPool << '\n';
     CHECK(withTinyPool == withoutBackground);
+    // An accepted flush must retain space to report its completion even when
+    // ordinary messages arrive before the asynchronous write.
+    for (int scenario : {1, 2, 3}) {
+        const int command = scenario == 2 ? 2 : 1;
+        Harness pressured(h.root / ("flush-test-" + std::to_string(scenario)), argv[2]);
+        fs::copy_file(h.root / "flush.ignit", pressured.root / "flush.ignit");
+        const auto package = pressured.install("flush");
+        CHECK(pressured.grant(package, "app.background.execute") == Error::ok);
+        CHECK(pressured.core->launch(package, "main") == Error::ok);
+        CHECK(pressured.core->startService(package, "worker") == Error::ok);
+        const auto saved = pressured.root / "store" / ("shared-" + package + ".bin");
+        if (scenario == 3)
+            fs::create_directory(saved.string() + ".tmp");
+        pressured.tick(2);
+        pressured.press(command);
+        pressured.tick(1, 100);
+        pressured.tick(3);
+        pressured.press(3);
+        const auto status = published(*pressured.core, "status");
+        const auto posts = published(*pressured.core, "posts");
+        const auto ack = published(*pressured.core, "ack");
+        if (command == 1) {
+            const auto expected = scenario == 3 ? Error::io_error : Error::ok;
+            CHECK(status == int(Error::ok) && fs::exists(saved) == (expected == Error::ok));
+            CHECK(ack == int(expected) && posts == 7);
+        } else {
+            CHECK(status == int(Error::quota_exceeded) && posts == 8);
+            CHECK(ack == -1 && !fs::exists(saved));
+        }
+    }
     std::cout << "Background Core permissions, ownership, lifecycle, budgets, IPC, persistence and updates passed\n";
 }

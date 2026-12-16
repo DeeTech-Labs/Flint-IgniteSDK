@@ -71,6 +71,49 @@ end,message=function(sender,topic,value)
  ignite.ipc.send('worker','work',value)
 end}'''
 
+FLUSH_UI = '''ignite.schedule(0)
+return {update = function() end, event = function(kind, command)
+  if kind ~= 'press' then return end
+  if command == 1 or command == 2 then
+    ignite.ipc.send('worker','pressure',command)
+  else
+    local status = ignite.state.read('status')
+    local posts = ignite.state.read('posts')
+    local ack = ignite.state.read('ack')
+    ignite.value('status',status or -1)
+    ignite.value('posts',posts or -1)
+    ignite.value('ack',ack or -1)
+  end
+end}'''
+
+FLUSH_WORKER = '''local action, expected = 0, nil
+local function save(writes)
+  local _, revision = ignite.state.read('status')
+  ignite.state.commit(revision, writes)
+end
+return {event = function(kind)
+  if kind == 'start' then ignite.schedule(0) end
+end, message = function(sender, topic, command)
+  if topic == 'pressure' then
+    action = command
+    ignite.schedule(100)
+  end
+end, update = function()
+  if action == 0 then return end
+  local ticket, status, posts = nil, nil, 0
+  if action == 1 then ticket, status = ignite.state.flush() end
+  for i = 1, 8 do
+    if ignite.ipc.send('worker','burst',i) == 0 then posts = posts + 1 end
+  end
+  if action == 2 then ticket, status = ignite.state.flush() end
+  expected = ticket
+  save({status=status, posts=posts})
+  action = 0
+  ignite.schedule(0)
+end, persisted = function(ticket, status)
+  if ticket == expected then save({ack=status}) end
+end}'''
+
 def main():
     (ROOT / "temp").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="background-core-", dir=ROOT / "temp") as directory:
@@ -102,6 +145,19 @@ def main():
         emit("a"); emit("a", 2); emit("b"); emit("busy-a", busy=True); emit("busy-b", busy=True)
         for i in range(10):
             emit(f"page-{i}", busy=True)
+        flush_ui = copy.deepcopy(ui)
+        flush_ui["logic"]["path"] = "flush-ui.lua"
+        flush_ui["ui"][1]["text"] = "status=${app.status};posts=${app.posts};ack=${app.ack};"
+        flush_ui.pop("sensor_api")
+        flush_worker = copy.deepcopy(service)
+        flush_worker["logic"]["path"] = "flush-worker.lua"
+        flush_worker.pop("sensor_api")
+        flush_worker["permissions"].remove("sensors.temperature")
+        (root / "flush-ui.lua").write_text(FLUSH_UI)
+        (root / "flush-worker.lua").write_text(FLUSH_WORKER)
+        flush_project = {"id": "test.flush-queue", "name": "Flush queue", "publisher": "tests",
+                         "version": 1, "components": [flush_ui, flush_worker]}
+        (root / "flush.ignit").write_bytes(compile_project(flush_project, root))
         example = ROOT / "examples/thermometer-service"
         example_project = json.loads((example / "project.json").read_text())
         (root / "example.ignit").write_bytes(compile_project(example_project, example))

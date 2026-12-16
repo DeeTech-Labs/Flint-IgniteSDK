@@ -45,7 +45,7 @@ Protected callbacks are `message(sender_component, topic, value)`, `state(revisi
 
 Shared state has at most 16 keys. Commit accepts 1..8 changes and validates the whole batch, capacity and expected revision before any mutation, then commits atomically in RAM. Revision conflicts return `conflict` (16); invalid batches do not partially apply. Reads, commits and messages do not write Flash.
 
-`flush()` queues a bounded asynchronous snapshot and returns a ticket, not durable acknowledgement; `persisted` reports completion. One global flush is serviced at a time, with at least model `minFlushMs` between attempts, default 60000 ms across all packages. Installation takes priority. State uses atomic replacement/integrity checking; this alone does not verify physical power-loss durability.
+`flush()` queues a bounded asynchronous snapshot and returns a ticket, not durable acknowledgement; `persisted` reports completion. An accepted ticket reserves one of the eight inbox slots until the result is queued. If the inbox already has no room, `flush()` returns `quota_exceeded` before making a write. One global flush is serviced at a time, with at least model `minFlushMs` between attempts, default 60000 ms across all packages. Installation takes priority. State uses atomic replacement/integrity checking; this alone does not verify physical power-loss durability.
 
 The thermometer-service example stores latest temperature/humidity/status and six paired readings: 12 history keys plus latest/status/history_next fill at most 16 keys. Each sample atomically changes six keys. History is bounded in RAM and flush is requested no more often than once per 60 seconds. There is no per-sample Flash write or unbounded log.
 
