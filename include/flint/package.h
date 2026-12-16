@@ -148,6 +148,12 @@ class PackageValidation {
             package_->valid_ = false;
         return error;
     }
+    void consume(std::span<const uint8_t> bytes) {
+        hash_.update(bytes);
+        if (transfer_)
+            transferHash_.update(bytes);
+        offset_ += uint32_t(bytes.size());
+    }
 
 public:
     Error begin(Package &package, Source source, bool transferHash = false) {
@@ -192,43 +198,45 @@ public:
             return Error::invalid_argument;
         if (package_->generation_ != generation_)
             return fail(Error::stale_handle);
+        std::array<uint8_t, 256> buffer{};
         while (!indexDone_ && index_ < package_->count_ && budget >= EntrySize) {
-            std::array<uint8_t, EntrySize> bytes{};
-            if (!source_.read(source_.context, HeaderSize + index_ * EntrySize, bytes))
+            const auto entries = std::min({package_->count_ - index_, budget / EntrySize,
+                uint32_t(buffer.size()) / EntrySize});
+            const auto part = std::span(buffer).first(entries * EntrySize);
+            if (!source_.read(source_.context, offset_, part))
                 return fail(Error::io_error);
-            const auto id = u32(bytes.data()), offset = u32(bytes.data() + 8),
-                       size = u32(bytes.data() + 12);
-            const auto type = u16(bytes.data() + 4);
-            if (id <= previousId_ || offset < end_ || offset > source_.size || !size ||
-                size > source_.size - offset || type < 1 || type > 7 || u16(bytes.data() + 6) ||
-                u32(bytes.data() + 16) || u32(bytes.data() + 20))
-                return fail(Error::invalid_package);
-            if (type == uint16_t(Section::manifest)) {
-                package_->manifestIndex_ = index_;
-                ++manifests_;
+            for (uint32_t i = 0; i < entries; ++i, ++index_) {
+                const auto *bytes = part.data() + i * EntrySize;
+                const auto id = u32(bytes), offset = u32(bytes + 8), size = u32(bytes + 12);
+                const auto type = u16(bytes + 4);
+                if (id <= previousId_ || offset < end_ || offset > source_.size || !size ||
+                    size > source_.size - offset || type < 1 || type > 7 || u16(bytes + 6) ||
+                    u32(bytes + 16) || u32(bytes + 20))
+                    return fail(Error::invalid_package);
+                if (type == uint16_t(Section::manifest)) {
+                    package_->manifestIndex_ = index_;
+                    ++manifests_;
+                }
+                previousId_ = id;
+                end_ = offset + size;
             }
-            previousId_ = id;
-            end_ = offset + size;
-            ++index_;
-            budget -= EntrySize;
+            // The bytes just checked are also the next bytes of both digests.
+            consume(part);
+            budget -= uint32_t(part.size());
         }
         if (!indexDone_ && index_ == package_->count_) {
             if (manifests_ != 1 || end_ != source_.size)
                 return fail(Error::invalid_package);
             indexDone_ = true;
         }
-        std::array<uint8_t, 256> buffer{};
         while (indexDone_ && budget && offset_ < source_.size) {
             const auto count =
                 std::min<uint32_t>({budget, uint32_t(buffer.size()), source_.size - offset_});
             const auto part = std::span(buffer).first(count);
             if (!source_.read(source_.context, offset_, part))
                 return fail(Error::io_error);
-            hash_.update(part);
-            if (transfer_)
-                transferHash_.update(part);
+            consume(part);
             budget -= count;
-            offset_ += count;
         }
         if (indexDone_ && offset_ == source_.size) {
             const auto digest = hash_.finish();

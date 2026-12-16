@@ -135,8 +135,10 @@ until validation and publication complete. `Core::handle` remains the synchronou
 native interface. Wire, package and `incoming.part.meta` formats stay unchanged.
 
 Core holds one pending installation and one result slot. Index/hash verification
-reads at most 4096 bytes per tick. Lua/UI sections are read in chunks; each step
-decodes at most one bounded scene. Header, manifest and reference validation have
+reads at most 4096 bytes per tick. It reads the sorted index in batches and hashes
+those same bytes before continuing through the rest of the file. Full SHA-256
+blocks are processed directly; only partial blocks are buffered. Lua/UI sections
+are read in chunks; each step decodes at most one bounded scene. Header, manifest and reference validation have
 separate fixed bounds. Runtime, input and other clients continue between steps;
 catalog mutations and further upload chunks return `invalid_state`. Application
 switching remains allowed; restart requirements are decided at publication.
