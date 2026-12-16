@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="135" height="24" viewBox="0 0 135 24" role="img" aria-labelledby="title">
+  <title id="title">EXAMPLE: .IGNIT</title>
+  <rect x=".5" y=".5" width="134" height="23" rx="5" fill="#242930" stroke="#6e5550"/>
+  <path d="M85 1h44a5 5 0 0 1 5 5v12a5 5 0 0 1-5 5h-44Z" fill="#3a2c28"/>
+  <path d="M85 1v22" stroke="#6e5550"/>
+  <g font-family="DejaVu Sans, Segoe UI, Arial, sans-serif" font-size="10" font-weight="700" text-anchor="middle">
+    <text x="42.5" y="15.5" fill="#f2e6df">EXAMPLE</text>
+    <text x="110" y="15.5" fill="#ffc190">.IGNIT</text>
+  </g>
+</svg>

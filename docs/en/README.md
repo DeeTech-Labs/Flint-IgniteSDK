@@ -1,14 +1,16 @@
 <p align="center">
-  <img src="../../.github/assets/readme-hero.en.svg" alt="Flint IgniteSDK: from project source to an .ignit package" width="960">
+  <img src="../../.github/assets/readme-hero.en.svg" alt="Flint IgniteSDK: JSON and Lua sources become an .ignit package and run in the Runtime" width="960">
 </p>
 
 # Flint IgniteSDK
 
 **The SDK for FlinT apps, watchfaces, and background services.** Build an `.ignit` package from a project and Lua code, validate it, and replay a scenario without connecting a watch.
 
-[![IgniteSDK builds and tests on main](https://github.com/DeeTech-Labs/Flint-IgniteSDK/actions/workflows/sdk.yml/badge.svg?branch=main)](https://github.com/DeeTech-Labs/Flint-IgniteSDK/actions/workflows/sdk.yml)
+[![IgniteSDK builds and tests on main](https://github.com/DeeTech-Labs/Flint-IgniteSDK/actions/workflows/sdk.yml/badge.svg?branch=main)](https://github.com/DeeTech-Labs/Flint-IgniteSDK/actions/workflows/sdk.yml) [![IgniteSDK guides in English and Russian](../../.github/assets/badge-docs.svg)](INDEX.md) [![Persistent Counter example project](../../.github/assets/badge-counter.svg)](../../examples/counter/) [![IgniteSDK mixed-license terms](../../.github/assets/badge-license.svg)](../../LICENSE)
 
-[Quick start](#quick-start) · [Documentation](#documentation) · [License](#license) · [Contributors](#contributors)
+> **First run:** [Build and run the counter →](#quick-start)
+
+[Documentation](#documentation) · [License](#license) · [Contributors](#contributors)
 
 [Русская версия](../../README.md) · [Ecosystem website](https://flint.deetech.ru/) · [DeeTech Labs](https://github.com/DeeTech-Labs)
 

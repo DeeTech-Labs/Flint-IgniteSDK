@@ -1,14 +1,16 @@
 <p align="center">
-  <img src=".github/assets/readme-hero.svg" alt="Flint IgniteSDK: от исходников проекта до пакета .ignit" width="960">
+  <img src=".github/assets/readme-hero.svg" alt="Flint IgniteSDK: исходники JSON и Lua превращаются в пакет .ignit и запускаются в Runtime" width="960">
 </p>
 
 # Flint IgniteSDK
 
 **SDK для приложений, циферблатов и фоновых служб FlinT.** Соберите пакет `.ignit` из проекта и Lua-кода, проверьте его и запустите сценарий без подключения часов.
 
-[![Сборка и тесты IgniteSDK на main](https://github.com/DeeTech-Labs/Flint-IgniteSDK/actions/workflows/sdk.yml/badge.svg?branch=main)](https://github.com/DeeTech-Labs/Flint-IgniteSDK/actions/workflows/sdk.yml)
+[![Сборка и тесты IgniteSDK на main](https://github.com/DeeTech-Labs/Flint-IgniteSDK/actions/workflows/sdk.yml/badge.svg?branch=main)](https://github.com/DeeTech-Labs/Flint-IgniteSDK/actions/workflows/sdk.yml) [![Руководства IgniteSDK на русском и английском](.github/assets/badge-docs.svg)](docs/ru/README.md) [![Проект примера Persistent Counter](.github/assets/badge-counter.svg)](examples/counter/) [![Условия смешанной лицензии IgniteSDK](.github/assets/badge-license.svg)](LICENSE)
 
-[Быстрый старт](#быстрый-старт) · [Документация](#документация) · [Лицензия](#лицензия) · [Участники](#участники)
+> **Первый запуск:** [соберите и запустите счётчик →](#быстрый-старт)
+
+[Документация](#документация) · [Лицензия](#лицензия) · [Участники](#участники)
 
 [English version](docs/en/README.md) · [Сайт экосистемы](https://flint.deetech.ru/) · [DeeTech Labs](https://github.com/DeeTech-Labs)
 
