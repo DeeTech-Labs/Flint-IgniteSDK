@@ -163,27 +163,36 @@ public:
                   endY = std::min({height, y + h, clip.y + clip.h});
         if (startX >= endX || startY >= endY)
             return;
-        if (r == 0) {
-            const auto color = swapped ? swap(c) : c;
+        const auto color = swapped ? swap(c) : c;
+        r = std::min(r, std::min(w, h) / 2);
+        if (r <= 1) {
             for (int yy = startY; yy < endY; ++yy)
                 std::fill(pixels + yy * width + startX, pixels + yy * width + endX, color);
             return;
         }
-        r = std::min(r, std::min(w, h) / 2);
-        for (int yy = startY; yy < endY; ++yy)
-            for (int xx = startX; xx < endX; ++xx) {
-                if (r) {
-                    const int cx = xx < x + r ? x + r - 1
-                        : xx >= x + w - r     ? x + w - r
-                                              : xx,
-                              cy = yy < y + r ? y + r - 1
-                        : yy >= y + h - r     ? y + h - r
-                                              : yy;
-                    if ((xx - cx) * (xx - cx) + (yy - cy) * (yy - cy) >= r * r)
-                        continue;
-                }
-                pixel(xx, yy, c);
+        // Each row is one symmetric span. Ignore corner insets hidden by the clip
+        // or so large that the entire visible row is outside the shape.
+        const int minInset = std::min({r - 1, startX - x, x + w - endX});
+        const int maxInset = std::min({r - 1, endX - x, x + w - startX});
+        const auto square = [](int value) { return int64_t(value) * value; };
+        int inset = minInset;
+        for (int yy = startY; yy < endY; ++yy) {
+            const int dy = std::max(y + r - 1 - yy, yy - (y + h - r));
+            if (dy > 0) {
+                // Follow the arc from the previous row, keeping dx^2 + dy^2 < r^2.
+                const auto limit = square(r) - square(dy);
+                while (inset < maxInset && square(r - 1 - inset) >= limit)
+                    ++inset;
+                while (inset > minInset && square(r - inset) < limit)
+                    --inset;
+            } else {
+                inset = minInset;
             }
+            const int left = std::max(startX, x + inset);
+            const int right = std::min(endX, x + w - inset);
+            if (left < right)
+                std::fill(pixels + yy * width + left, pixels + yy * width + right, color);
+        }
     }
     void label(int x, int baseline, const uint8_t *value, size_t n, uint16_t c, unsigned font,
         bool center) {
