@@ -215,7 +215,7 @@ public:
                 continue;
             for (int yy = startY; yy < endY; ++yy) {
                 auto *pixel = pixels + yy * width + startX;
-                const auto *alpha = g.alpha + (yy - gy) * g.width + startX - gx;
+                const auto *alpha = g.alpha + (yy - gy) * g.width + (startX - gx);
                 for (int xx = startX; xx < endX; ++xx, ++pixel, ++alpha) {
                     const unsigned a = *alpha;
                     if (a == 255) {
