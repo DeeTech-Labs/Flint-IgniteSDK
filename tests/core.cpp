@@ -395,6 +395,15 @@ int main(int argc, char **argv) {
     CHECK(bound.render(values, scene) == Error::quota_exceeded && text(scene) == unchanged);
     values["input"] = "";
     CHECK(bound.render(values, scene) == Error::ok && text(scene) == "XY:resource:—");
+    // The first value may make the provisional template exceed 192 bytes, but
+    // the following placeholders shrink. Only the completed binding should count.
+    const std::string suffix = "Y:resource:—";
+    values["input"] = std::string(191 - suffix.size(), 'x');
+    const auto atLimit = "X" + values["input"] + suffix;
+    CHECK(atLimit.size() == 192);
+    CHECK(bound.render(values, scene) == Error::ok && text(scene) == atLimit);
+    values["input"].push_back('x');
+    CHECK(bound.render(values, scene) == Error::quota_exceeded && text(scene) == atLimit);
     // Framing: fragmentation, noise, invalid CRC and concatenated frames.
     Frame original{Method::info, 42, false, {1, 2, 3}};
     auto wire = encodeFrame(original);

@@ -325,7 +325,7 @@ Error Runtime::render(const Values &values, FlintRender::Scene &output) {
             continue;
         }
         std::array<char, 192> text{};
-        size_t cursor = 0, used = 0, projected = op.length;
+        size_t cursor = 0, used = 0;
         while (cursor < op.length) {
             const auto endOffset = bindingEnds_[op.offset + cursor];
             if (!endOffset) {
@@ -385,12 +385,7 @@ Error Runtime::render(const Values &values, FlintRender::Scene &output) {
                     value = it == values.end() ? std::string_view("—") : it->second;
                 }
             }
-            projected -= end - cursor;
-            if (value.find('\0') != std::string_view::npos ||
-                value.size() > text.size() - projected)
-                return Error::quota_exceeded;
-            projected += value.size();
-            if (value.size() > text.size() - used)
+            if (value.find('\0') != std::string_view::npos || value.size() > text.size() - used)
                 return Error::quota_exceeded;
             std::copy(value.begin(), value.end(), text.begin() + used);
             used += value.size();
