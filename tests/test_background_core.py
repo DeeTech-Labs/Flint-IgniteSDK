@@ -100,6 +100,8 @@ def main():
             (root / (name + suffix + ".ignit")).write_bytes(compile_project(project, root))
         (root / "busy.lua").write_text(BUSY)
         emit("a"); emit("a", 2); emit("b"); emit("busy-a", busy=True); emit("busy-b", busy=True)
+        for i in range(10):
+            emit(f"page-{i}", busy=True)
         example = ROOT / "examples/thermometer-service"
         example_project = json.loads((example / "project.json").read_text())
         (root / "example.ignit").write_bytes(compile_project(example_project, example))

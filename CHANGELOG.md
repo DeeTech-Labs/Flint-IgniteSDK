@@ -33,5 +33,6 @@ The format follows Keep a Changelog.
 - Add canonical RU/EN audience routes, first-app/service walkthroughs, implemented Lua/registry references, contributor checks and source-verified user/recovery guides.
 - Breaking development contract `0x20261115` and FLM3 manifests: move logic, budgets and permissions into components and rebuild all packages/consumers. Package envelope and nominal API/Companion versions remain 1; incompatible installed objects/references are retained. See [background-service migration](docs/en/BACKGROUND-SERVICES.md).
 - Ambient-light access requires persistent consent; temperature, pressure and humidity use persistent permissions. Foreground and services share one Sensor Broker with owner-bound handles. FLIM v2 is unchanged.
+- List background services with one catalogue pass per page and one temporary row, reducing repeated package reads and stack use.
 - Render alpha against the RGB565 canvas using bounded scratch storage without decoded-image caches or an additional framebuffer.
 - Keep build outputs under `build/` and temporary artifacts under `temp/`.

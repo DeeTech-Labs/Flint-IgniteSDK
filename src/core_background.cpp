@@ -869,6 +869,25 @@ void Core::loadSharedState(std::string_view package) {
         if (slot.runtime && slot.runtime->manifest().id == package)
             (void)slot.inbox.push(event);
 }
+void Core::describeService(const Installed &package, const ComponentInfo &component,
+    ServiceInfo &out) {
+    out = {};
+    copyText(out.package, package.manifest.id);
+    copyText(out.component, component.id);
+    copyText(out.label, uiText(package.manifest.name, 180));
+    const auto generation = installedGeneration(package);
+    if (background_)
+        for (size_t i = 0; i < background_->recordCount; ++i)
+            if (std::string_view(background_->records[i].info.package.data()) == package.manifest.id &&
+                background_->records[i].packageGeneration == generation)
+                out = background_->records[i].info;
+    Caller target{&package.manifest, &component,
+        {identityHash(package.manifest.id), identityHash(package.manifest.publisher), generation},
+        {}, true, true, package.factory};
+    out.executeGranted = authorizeCaller(target, "app.background.execute") == Error::ok;
+    out.autostartGranted = authorizeCaller(target, "app.background.autostart") == Error::ok;
+    out.autostart = autoEnabled(settings_, package.manifest.id, generation);
+}
 Error Core::serviceRow(uint16_t index, ServiceInfo &out) {
     if (!(platform_.capabilities & CapBackground))
         return Error::not_supported;
@@ -876,28 +895,8 @@ Error Core::serviceRow(uint16_t index, ServiceInfo &out) {
     bool found = false;
     packages_.visit([&](const Installed &package) {
         for (const auto &component : package.manifest.components)
-            if (component.type == Component::service) {
-                if (current++ != index)
-                    continue;
-                out = {};
-                copyText(out.package, package.manifest.id);
-                copyText(out.component, component.id);
-                copyText(out.label, uiText(package.manifest.name, 180));
-                const auto generation = installedGeneration(package);
-                if (background_)
-                    for (size_t i = 0; i < background_->recordCount; ++i)
-                        if (std::string_view(background_->records[i].info.package.data()) ==
-                                package.manifest.id &&
-                            background_->records[i].packageGeneration == generation)
-                            out = background_->records[i].info;
-                Caller target{&package.manifest, &component,
-                    {identityHash(package.manifest.id), identityHash(package.manifest.publisher),
-                        generation},
-                    {}, true, true, package.factory};
-                out.executeGranted = authorizeCaller(target, "app.background.execute") == Error::ok;
-                out.autostartGranted =
-                    authorizeCaller(target, "app.background.autostart") == Error::ok;
-                out.autostart = autoEnabled(settings_, package.manifest.id, generation);
+            if (component.type == Component::service && current++ == index) {
+                describeService(package, component, out);
                 found = true;
                 return false;
             }
@@ -934,46 +933,50 @@ Error Core::handleBackground(Method method, Reader &input, Writer &output, const
         const auto offset = input.n(2), limit = input.n(1);
         if (!input.done() || !limit || limit > 8 || offset + limit > 65536)
             return Error::invalid_argument;
-        std::array<ServiceInfo, 8> rows{};
-        size_t count = 0;
-        for (; count < limit; ++count) {
-            const auto error = serviceRow(uint16_t(offset + count), rows[count]);
-            if (error == Error::source_unavailable)
-                break;
-            if (error != Error::ok)
-                return error;
-        }
-        ServiceInfo extra;
-        const bool more = offset + count <= UINT16_MAX &&
-            serviceRow(uint16_t(offset + count), extra) == Error::ok;
-        output.n(count, 1);
-        output.n(more, 1);
+        const auto pageHeader = output.data.size();
+        output.n(0, 2); // Fill count and more after the bounded catalogue walk.
         output.n(platform_.background.maxServices, 1);
         output.n(platform_.background.memoryBytes);
         output.n(platform_.background.instructionsPerWindow);
         output.n(platform_.background.nativeCallsPerWindow);
         output.n(platform_.background.windowMs);
         output.n(b.low, 1);
-        for (size_t i = 0; i < count; ++i) {
-            const auto &r = rows[i];
-            output.text(r.package.data());
-            output.text(r.component.data());
-            output.text(r.label.data());
-            output.n(uint8_t(r.state), 1);
-            output.n(uint8_t(r.reason), 1);
-            output.n(uint16_t(r.error), 2);
-            output.n(r.instance.id, 8);
-            output.n(r.instance.generation, 8);
-            output.n(r.used);
-            output.n(r.peak);
-            output.n(r.reserved);
-            for (auto n : {r.callbacks, r.instructions, r.nativeCalls, r.maxCallbackUs, r.wakeups,
-                     r.eventRejected, r.eventCoalesced})
-                output.n(n, 8);
-            output.n(r.executeGranted, 1);
-            output.n(r.autostartGranted, 1);
-            output.n(r.autostart, 1);
-        }
+        size_t current = 0, count = 0;
+        bool more = false;
+        packages_.visit([&](const Installed &package) {
+            for (const auto &component : package.manifest.components) {
+                if (component.type != Component::service || current++ < offset)
+                    continue;
+                if (count == limit) {
+                    more = offset + count <= UINT16_MAX;
+                    return false;
+                }
+                ServiceInfo r;
+                describeService(package, component, r);
+                output.text(r.package.data());
+                output.text(r.component.data());
+                output.text(r.label.data());
+                output.n(uint8_t(r.state), 1);
+                output.n(uint8_t(r.reason), 1);
+                output.n(uint16_t(r.error), 2);
+                output.n(r.instance.id, 8);
+                output.n(r.instance.generation, 8);
+                output.n(r.used);
+                output.n(r.peak);
+                output.n(r.reserved);
+                for (auto n : {r.callbacks, r.instructions, r.nativeCalls, r.maxCallbackUs, r.wakeups,
+                         r.eventRejected, r.eventCoalesced})
+                    output.n(n, 8);
+                output.n(r.executeGranted, 1);
+                output.n(r.autostartGranted, 1);
+                output.n(r.autostart, 1);
+                if (++count == limit && offset + count > UINT16_MAX)
+                    return false;
+            }
+            return true;
+        });
+        output.data[pageHeader] = uint8_t(count);
+        output.data[pageHeader + 1] = uint8_t(more);
         return Error::ok;
     }
     const auto action = input.n(1);
