@@ -1,6 +1,38 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="340" viewBox="0 0 1280 340" role="img" aria-labelledby="title desc">
-<title id="title">Flint IgniteSDK</title><desc id="desc">One platform. More possibilities.</desc>
-<defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#171b20"/><stop offset="1" stop-color="#24201d"/></linearGradient><radialGradient id="glow"><stop stop-color="#f57a32" stop-opacity=".18"/><stop offset="1" stop-color="#f57a32" stop-opacity="0"/></radialGradient><linearGradient id="disc" x2="1" y2="1"><stop stop-color="#322b25"/><stop offset="1" stop-color="#1d1c1b"/></linearGradient><pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0v32" fill="none" stroke="#fff" stroke-opacity=".025"/></pattern><clipPath id="clip"><rect x="1" y="1" width="1278" height="338" rx="20"/></clipPath></defs>
-<g clip-path="url(#clip)"><rect width="1280" height="340" fill="url(#bg)"/><rect width="1280" height="340" fill="url(#grid)"/><ellipse cx="1040" cy="145" rx="370" ry="320" fill="url(#glow)"/><path d="M64 63h28" stroke="#ff873e" stroke-width="3"/>
-<g font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif"><text x="108" y="68" fill="#c8ad98" font-size="12" font-weight="600" letter-spacing="3">DEVELOPER TOOLS / C++20</text><text x="61" y="159" fill="#faf5ee" font-size="62" font-weight="700" letter-spacing="-2">Flint IgniteSDK</text><text x="64" y="207" fill="#c5bcb2" font-size="23">One platform. More possibilities.</text><text x="64" y="283" fill="#8e8a85" font-size="13" letter-spacing="1">FLINT ECOSYSTEM</text><text x="245" y="283" fill="#a7a09a" font-size="13">/</text><text x="265" y="283" fill="#c6b8aa" font-size="13">by DeeTech Labs</text><rect x="896" y="68" width="224" height="184" rx="18" fill="url(#disc)" stroke="#65503f"/><path d="m957 128-27 30 27 30m100-60 27 30-27 30m-39-80-20 100" stroke="#ff9c5c" stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M922 227h172" stroke="#4e4034"/><circle cx="922" cy="227" r="3" fill="#e6b186"/><text x="1008" y="303" text-anchor="middle" fill="#b9a38f" font-size="11" letter-spacing="3">BUILD · VALIDATE · RUN</text></g></g><rect x=".5" y=".5" width="1279" height="339" rx="20" stroke="#69625c" stroke-opacity=".35" fill="none"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="276" viewBox="0 0 1200 276" role="img" aria-labelledby="title desc">
+  <title id="title">Flint IgniteSDK</title>
+  <desc id="desc">Build your Ignite from a project and Lua code.</desc>
+  <defs>
+    <linearGradient id="panel" x2="1" y2="1">
+      <stop stop-color="#181b20"/>
+      <stop offset="1" stop-color="#29211e"/>
+    </linearGradient>
+    <radialGradient id="warm">
+      <stop stop-color="#ff9a59" stop-opacity=".2"/>
+      <stop offset="1" stop-color="#ff9a59" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0v32" fill="none" stroke="#fdf0db" stroke-opacity=".04"/>
+    </pattern>
+    <clipPath id="edge"><rect x="1" y="1" width="1198" height="274" rx="21"/></clipPath>
+  </defs>
+  <g clip-path="url(#edge)">
+    <rect width="1200" height="276" fill="url(#panel)"/>
+    <rect width="1200" height="276" fill="url(#grid)"/>
+    <ellipse cx="1004" cy="132" rx="382" ry="256" fill="url(#warm)"/>
+    <path d="M0 246H1200" stroke="#ffe2bd" stroke-opacity=".09"/>
+    <path d="M72 65h30" stroke="#ffab69" stroke-width="3" stroke-linecap="round"/>
+    <g font-family="DejaVu Sans, Segoe UI, Arial, sans-serif">
+      <text x="118" y="71" fill="#ecc9a9" font-size="18" font-weight="600" letter-spacing="3">FLINT / DEVELOPER TOOLS</text>
+      <text x="69" y="152" fill="#fff7ed" font-size="64" font-weight="700" letter-spacing="-1.6">Build your Ignite</text>
+      <text x="73" y="211" fill="#d7c4b4" font-size="25" font-weight="500" letter-spacing="1.1">JSON + LUA <tspan fill="#ffab69">→</tspan> .IGNIT</text>
+    </g>
+    <rect x="882.5" y="47.5" width="249" height="180" rx="19" fill="#201f20" stroke="#7f624c"/>
+    <path d="M883 78h248" stroke="#554237"/>
+    <circle cx="903" cy="63" r="3" fill="#ffad6e"/>
+    <circle cx="917" cy="63" r="3" fill="#96745b"/>
+    <circle cx="931" cy="63" r="3" fill="#675348"/>
+    <path d="m957 128-27 30 27 30m100-60 27 30-27 30m-39-80-20 100"
+      fill="none" stroke="#ffad6e" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <rect x="1" y="1" width="1198" height="274" rx="21" fill="none" stroke="#886f5d"/>
 </svg>

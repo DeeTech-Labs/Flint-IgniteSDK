@@ -1,72 +1,72 @@
 <p align="center">
-  <img src="../../.github/assets/readme-hero.en.svg" alt="Flint IgniteSDK — One platform. More possibilities." width="1280"/>
+  <img src="../../.github/assets/readme-hero.en.svg" alt="Flint IgniteSDK: from project source to an .ignit package" width="960">
 </p>
 
-<p align="center">
-  <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-Mixed-ff873e?style=flat-square&amp;labelColor=20242a" alt="Mixed"/></a>
-  <img src="https://img.shields.io/badge/status-development-c4b7aa?style=flat-square&amp;labelColor=20242a" alt="development"/>
-  <img src="https://img.shields.io/badge/stack-C%2B%2B20-c4b7aa?style=flat-square&amp;labelColor=20242a" alt="DEVELOPER TOOLS / C++20"/>
-</p>
+# Flint IgniteSDK
 
-<p align="center">
-  <a href="#quick-start">Quick start</a> &nbsp; · &nbsp; <a href="#documentation">Documentation</a> &nbsp; · &nbsp; <a href="#license">License</a> &nbsp; · &nbsp; <a href="#contributors">Contributors</a>
-</p>
+**The SDK for FlinT apps, watchfaces, and background services.** Build an `.ignit` package from a project and Lua code, validate it, and replay a scenario without connecting a watch.
 
-<p align="center">
-  <a href="../../README.md">Русская версия</a> &nbsp; / &nbsp;
-  <a href="https://flint.deetech.ru/">Website</a> &nbsp; / &nbsp;
-  <a href="https://github.com/DeeTech-Labs">DeeTech Labs</a>
-</p>
+[![IgniteSDK builds and tests on main](https://github.com/DeeTech-Labs/Flint-IgniteSDK/actions/workflows/sdk.yml/badge.svg?branch=main)](https://github.com/DeeTech-Labs/Flint-IgniteSDK/actions/workflows/sdk.yml)
 
----
+[Quick start](#quick-start) · [Documentation](#documentation) · [License](#license) · [Contributors](#contributors)
 
-Shared C++20 platform for FlinT OS, Flare Preview and the local simulator, developed by DeeTech Labs. This repository is the single source for the portable Runtime, package contracts, compiler, SDK tools and tests. OS and Flare consume pinned commits as `platform/` Git submodules; no generated source copies are maintained.
-
-Public OS API, Face SDK, Ignite and Companion versions remain **1**. Development contract revision, build identity and capabilities are checked separately: matching v1 is not sufficient for binary compatibility.
+[Русская версия](../../README.md) · [Ecosystem website](https://flint.deetech.ru/) · [DeeTech Labs](https://github.com/DeeTech-Labs)
 
 ## Quick start
 
-Run from the SDK repository root:
+Start with [Persistent Counter](../../examples/counter/). It handles button presses, saves the count, and restores it after restart. The commands build and validate the package, then replay the [checked-in scenario](../../examples/counter/scenario.json).
+
+You need **Git, CMake 3.21+, a C/C++ toolchain with C++20 support, and Python 3.11+**. On Linux and macOS run from the SDK checkout with a single-configuration CMake generator. For Visual Studio, Ninja, or MinGW on Windows, follow [your first Ignite application](APP-QUICKSTART.md).
 
 ```sh
-python3 -m pip install Pillow
-python3 tools/generate_registry.py
-python3 tools/build_system.py
-cmake -S . -B build/docs-sdk -DCMAKE_BUILD_TYPE=Debug
-cmake --build build/docs-sdk --config Debug
-ctest --test-dir build/docs-sdk --output-on-failure -C Debug
-python3 tools/compile_ignite.py examples/pc-monitor/project.json build/pc-monitor.ignit
+mkdir -p temp
+export TMPDIR="$PWD/temp"
+python3 -m venv build/readme-venv
+PY="$PWD/build/readme-venv/bin/python"
+"$PY" -m pip install Pillow
+
+cmake -S . -B build/readme -DCMAKE_BUILD_TYPE=Release \
+  -DPython3_EXECUTABLE="$PY" -DFLINT_PLATFORM_TESTS=OFF
+cmake --build build/readme --parallel 2
+
+"$PY" tools/ignite.py build examples/counter/project.json build/readme/counter.ignit \
+  --validator build/readme/ignite-check
+"$PY" tools/ignite.py run build/readme/counter.ignit \
+  --scenario examples/counter/scenario.json --runner build/readme/ignite-run \
+  --image build/readme/counter.ppm
 ```
 
-[Standalone installation, Lua and pinned consumers](SDK.md). [Architecture, formats, security and limits](ARCHITECTURE.md). [PC Monitor example](PC-MONITOR.md).
+The validator should report `"runtime_compatible": true`, and the scenario should exit successfully. The package `counter.ignit` and image `counter.ppm` will be in `build/readme/`. The scenario checks that `Count: 2` survives a restart. CMake generates registries, factory packages, and examples inside the build directory without overwriting source files.
 
-## License
+## What's inside
 
-This is a [mixed-license repository](../../LICENSE). Own Core/Runtime, system packages and tests use PolyForm Noncommercial 1.0.0; own public headers/APIs in `include/`, specifications in `spec/`, examples in `examples/` and separable tools in `tools/` use Apache-2.0. Third-party fonts and libraries retain their licenses. Linked Runtime binaries do not become Apache-2.0 because their wrapper source is permissively licensed.
-
-The [community exception](COMMUNITY-EXCEPTION.md) permits hobby devices at documented cost without profit. The [developer permission](SDK-DEVELOPMENT-PERMISSION.md) permits validators, simulators and previews for free and paid independent Ignite development. It does not authorize commercial Runtime embedding or resale.
+| Goal | Where to start |
+| --- | --- |
+| Create an Ignite | [First application](APP-QUICKSTART.md), [project format and SDK tools](SDK.md) |
+| Write app logic | [Lua API](LUA-API.md), [complete counter source](../../examples/counter/main.lua) |
+| Add sensors or background collection | [Sensors](SENSORS.md), [background services](BACKGROUND-SERVICES.md) |
+| Embed or integrate the SDK | [Architecture, Core, and binary formats](ARCHITECTURE.md), [SDK integration](SDK.md) |
 
 ## Current limits
 
-Lua 5.4.9 is the only application language. The bounded Runtime works in host builds, the simulator and the validated Spark firmware configuration. Background services run in isolated VMs with explicit grants and bounded model admission; physical resource acceptance is separate. Host tests do not establish device memory headroom, hardware reliability or battery life.
+The SDK provides the **Core, portable Runtime, contracts, and tools** shared by FlinT OS, Flare Preview, and the local simulator. OS and Flare use pinned commits via the `platform/` Git submodule.
 
-Maintained sources use four spaces without tabs, following `.editorconfig` and `.clang-format`. Generated font data is not manually reformatted.
+The nominal OS API, Face SDK, package format, and Companion versions are **1**. The development contract revision and build identity are checked separately: matching v1 is not enough to establish binary compatibility.
 
+Lua 5.4.9 is bundled and runs under resource limits. Background services run in separate VMs with explicit grants and a shared budget; admission depends on the model. Host tests do not establish device memory headroom, sensor or USB/BLE behavior, or battery life.
+
+Sources use four spaces rather than tabs and follow `.editorconfig` and `.clang-format`. Generated font data is not reformatted by hand.
 
 ## Documentation
 
-[Audience index](INDEX.md) · [First application](APP-QUICKSTART.md) · [Contributing](CONTRIBUTING.md).
+[Audience index](INDEX.md) · [PC Monitor example](PC-MONITOR.md) · [Standalone SDK installation](SDK.md) · [Contributing](CONTRIBUTING.md)
 
-[Audience index](INDEX.md) · [First application](APP-QUICKSTART.md) · [Contributing](CONTRIBUTING.md).
+## License
 
-[Guides and licensing](LICENSING.md).
+This is a [mixed-license repository](../../LICENSE). Own Core/Runtime, system packages, and tests use **PolyForm Noncommercial 1.0.0**. Own public headers in `include/`, specifications in `spec/`, examples in `examples/`, and separable tools in `tools/` are **Apache-2.0**. Third-party fonts and libraries retain their original licenses. Linked Runtime binaries do not become Apache-2.0 through the license of their wrapper source.
+
+The [developer permission](SDK-DEVELOPMENT-PERMISSION.md) covers tools for free and paid independent Ignite development. It does not authorize commercial Runtime embedding or resale. The [community exception](COMMUNITY-EXCEPTION.md) covers hobby devices at documented cost without profit. See [all licensing terms](LICENSING.md) and [third-party notices](../../NOTICE).
 
 ## Contributors
 
-Thank you to everyone who contributes code, tests, bug reports, documentation and translations to **Flint IgniteSDK**.
-
-<a href="https://github.com/DeeTech-Labs/Flint-IgniteSDK/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=DeeTech-Labs/Flint-IgniteSDK" alt="Contributors to Flint IgniteSDK"/>
-</a>
-
-<p><sub>Flint IgniteSDK · Part of the FlinT ecosystem · Developed by DeeTech Labs</sub></p>
+Thank you to everyone who contributes code, tests, bug reports, documentation, and translations to Flint IgniteSDK. [GitHub contributors](https://github.com/DeeTech-Labs/Flint-IgniteSDK/graphs/contributors) · [How to contribute](CONTRIBUTING.md)
