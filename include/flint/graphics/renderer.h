@@ -196,32 +196,41 @@ public:
     }
     void label(int x, int baseline, const uint8_t *value, size_t n, uint16_t c, unsigned font,
         bool center) {
+        const int left = std::max(0, clip.x), right = std::min(width, clip.x + clip.w);
+        const int top = std::max(0, clip.y), bottom = std::min(height, clip.y + clip.h);
+        if (left >= right || top >= bottom)
+            return;
         if (center)
             x -= textWidth(font, value, n) / 2;
+        const unsigned red = (c >> 11) & 31, green = (c >> 5) & 63, blue = c & 31;
+        const auto color = swapped ? swap(c) : c;
         size_t i = 0;
         while (i < n) {
             const auto g = glyph(font, nextCodepoint(value, n, i));
-            for (int yy = 0; yy < g.height; ++yy) {
-                const int py = baseline - g.ascent + yy;
-                if (py < clip.y || py >= clip.y + clip.h || py < 0 || py >= height)
-                    continue;
-                for (int xx = 0; xx < g.width; ++xx) {
-                    const int px = x + g.left + xx;
-                    if (px < clip.x || px >= clip.x + clip.w || px < 0 || px >= width)
-                        continue;
-                    const unsigned a = g.alpha[yy * g.width + xx];
-                    if (!a)
-                        continue;
-                    const auto bg = get(px, py);
-                    const unsigned r =
-                        (((c >> 11) & 31) * a + ((bg >> 11) & 31) * (255 - a) + 127) / 255;
-                    const unsigned green =
-                        (((c >> 5) & 63) * a + ((bg >> 5) & 63) * (255 - a) + 127) / 255;
-                    const unsigned b = ((c & 31) * a + (bg & 31) * (255 - a) + 127) / 255;
-                    pixel(px, py, (r << 11) | (green << 5) | b);
+            const int gx = x + g.left, gy = baseline - g.ascent;
+            x += g.advance;
+            const int startX = std::max(left, gx), endX = std::min(right, gx + g.width);
+            const int startY = std::max(top, gy), endY = std::min(bottom, gy + g.height);
+            if (startX >= endX)
+                continue;
+            for (int yy = startY; yy < endY; ++yy) {
+                auto *pixel = pixels + yy * width + startX;
+                const auto *alpha = g.alpha + (yy - gy) * g.width + (startX - gx);
+                for (int xx = startX; xx < endX; ++xx, ++pixel, ++alpha) {
+                    const unsigned a = *alpha;
+                    if (a == 255) {
+                        *pixel = color;
+                    } else if (a) {
+                        const auto bg = swapped ? swap(*pixel) : *pixel;
+                        const unsigned inverse = 255 - a;
+                        const unsigned r = (red * a + ((bg >> 11) & 31) * inverse + 127) / 255;
+                        const unsigned mid = (green * a + ((bg >> 5) & 63) * inverse + 127) / 255;
+                        const unsigned b = (blue * a + (bg & 31) * inverse + 127) / 255;
+                        const uint16_t blended = uint16_t((r << 11) | (mid << 5) | b);
+                        *pixel = swapped ? swap(blended) : blended;
+                    }
                 }
             }
-            x += g.advance;
         }
     }
 };

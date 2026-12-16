@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <flint/resources.h>
 #include <iostream>
+#include <string_view>
 #include <vector>
 using namespace flint;
 #define CHECK(x)                                                                                   \
@@ -65,8 +66,65 @@ static void checkRoundedFill() {
                         }
                 }
 }
+static void checkGlyphSpans() {
+    using namespace FlintRender;
+    constexpr int width = 85, height = 70;
+    constexpr uint16_t ink = 0x953a;
+    constexpr Bounds clips[] = {{0, 0, width, height}, {-5, 1, 17, 65}, {1, 24, 65, 1},
+        {12, 14, 24, 22}, {78, 60, 26, 26}, {21, 10, 0, 14}};
+    struct Label {
+        std::string_view text;
+        Font font;
+        int x, baseline;
+        bool center;
+    };
+    constexpr Label labels[] = {{"FlinT", Brand, 34, 35, true},
+        {"Длинный текст", Body, -7, 23, false}, {"18:29", TimeLarge, 43, 66, true},
+        {"23.5 °C", TimeCompact, 30, 47, false}, {"Hidden", Body, 0, -4, false}};
+    std::vector<uint16_t> actual(width * height), expected(width * height);
+    const auto reference = [&](Canvas &canvas, const Label &label, const uint8_t *data) {
+        int x = label.x;
+        if (label.center)
+            x -= textWidth(label.font, data, label.text.size()) / 2;
+        for (size_t i = 0; i < label.text.size();) {
+            const auto character = glyph(label.font, nextCodepoint(data, label.text.size(), i));
+            for (int yy = 0; yy < character.height; ++yy)
+                for (int xx = 0; xx < character.width; ++xx) {
+                    const int px = x + character.left + xx;
+                    const int py = label.baseline - character.ascent + yy;
+                    if (px < 0 || py < 0 || px >= width || py >= height)
+                        continue;
+                    const unsigned a = character.alpha[yy * character.width + xx];
+                    const auto background = canvas.get(px, py);
+                    const auto blend = [&](unsigned shift, unsigned mask) {
+                        return ((((ink >> shift) & mask) * a +
+                                    ((background >> shift) & mask) * (255 - a) + 127) /
+                                   255)
+                            << shift;
+                    };
+                    canvas.pixel(px, py, uint16_t(blend(11, 31) | blend(5, 63) | blend(0, 31)));
+                }
+            x += character.advance;
+        }
+    };
+    for (const bool swapped : {false, true})
+        for (const auto &clip : clips)
+            for (const auto &label : labels) {
+                for (size_t i = 0; i < actual.size(); ++i)
+                    actual[i] = expected[i] = uint16_t(i * 313u);
+                Canvas canvas(actual.data(), width, height, swapped);
+                Canvas sample(expected.data(), width, height, swapped);
+                canvas.clip = sample.clip = clip;
+                const auto *data = reinterpret_cast<const uint8_t *>(label.text.data());
+                canvas.label(label.x, label.baseline, data, label.text.size(), ink, label.font,
+                    label.center);
+                reference(sample, label, data);
+                CHECK(actual == expected);
+            }
+}
 int main() {
     checkRoundedFill();
+    checkGlyphSpans();
     Writer font;
     font.n(0x46474c46);
     font.n(2, 2);
