@@ -232,7 +232,8 @@ void Core::backgroundBegin() {
     if (!(platform_.capabilities & CapBackground) || !platform_.background.maxServices ||
         background_)
         return;
-    if (platform_.background.maxServices > MaxBackgroundServices ||
+    if (platform_.background.memoryBytes < sizeof(BackgroundState) ||
+        platform_.background.maxServices > MaxBackgroundServices ||
         platform_.background.windowMs < 10 || !platform_.background.quantumInstructions ||
         !platform_.background.quantumNativeCalls ||
         platform_.background.instructionsPerWindow < platform_.background.quantumInstructions ||
