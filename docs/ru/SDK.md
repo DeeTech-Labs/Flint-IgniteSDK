@@ -26,6 +26,10 @@ build/docs-installed/bin/ignite check build/my-clock.ignit
 
 На Windows установленный скрипт `ignite` запускается через Python. В исходном дереве передайте `--validator build/docs-sdk/ignite-check` в `tools/ignite.py build/check`. Отчёты и диагностика CLI — UTF-8 независимо от кодовой страницы консоли. Ошибочная сборка сохраняет последний успешный пакет. JSON-отчёт показывает объявленные бюджеты и совместимость Runtime, но не измеренную вместимость устройства, подлинность издателя, допуск в магазин или автономность.
 
+Выберите отдельные пути для пакета и каждого изображения предпросмотра. Сборщик
+отклонит запись поверх JSON проекта, Lua-файлов, подключаемых исходников и ресурсов,
+в том числе через жёсткую ссылку.
+
 ## Приложение Lua
 
 `components[].logic: {"language":"lua","path":"main.lua"}` задаёт отдельную текстовую Lua section выбранного component. `budget`, `permissions`, `capabilities`, `app_api`, `sensor_api`, `ipc_api` также находятся внутри component; package union не даёт runtime неявных прав. UI app/watchface и не более одной службы могут иметь разные исходники и отдельные VM. Каждая Lua VM имеет 48..144 КиБ component budget, 1..100000 инструкций и исходник до 16 КиБ; service admission дополнительно ограничен model quantum/pool. FLM3 и точная ревизия `0x20261115` требуют пересборки всех packages/consumers. Envelope/API/Companion остаются версии 1. См. [фоновые службы и миграцию](BACKGROUND-SERVICES.md).

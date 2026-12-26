@@ -1,6 +1,7 @@
 """End-to-end SDK tests against the production portable validator."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -106,6 +107,63 @@ class SDKTests(unittest.TestCase):
         previous = self.source.read_bytes()
         self.cli("build", self.source, self.source, "--validator", VALIDATOR, success=False)
         self.assertEqual(previous, self.source.read_bytes())
+
+    def assert_collision(self, tool, source, output, *args):
+        before = {path: path.read_bytes() for path in self.root.iterdir() if path.is_file()}
+        result = subprocess.run([sys.executable, ROOT / "tools" / tool, source, output, *args],
+                                capture_output=True, cwd=self.root)
+        self.assertEqual(before, {path: path.read_bytes() for path in self.root.iterdir()
+                                  if path.is_file()})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"output must not overwrite", result.stderr)
+
+    def test_compiler_source_collision(self):
+        self.source.write_text(json.dumps(self.project))
+        self.assert_collision("compile_ignite.py", self.source, self.source)
+
+    def test_compiler_hardlink_collision(self):
+        self.source.write_text(json.dumps(self.project))
+        self.output.hardlink_to(self.source)
+        self.assert_collision("compile_ignite.py", self.source, self.output)
+        self.cli("build", self.source, self.output, "--validator", VALIDATOR, success=False)
+        self.assertTrue(self.output.samefile(self.source))
+
+    def test_resource_and_preview_collisions(self):
+        shutil.copytree(ROOT / "examples/icons", self.root, dirs_exist_ok=True)
+        image = self.root / "main.png"
+        self.assert_collision("compile_ignite.py", self.source, image)
+        self.assert_collision("flim.py", image, self.output, "--preview", image)
+        self.assert_collision("flim.py", image, self.output, "--preview", "missing/../main.png")
+        project = json.loads(self.source.read_text(encoding="utf-8"))
+        project["resources"][0]["preview"] = "mask.png"
+        self.source.write_text(json.dumps(project))
+        self.assert_collision("compile_ignite.py", self.source, self.output)
+
+    def test_raw_builder_section_collision(self):
+        section = self.root / "manifest.bin"
+        section.write_bytes(b"{}")
+        self.source.write_text(json.dumps([{"id": 1, "type": "manifest", "path": section.name}]))
+        self.assert_collision("build_package.py", self.source, section)
+
+    def test_lua_include_collision(self):
+        include = self.root / "include.lua"
+        include.write_text("local count = 1")
+        (self.root / "main.lua").write_text("return {update=function() end}")
+        self.project["components"][0].update(
+            capabilities=65, budget={"internal": 49152, "external": 0, "instructions": 4096},
+            logic={"language": "lua", "path": "main.lua", "includes": [include.name]})
+        self.source.write_text(json.dumps(self.project))
+        self.assert_collision("compile_ignite.py", self.source, include)
+
+    def test_preview_and_output_collision(self):
+        shutil.copytree(ROOT / "examples/icons", self.root, dirs_exist_ok=True)
+        image = self.root / "main.png"
+        output = self.root / "preview.png"
+        result = subprocess.run([sys.executable, ROOT / "tools/flim.py", image, output,
+                                 "--preview", output], cwd=self.root, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"distinct files", result.stderr)
+        self.assertFalse(output.exists())
 
     def test_missing_validator(self):
         self.source.write_text(json.dumps(self.project))

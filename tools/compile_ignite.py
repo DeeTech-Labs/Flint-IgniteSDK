@@ -6,7 +6,7 @@ import json
 import re
 import struct
 from pathlib import Path
-from build_package import build
+from build_package import build, check_outputs
 
 COMPONENTS = {
     "app": 1,
@@ -157,7 +157,9 @@ def atlas(path, size, chars):
     )
 
 
-def compile_project(project, root):
+def compile_project(project, root, *, project_path=None, output=None):
+    inputs = [project_path] if project_path is not None else []
+    outputs = [output] if output is not None else []
     allowed = {"id", "name", "publisher", "version", "components", "resources", "icons"}
     if not isinstance(project, dict) or set(project) - allowed:
         raise ValueError("unknown project fields: " + ", ".join(sorted(set(project) - allowed)))
@@ -296,6 +298,7 @@ def compile_project(project, root):
                     raise ValueError("logic escapes project")
                 if path.stat().st_size > 16384:
                     raise ValueError("Lua source exceeds 16384 bytes")
+                inputs.append(path)
                 parts.append(path.read_text(encoding="utf-8"))
             data = "\n".join(parts).encode("utf-8")
             if not data or len(data) > 16384 or data.startswith(b"\x1b") or b"\0" in data:
@@ -324,11 +327,23 @@ def compile_project(project, root):
             values = component["values"]
             sections.append((section, "locale" if component["type"] == "locale" else "component", struct.pack("<H", len(values)) + b"".join(text(k) + text(v) for k, v in sorted(values.items()))))
         else: raise ValueError("component requires declarative UI or values")
+    # A preview can overwrite a resource that appears later in the manifest.
+    resources = []
     for resource in project.get("resources", []):
-        section = resource["id"]
         path = (root / resource["path"]).resolve()
         if not path.is_relative_to(root.resolve()):
             raise ValueError("resource escapes project")
+        inputs.append(path)
+        resources.append((resource, path))
+        if resource.get("format") == "image" and resource.get("preview"):
+            preview = (root / resource["preview"]).resolve()
+            if not preview.is_relative_to(root.resolve()):
+                raise ValueError("preview escapes project")
+            outputs.append(preview)
+    if outputs:
+        check_outputs(inputs, outputs)
+    for resource, path in resources:
+        section = resource["id"]
         if resource.get("format") == "font":
             data = atlas(path, resource.get("size", 20), resource["characters"])
         elif resource.get("format") == "image":
@@ -363,17 +378,24 @@ def compile_project(project, root):
     return build([(1, "manifest", bytes(manifest)), *sections])
 
 
+def compile_file(project_path, output):
+    return compile_project(
+        json.loads(project_path.read_text(encoding="utf-8")),
+        project_path.resolve().parent,
+        project_path=project_path,
+        output=output,
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
-    args.output.write_bytes(
-        compile_project(
-            json.loads(args.project.read_text(encoding="utf-8")),
-            args.project.resolve().parent,
-        )
-    )
+    try:
+        args.output.write_bytes(compile_file(args.project, args.output))
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
 
 
 if __name__ == "__main__":

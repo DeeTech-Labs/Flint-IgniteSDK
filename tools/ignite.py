@@ -11,7 +11,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from compile_ignite import compile_project, identifier
+from compile_ignite import compile_file, identifier
 
 
 def validate(path, executable):
@@ -217,10 +217,7 @@ def main(argv=None):
         if args.command == "check":
             report = validate(args.package, args.validator.resolve())
         else:
-            project = json.loads(args.project.read_text(encoding="utf-8"))
-            data = compile_project(project, args.project.resolve().parent)
-            if args.output.resolve() == args.project.resolve():
-                raise ValueError("output must not overwrite the source project")
+            data = compile_file(args.project, args.output)
             # Validation must succeed before the old output is touched.
             with tempfile.TemporaryDirectory() as directory:
                 candidate = Path(directory) / "candidate.ignit"

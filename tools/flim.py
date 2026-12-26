@@ -7,6 +7,7 @@ import struct
 import sys
 from pathlib import Path
 from PIL import Image
+from build_package import check_outputs
 
 FORMATS = {"A4": 1, "INDEX8": 2, "RGB565+A8": 3}
 
@@ -146,6 +147,10 @@ def main():
     parser.add_argument("--colors", type=int, default=256)
     parser.add_argument("--preview")
     args = parser.parse_args()
+    outputs = [args.output]
+    if args.preview:
+        outputs.append(Path(args.preview))
+    check_outputs([args.source], outputs)
     args.output.write_bytes(convert(args.source, vars(args), Path.cwd()))
 
 

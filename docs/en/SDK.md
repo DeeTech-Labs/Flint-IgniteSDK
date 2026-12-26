@@ -34,6 +34,9 @@ Failed builds preserve the last successful package. The JSON report gives declar
 budgets and runtime compatibility, not measured hardware fit, publisher authenticity,
 market admission, or battery-life guarantees.
 
+Choose separate paths for the package and each image preview. The build tools reject
+outputs that alias the project JSON, Lua files, includes or resources, including hard links.
+
 ## Lua application
 
 `components[].logic: {"language":"lua","path":"main.lua"}` selects an explicit text Lua section for that component. `budget`, `permissions`, `capabilities`, `app_api`, `sensor_api` and `ipc_api` also belong to the component; the package union grants no implicit runtime privileges. UI app/watchface and at most one service can use distinct sources and separate VMs. Each Lua VM declares 48..144 KiB and 1..100000 instructions, with source limited to 16 KiB; service admission is additionally constrained by the model quantum/pool. FLM3 and exact revision `0x20261115` require rebuilding all packages/consumers. Envelope/API/Companion versions remain 1. See [background services and migration](BACKGROUND-SERVICES.md).
