@@ -51,6 +51,8 @@ return {event=function(kind,v)
  elseif kind=='stop' or kind=='pause' then
   if handle then ignite.sensors.unsubscribe(handle); handle=nil end
  end
+end,policy=function(low)
+ if not low then ignite.ipc.send('main','policy',true) end
 end,sensor=function(h,s,e)
  if e==0 then count=count+1; save({count=count,handle=handle}) end
 end,message=function(sender,topic,v)

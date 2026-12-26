@@ -173,11 +173,37 @@ int main(int argc, char **argv) {
     h.press(2); CHECK(published(*h.core, "result") == 16); // CAS is a real shared-state conflict.
     h.press(14); CHECK(published(*h.core, "result") == 7);
     h.press(3); h.tick(3); CHECK(published(*h.core, "messages") > 0);
+    // Messages accepted while paused and just after resume belong to the same live worker.
+    const auto beforePause = published(*h.core, "messages");
+    CHECK(h.control(2, a) == Error::ok);
+    h.press(3);
+    CHECK(published(*h.core, "result") == 0);
+    h.tick(2, 1000);
+    CHECK(published(*h.core, "messages") == beforePause);
+    CHECK(h.control(3, a) == Error::ok);
+    h.press(3);
+    CHECK(published(*h.core, "result") == 0);
+    h.tick(3);
+    CHECK(published(*h.core, "messages") == beforePause + 2);
+    // Returning from low energy queues policy(false) before the first resumed dispatch.
+    h.low = true;
+    h.tick();
+    h.low = false;
+    h.tick(3, 1000);
+    CHECK(published(*h.core, "messages") == beforePause + 3);
     const auto deliveredBeforeStop = published(*h.core, "messages");
     h.press(3); // Response is queued after the foreground dispatch in this Core pass.
     CHECK(h.core->stopService(a) == Error::ok); h.tick(3);
     CHECK(published(*h.core, "messages") == deliveredBeforeStop);
     CHECK(h.core->startService(a, "worker") == Error::ok); h.tick(3, 1000);
+    // Stopping instead of resuming must discard requests queued for the old worker.
+    CHECK(h.control(2, a) == Error::ok);
+    h.press(3);
+    CHECK(published(*h.core, "result") == 0);
+    CHECK(h.core->stopService(a) == Error::ok);
+    CHECK(h.core->startService(a, "worker") == Error::ok);
+    h.tick(3, 1000);
+    CHECK(published(*h.core, "messages") == deliveredBeforeStop);
     h.press(6); CHECK(published(*h.core, "read") >= 4);
     CHECK(h.rows().at(a).eventRejected >= 4);
     h.tick(5, 1000);

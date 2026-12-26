@@ -43,6 +43,8 @@ local ticket, error = ignite.state.flush()
 
 Protected callbacks are `message(sender_component, topic, value)`, `state(revision)`, `persisted(ticket, error)` and `policy(value)`, sharing the dispatch budget. Messages require `app.ipc`; state requires `storage.private`. An inbox holds 8 events; overflow returns `quota_exceeded`; state/policy notifications coalesce. Management metadata reports rejected/coalesced counts. Stop/restart removes messages from the old sender.
 
+Entering pause clears the service inbox. Messages accepted during the pause or immediately after resume stay queued for that instance until dispatch. Leaving low-energy mode queues a `policy(false)` notification if the inbox has room. Stopping the service clears its inbox so the next instance cannot receive old commands.
+
 Shared state has at most 16 keys. Commit accepts 1..8 changes and validates the whole batch, capacity and expected revision before any mutation, then commits atomically in RAM. Revision conflicts return `conflict` (16); invalid batches do not partially apply. Reads, commits and messages do not write Flash.
 
 `flush()` queues a bounded asynchronous snapshot and returns a ticket, not durable acknowledgement; `persisted` reports completion. An accepted ticket reserves one of the eight inbox slots until the result is queued. If the inbox already has no room, `flush()` returns `quota_exceeded` before making a write. One global flush is serviced at a time, with at least model `minFlushMs` between attempts, default 60000 ms across all packages. Installation takes priority. State uses atomic replacement/integrity checking; this alone does not verify physical power-loss durability.
