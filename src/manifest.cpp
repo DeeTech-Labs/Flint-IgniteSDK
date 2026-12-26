@@ -33,6 +33,11 @@ Error loadManifest(Package &package, Manifest &out) {
         return Error::invalid_package;
     std::set<std::string> ids;
     std::set<uint32_t> sections, logicSections;
+    // Missing sections invalidate the manifest. I/O failures must reach recovery unchanged.
+    const auto sectionView = [&](uint32_t id, Package::View &view) {
+        const auto error = package.view(id, view);
+        return error == Error::source_unavailable ? Error::invalid_package : error;
+    };
     unsigned services = 0;
     for (unsigned i = 0; i < components; ++i) {
         ComponentInfo c;
@@ -75,8 +80,8 @@ Error loadManifest(Package &package, Manifest &out) {
                 localDeclarations.contains({"app.background.autostart", ""}))
                 return Error::invalid_package;
             Package::View section;
-            if (package.view(c.section, section) != Error::ok)
-                return Error::invalid_package;
+            if (const auto error = sectionView(c.section, section); error != Error::ok)
+                return error;
             const bool ui = c.type == Component::app || c.type == Component::watchface ||
                 c.type == Component::widget || c.type == Component::complication;
             if (ui ? section.info().type != Section::ui
@@ -86,9 +91,11 @@ Error loadManifest(Package &package, Manifest &out) {
         }
         if (c.logicSection) {
             Package::View logic;
-            if (!logicSections.insert(c.logicSection).second ||
-                package.view(c.logicSection, logic) != Error::ok ||
-                logic.info().type != Section::lua)
+            if (!logicSections.insert(c.logicSection).second)
+                return Error::invalid_package;
+            if (const auto error = sectionView(c.logicSection, logic); error != Error::ok)
+                return error;
+            if (logic.info().type != Section::lua)
                 return Error::invalid_package;
         }
         m.budget.internal_bytes = std::max(m.budget.internal_bytes, c.budget.internal_bytes);
@@ -106,7 +113,9 @@ Error loadManifest(Package &package, Manifest &out) {
         if (!id)
             continue;
         Package::View section;
-        if (package.view(id, section) != Error::ok || section.info().type != Section::resource)
+        if (const auto error = sectionView(id, section); error != Error::ok)
+            return error;
+        if (section.info().type != Section::resource)
             return Error::invalid_package;
     }
     if (!r.done())

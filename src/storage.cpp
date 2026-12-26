@@ -16,7 +16,6 @@
 #include <flint/os.h>
 #include <map>
 #include <new>
-#include <set>
 #include <sys/stat.h>
 namespace flint {
 static int replaceFile(const char *source, const char *target) {
@@ -170,29 +169,28 @@ static bool mkdirOne(const std::string &path) {
     return mkdir(path.c_str(), 0700) == 0 || errno == EEXIST;
 #endif
 }
-static std::vector<std::string> files(const std::string &path, std::string_view suffix) {
-    std::vector<std::string> result;
-#ifdef _WIN32
-    std::error_code error;
-    for (auto &e : std::filesystem::directory_iterator(path, error)) {
-        auto name = e.path().filename().string();
-        if (name.size() > suffix.size() && name.ends_with(suffix))
-            result.push_back(name);
+static bool listFiles(
+    const std::string &path, std::string_view suffix, std::vector<std::string> &result);
+
+namespace {
+struct ObjectReference {
+    std::array<char, 71> bytes{}; // Read one extra byte to reject oversized references.
+    size_t size{};
+
+    bool read(const std::string &path, bool optional = false) {
+        size = 0;
+        FILE *file = fopen(path.c_str(), "rb");
+        if (!file)
+            return optional && errno == ENOENT;
+        size = fread(bytes.data(), 1, bytes.size(), file);
+        const bool failed = ferror(file);
+        return fclose(file) == 0 && !failed;
     }
-#else
-    auto *dir = opendir(path.c_str());
-    if (!dir)
-        return result;
-    while (auto *e = readdir(dir)) {
-        std::string name = e->d_name;
-        if (name.size() > suffix.size() && name.ends_with(suffix))
-            result.push_back(name);
+    std::string_view value() const {
+        return {bytes.data(), size};
     }
-    closedir(dir);
-#endif
-    std::sort(result.begin(), result.end());
-    return result;
-}
+};
+} // namespace
 
 static bool objectName(std::string_view name) {
     if (name.size() != 70 || !name.ends_with(".ignit"))
@@ -202,38 +200,64 @@ static bool objectName(std::string_view name) {
             return false;
     return true;
 }
-static void collectObjects(const std::string &root) {
-    std::set<std::string> used;
-    for (auto &ref : files(root, ".ref")) {
-        auto path = root + "/" + ref;
-        used.insert(readText(path));
-        used.insert(readText(path + ".previous"));
+static bool missingOrOversized(const std::string &path) {
+    // File::open rejects missing and oversized objects. Other I/O failures are not
+    // proof of corruption and must not authorize a rollback or replacement.
+    struct stat metadata{};
+    if (stat(path.c_str(), &metadata) != 0)
+        return errno == ENOENT;
+    return int64_t(metadata.st_size) > MaxPackageBytes;
+}
+static void collectObjects(const std::string &root, const std::vector<std::string> &refs) {
+    // Cleanup is best-effort. Never delete objects based on an incomplete set of references.
+    std::vector<std::string> objects;
+    if (!listFiles(root, ".ignit", objects))
+        return;
+    // listFiles sorts the names. Track one bit per object without duplicating their strings.
+    std::vector<bool> used(objects.size());
+    for (const auto &ref : refs) {
+        for (const bool previous : {false, true}) {
+            ObjectReference reference;
+            const auto path = root + "/" + ref + (previous ? ".previous" : "");
+            if (!reference.read(path, previous))
+                return;
+            const auto found = std::lower_bound(objects.begin(), objects.end(), reference.value());
+            if (found != objects.end() && *found == reference.value())
+                used[found - objects.begin()] = true;
+        }
     }
-    for (auto &object : files(root, ".ignit"))
-        if (!used.contains(object))
-            unlink((root + "/" + object).c_str());
-    for (auto &temporary : files(root, ".tmp"))
-        unlink((root + "/" + temporary).c_str());
+    for (size_t i = 0; i < objects.size(); ++i)
+        if (!used[i] && objectName(objects[i]))
+            unlink((root + "/" + objects[i]).c_str());
 }
 Error PackageManager::begin() {
     ++revision_;
-    if (!mkdirOne(root_))
+    std::vector<std::string> names;
+    if (!mkdirOne(root_) || !listFiles(root_, ".ref", names))
         return Error::io_error;
-    for (auto &ref : files(root_, ".ref")) {
+    for (const auto &ref : names) {
         auto id = ref.substr(0, ref.size() - 4);
         if (!identifier(id))
             continue;
         auto path = root_ + "/" + ref;
-        auto object = readText(path);
+        ObjectReference reference;
+        if (!reference.read(path))
+            continue; // An I/O error does not establish corruption or justify a rollback.
+        const std::string object(reference.value());
         Manifest current;
         const auto status =
             objectName(object) ? inspect(root_ + "/" + object, current) : Error::invalid_package;
-        // A firmware contract/capability change is not evidence of storage corruption.
+        // A firmware, capability or memory limit change is not evidence of storage corruption.
         // Keep both references and objects for explicit package upgrade or firmware recovery.
-        if (status == Error::incompatible_contract || status == Error::not_supported)
+        if (status == Error::incompatible_contract || status == Error::not_supported ||
+            status == Error::resource_exhausted)
+            continue;
+        if (status == Error::io_error && !missingOrOversized(root_ + "/" + object))
             continue;
         if (status != Error::ok || current.id != id) {
-            auto previous = readText(path + ".previous");
+            if (!reference.read(path + ".previous", true))
+                continue;
+            const std::string previous(reference.value());
             Manifest backup;
             if (objectName(previous) && inspect(root_ + "/" + previous, backup) == Error::ok &&
                 backup.id == id) {
@@ -243,7 +267,10 @@ Error PackageManager::begin() {
             }
         }
     }
-    collectObjects(root_);
+    collectObjects(root_, names);
+    if (listFiles(root_, ".tmp", names))
+        for (const auto &temporary : names)
+            unlink((root_ + "/" + temporary).c_str());
     return Error::ok;
 }
 Error PackageManager::inspect(const std::string &path, Manifest &m) const {
@@ -454,6 +481,25 @@ static std::string hexDigest(const std::array<uint8_t, 32> &digest) {
     return result;
 }
 } // namespace
+static bool listFiles(
+    const std::string &path, std::string_view suffix, std::vector<std::string> &result) {
+    result.clear();
+    DirectoryCursor directory;
+    if (directory.open(path) != Error::ok)
+        return false;
+    std::string name;
+    bool present = false;
+    for (;;) {
+        if (directory.next(name, present) != Error::ok)
+            return false;
+        if (!present)
+            break;
+        if (name.size() > suffix.size() && name.ends_with(suffix))
+            result.push_back(name);
+    }
+    std::sort(result.begin(), result.end());
+    return true;
+}
 struct PreparedInstall::Impl {
     enum class Phase {
         candidate_package,
@@ -494,6 +540,17 @@ struct PreparedInstall::Impl {
         auxiliaryPackage.close();
         auxiliaryFile.close();
         auxiliaryManifest = {};
+    }
+    Error finishCurrent() {
+        if (auxiliaryManifest.id == candidateManifest.id) {
+            if (auxiliaryManifest.publisher != candidateManifest.publisher)
+                return Error::permission_denied;
+            if (candidateManifest.version <= auxiliaryManifest.version)
+                return Error::incompatible_contract;
+        }
+        clearAuxiliary();
+        phase = Phase::collect_open;
+        return Error::ok;
     }
 };
 PreparedInstall::PreparedInstall(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
@@ -589,12 +646,18 @@ Error PreparedInstall::advance(uint32_t budget) {
             // optional background execution. This is metadata validation, never admission.
             error = state.auxiliaryApplication.begin(state.auxiliaryPackage,
                 state.auxiliaryManifest, state.available,
-                factory ? state.capabilities | CapBackground | CapComponentIpc : state.capabilities);
+                factory ? state.capabilities | CapBackground | CapComponentIpc
+                        : state.capabilities);
+            // A valid installed manifest still governs updates when this boot cannot
+            // run its components. The candidate itself has already passed admission.
+            if (!factory && error == Error::resource_exhausted &&
+                !fits(state.auxiliaryManifest.budget, state.available))
+                return state.error = state.finishCurrent();
             state.phase = factory ? Phase::factory_application : Phase::current_application;
         }
         // A broken user reference may be repaired; a broken read-only factory
         // catalog must not make protected identities available for replacement.
-        if (error != Error::ok && !factory) {
+        if (error != Error::ok && error != Error::io_error && !factory) {
             state.clearAuxiliary();
             state.phase = Phase::collect_open;
             error = Error::ok;
@@ -605,40 +668,39 @@ Error PreparedInstall::advance(uint32_t budget) {
     case Phase::current_application: {
         const bool factory = state.phase == Phase::factory_application;
         error = state.auxiliaryApplication.advance(budget);
-        if (error != Error::ok && !factory) {
+        if (error != Error::ok && error != Error::io_error && !factory) {
             state.clearAuxiliary();
             state.phase = Phase::collect_open;
             error = Error::ok;
         } else if (error == Error::ok && state.auxiliaryApplication.done()) {
-            const auto &candidate = state.candidateManifest;
-            const auto &current = state.auxiliaryManifest;
-            if (factory) {
-                if (current.id == candidate.id)
-                    return state.error = Error::permission_denied;
-                state.phase = Phase::factory_next;
-            } else {
-                if (current.id == candidate.id) {
-                    if (current.publisher != candidate.publisher)
-                        return state.error = Error::permission_denied;
-                    if (candidate.version <= current.version)
-                        return state.error = Error::incompatible_contract;
-                }
-                state.phase = Phase::collect_open;
-            }
+            if (!factory)
+                return state.error = state.finishCurrent();
+            if (state.auxiliaryManifest.id == state.candidateManifest.id)
+                return state.error = Error::permission_denied;
+            state.phase = Phase::factory_next;
             state.clearAuxiliary();
         }
         break;
     }
     case Phase::current_open: {
-        state.previousRef = readText(state.root + "/" + state.candidateManifest.id + ".ref");
-        if (!objectName(state.previousRef) ||
-            !state.auxiliaryFile.open(state.root + "/" + state.previousRef)) {
+        ObjectReference reference;
+        if (!reference.read(state.root + "/" + state.candidateManifest.id + ".ref", true))
+            return state.error = Error::io_error;
+        state.previousRef = reference.value();
+        if (!objectName(state.previousRef)) {
+            state.phase = Phase::collect_open;
+            break;
+        }
+        const auto path = state.root + "/" + state.previousRef;
+        if (!state.auxiliaryFile.open(path)) {
+            if (!missingOrOversized(path))
+                return state.error = Error::io_error;
             state.phase = Phase::collect_open;
         } else {
             error = state.auxiliaryValidation.begin(
                 state.auxiliaryPackage, state.auxiliaryFile.source());
             state.phase = Phase::current_package;
-            if (error != Error::ok) {
+            if (error != Error::ok && error != Error::io_error) {
                 state.clearAuxiliary();
                 state.phase = Phase::collect_open;
                 error = Error::ok;
@@ -675,21 +737,12 @@ Error PreparedInstall::advance(uint32_t budget) {
             state.phase = Phase::collect_remove;
         } else if (name.ends_with(".ref")) {
             // Read at most two tiny references per step, never a catalog-sized set.
-            for (const auto suffix : {"", ".previous"}) {
-                const auto path = state.root + "/" + name + suffix;
-                FILE *reference = fopen(path.c_str(), "rb");
-                if (!reference) {
-                    if (errno != ENOENT)
-                        return state.error = Error::io_error;
-                    continue;
-                }
-                std::array<char, 71> bytes{};
-                const auto count = fread(bytes.data(), 1, bytes.size(), reference);
-                const bool failed = ferror(reference);
-                const auto closed = fclose(reference);
-                if (failed || closed)
+            for (const bool previous : {false, true}) {
+                const auto path = state.root + "/" + name + (previous ? ".previous" : "");
+                ObjectReference reference;
+                if (!reference.read(path, previous))
                     return state.error = Error::io_error;
-                if (std::string_view(bytes.data(), count) == state.garbage) {
+                if (reference.value() == state.garbage) {
                     state.references.close();
                     state.phase = Phase::collect_next;
                     break;
@@ -756,8 +809,12 @@ Error PackageManager::advanceCommit(PreparedInstall &prepared, std::string &id, 
     switch (state.publication) {
     case 0: {
         File currentStaging;
+        ObjectReference reference;
+        if (!reference.read(ref, true))
+            return state.error = Error::io_error;
         if (!state.candidateFile.unchanged() || !currentStaging.open(staging()) ||
-            !state.candidateFile.sameObject(currentStaging) || readText(ref) != state.previousRef)
+            !state.candidateFile.sameObject(currentStaging) ||
+            reference.value() != state.previousRef)
             return state.error = Error::stale_handle;
         break;
     }
@@ -824,19 +881,9 @@ Error PackageManager::remove(std::string_view id) {
         return Error::io_error;
     ++revision_;
     unlink((ref + ".previous").c_str());
-    // Immutable objects can be shared by current/previous refs. Delete only unreferenced objects.
-    for (auto &object : files(root_, ".ignit")) {
-        bool used = false;
-        for (auto &name : files(root_, ".ref")) {
-            auto path = root_ + "/" + name;
-            if (readText(path) == object || readText(path + ".previous") == object) {
-                used = true;
-                break;
-            }
-        }
-        if (!used)
-            unlink((root_ + "/" + object).c_str());
-    }
+    std::vector<std::string> refs;
+    if (listFiles(root_, ".ref", refs))
+        collectObjects(root_, refs);
     return Error::ok;
 }
 Error PackageManager::rollback(std::string_view id) {

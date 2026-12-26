@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Preserve installed and rollback versions when storage reads fail or a boot lacks enough memory for the current package. Updates still require the same declared publisher and a higher version in low-memory mode. Cleanup skips incomplete reference scans and leaves unrelated `.ignit` files alone.
 - Allow text bindings whose final UTF-8 output fits 192 bytes even when a long early substitution is followed by shorter ones.
 - Prevent ready background services from losing turns when the shared budget runs out. Wake the Core for a service that fits the remaining instruction budget without waiting for a full model quantum.
 - Refresh monotonic time before dispatch after autostart loading or shared-state persistence, preventing a new service from faulting with `invalid_state` when time advances inside a Core pass. Report zero current instance memory after stop while retaining peak statistics.

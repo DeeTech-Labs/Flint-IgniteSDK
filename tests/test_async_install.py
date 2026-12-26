@@ -29,7 +29,16 @@ with tempfile.TemporaryDirectory() as directory:
     bulk.write_bytes(padded(data))
     updated = json.loads((ROOT / "examples/counter/project.json").read_text(encoding="utf-8"))
     updated["version"] = 2
+    updated["components"][0]["budget"]["external"] = 1024
     counter_update = root / "counter-update.ignit"
     counter_update.write_bytes(padded(compile_project(updated, ROOT / "examples/counter")))
+    updated["version"] = 3
+    updated["components"][0]["budget"]["external"] = 0
+    compatible = root / "counter-compatible.ignit"
+    compatible.write_bytes(compile_project(updated, ROOT / "examples/counter"))
+    updated["publisher"] = "other"
+    foreign = root / "counter-foreign.ignit"
+    foreign.write_bytes(compile_project(updated, ROOT / "examples/counter"))
     subprocess.run([sys.argv[1], str(root / "store"), str(FACTORY_DIR),
-                    str(counter), str(bulk), str(counter_update)], check=True, timeout=30)
+                    str(counter), str(bulk), str(counter_update), str(compatible), str(foreign)],
+                   check=True, timeout=30)
