@@ -13,7 +13,7 @@
         }                                                                                          \
     } while (false)
 using namespace flint;
-static Bytes load(const char *path) {
+static Bytes load(const std::filesystem::path &path) {
     std::ifstream file(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(file), {}};
 }
@@ -34,6 +34,20 @@ struct SourceState {
             }};
     }
 };
+static void checkManifestReadErrors(const Bytes &bytes) {
+    SourceState source{bytes};
+    Package package;
+    CHECK(package.open(source.source()) == Error::ok);
+    Manifest manifest;
+    source.calls = 0;
+    CHECK(loadManifest(package, manifest) == Error::ok);
+    const auto reads = source.calls;
+    for (size_t i = 1; i <= reads; ++i) {
+        source.calls = 0;
+        source.failAt = i;
+        CHECK(loadManifest(package, manifest) == Error::io_error);
+    }
+}
 static std::string digest(const Bytes &data) {
     Sha256 hash;
     hash.update(data);
@@ -60,7 +74,7 @@ static std::string diagnostic(Core &core, Session &session, std::string_view key
     return found;
 }
 int main(int argc, char **argv) {
-    CHECK(argc == 6);
+    CHECK(argc == 8);
     const auto bulk = load(argv[4]);
     CHECK(bulk.size() > 700000);
     Package package;
@@ -97,6 +111,7 @@ int main(int argc, char **argv) {
     uint64_t now = 1000;
     Platform platform;
     platform.build_id = "async-install-test";
+    platform.memory.external_bytes = 1024;
     platform.rename_open_files = false; // Exercise close/rename/reopen as required by LittleFS.
     platform.monotonic = [&] { return now; };
     platform.free_storage = [] { return uint64_t(4 * 1024 * 1024); };
@@ -122,6 +137,9 @@ int main(int argc, char **argv) {
     CHECK(std::filesystem::remove(movedPath));
 
     const auto counter = load(argv[3]);
+    checkManifestReadErrors(counter); // UI and Lua sections.
+    const auto clock = std::filesystem::path(argv[2]) / "clock.ignit";
+    checkManifestReadErrors(load(clock)); // Icon sections.
     CHECK(writeAtomic(core.packages().staging(), counter));
     std::string counterId;
     CHECK(core.packages().commit(core.packages().staging(), counterId) == Error::ok);
@@ -270,6 +288,95 @@ int main(int argc, char **argv) {
     CHECK(core.scene(scene) == Error::ok);
     CHECK(std::string(reinterpret_cast<const char *>(scene.data), scene.used)
               .find("Count: " + std::to_string(presses)) != std::string::npos);
+
+    // An unreadable reference is not evidence that its package was uninstalled.
+    // A directory at the same path fails on open or read, even in privileged tests.
+    core.runtime().stop();
+    const auto store = std::filesystem::path(argv[1]);
+    const auto ref = store / (counterId + ".ref");
+    const auto previous = store / (counterId + ".ref.previous");
+    const auto backup = store / readText(previous.string());
+    const auto bulkObject = store / readText((store / "test.bulk.ref").string());
+    const auto unmanaged = store / "export.ignit";
+    CHECK(writeAtomic(unmanaged.string(), counter));
+    CHECK(std::filesystem::is_regular_file(backup));
+    const auto saved = store / "saved-reference";
+    std::filesystem::rename(previous, saved);
+    CHECK(std::filesystem::create_directory(previous));
+    CHECK(core.packages().begin() == Error::ok);
+    CHECK(std::filesystem::is_regular_file(backup));
+    CHECK(core.packages().remove("test.bulk") == Error::ok);
+    CHECK(std::filesystem::is_regular_file(backup));
+    CHECK(std::filesystem::remove(previous));
+    std::filesystem::rename(saved, previous);
+    std::filesystem::rename(ref, saved);
+    CHECK(std::filesystem::create_directory(ref));
+    CHECK(core.packages().begin() == Error::ok);
+    CHECK(std::filesystem::is_regular_file(installed.path));
+    CHECK(std::filesystem::remove(ref));
+    std::filesystem::rename(saved, ref);
+    const auto current = readText(ref.string());
+    std::filesystem::rename(installed.path, saved);
+    CHECK(std::filesystem::create_directory(installed.path));
+    CHECK(core.packages().begin() == Error::ok);
+    CHECK(readText(ref.string()) == current);
+    // An inaccessible current object must not make a downgrade eligible for publication.
+    CHECK(writeAtomic(core.packages().staging(), counter));
+    CHECK(core.packages().commit(core.packages().staging(), ignored) == Error::io_error);
+    CHECK(readText(ref.string()) == current);
+    CHECK(std::filesystem::remove(installed.path));
+    std::filesystem::rename(saved, installed.path);
+    CHECK(
+        core.packages().commit(core.packages().staging(), ignored) == Error::incompatible_contract);
+    CHECK(core.packages().begin() == Error::ok);
+    CHECK(!std::filesystem::exists(bulkObject));
+    CHECK(std::filesystem::is_regular_file(unmanaged));
+    CHECK(core.packages().locate(counterId, installed) == Error::ok &&
+        installed.manifest.version == 2);
+    // Only v2 needs external RAM. A boot without PSRAM must preserve both versions.
+    auto internalOnly = platform.memory;
+    internalOnly.external_bytes = 0;
+    PackageManager limited(argv[1], argv[2], internalOnly, platform.capabilities);
+    Manifest manifest;
+    CHECK(limited.inspect(installed.path, manifest) == Error::resource_exhausted);
+    CHECK(limited.inspect(backup.string(), manifest) == Error::ok);
+    CHECK(limited.begin() == Error::ok);
+    CHECK(readText(ref.string()) == current);
+    CHECK(std::filesystem::is_regular_file(installed.path));
+    CHECK(std::filesystem::is_regular_file(backup));
+    CHECK(limited.commit(limited.staging(), ignored) == Error::incompatible_contract);
+    CHECK(writeAtomic(limited.staging(), load(argv[7])));
+    CHECK(limited.commit(limited.staging(), ignored) == Error::permission_denied);
+    CHECK(readText(ref.string()) == current);
+    CHECK(writeAtomic(limited.staging(), load(argv[6])));
+    CHECK(limited.commit(limited.staging(), ignored) == Error::ok);
+    CHECK(limited.locate(counterId, installed) == Error::ok && installed.manifest.version == 3);
+    CHECK(readText(previous.string()) == current);
+    // An actually missing object must still recover from the backup.
+    CHECK(std::filesystem::remove(installed.path));
+    CHECK(core.packages().begin() == Error::ok);
+    CHECK(core.packages().locate(counterId, installed) == Error::ok &&
+        installed.manifest.version == 2);
+    // A missing or demonstrably damaged package can still be repaired by reinstalling it.
+    CHECK(std::filesystem::remove(installed.path));
+    CHECK(writeAtomic(core.packages().staging(), counter));
+    CHECK(core.packages().commit(core.packages().staging(), ignored) == Error::ok);
+    CHECK(core.packages().locate(counterId, installed) == Error::ok &&
+        installed.manifest.version == 1);
+    CHECK(writeAtomic(installed.path, {counter.data(), 4}));
+    CHECK(writeAtomic(core.packages().staging(), counter));
+    CHECK(core.packages().commit(core.packages().staging(), ignored) == Error::ok);
+    CHECK(core.packages().locate(counterId, installed) == Error::ok);
+    // A first install has no prior reference, which differs from a failed proof read.
+    CHECK(core.packages().remove(counterId) == Error::ok);
+    CHECK(writeAtomic(core.packages().staging(), counter));
+    CHECK(core.packages().prepareCommit(prepared) == Error::ok);
+    while (!prepared->ready())
+        CHECK(prepared->advance(4096) == Error::ok);
+    CHECK(std::filesystem::create_directory(ref));
+    bool completed = false;
+    CHECK(core.packages().advanceCommit(*prepared, ignored, completed) == Error::io_error);
+    CHECK(!completed && !prepared->publishing());
     std::cout << "Resumable validation budgets, read errors, live Lua/input and disconnect "
                  "cancellation: passed\n";
 }
