@@ -43,6 +43,8 @@ local ticket, error = ignite.state.flush()
 
 `message(sender_component, topic, value)`, `state(revision)`, `persisted(ticket, error)` и `policy(value)` вызываются защищённо и расходуют тот же dispatch budget. Для messages требуется `app.ipc`, для state — `storage.private`. Inbox ограничен 8 events; overflow даёт `quota_exceeded`, state/policy notifications coalesce. Metadata управления содержит rejected/coalesced counters. Stop/restart отменяет сообщения старого sender.
 
+При переходе на паузу Core очищает очередь службы. Новые сообщения, принятые во время паузы или сразу после возобновления, остаются в очереди того же экземпляра до обработки. При выходе из режима энергосбережения Core добавляет уведомление `policy(false)`, если в очереди есть место. Остановка службы очищает очередь, поэтому следующий экземпляр не получает старые команды.
+
 Shared state содержит до 16 keys. Commit принимает 1..8 изменений: проверяет весь batch, capacity и ожидаемую revision до любой модификации, затем применяет всё атомарно в RAM. Конфликт revision — `conflict` (16); недопустимый batch не применяется частично. Чтение/commit/messages не пишут Flash.
 
 `flush()` ставит bounded asynchronous snapshot в очередь и возвращает ticket; это не подтверждение записи. Итог приходит в `persisted`. Для принятого ticket резервируется один из восьми слотов inbox, пока результат не поставлен в очередь. Если места уже нет, `flush()` возвращает `quota_exceeded` без записи. Один global flush обслуживается за раз; между попытками — минимум model `minFlushMs`, по умолчанию 60000 ms, для всех packages вместе. Installation имеет приоритет перед flush. Состояние сохраняется атомарно с integrity check; это не доказательство устойчивости при отключении питания на конкретной Flash.

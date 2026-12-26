@@ -21,6 +21,30 @@ TYPES = {
 }
 
 
+def check_outputs(inputs, outputs):
+    """Check every destination before any package or image preview is written."""
+    def identity(path):
+        # FLIM writes to the resolved preview path even if an intermediate
+        # directory in a path such as missing/../icon.png does not exist.
+        path = path.resolve()
+        try:
+            info = path.stat()
+        except FileNotFoundError:
+            return path
+        # As in os.path.samefile, distinct names can refer to the same inode.
+        return info.st_dev, info.st_ino
+
+    sources = {identity(path) for path in inputs}
+    destinations = set()
+    for output in outputs:
+        key = identity(output)
+        if key in sources:
+            raise ValueError("output must not overwrite the source project or its inputs")
+        if key in destinations:
+            raise ValueError("package and preview outputs must use distinct files")
+        destinations.add(key)
+
+
 def build(sections):
     sections = sorted(sections, key=lambda e: e[0])
     if (
@@ -70,12 +94,15 @@ def main():
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     root = args.project.resolve().parent
+    inputs = [args.project]
     sections = []
     for entry in json.loads(args.project.read_text(encoding="utf-8")):
         path = (root / entry["path"]).resolve()
         if not path.is_relative_to(root):
             raise ValueError("section path escapes project")
+        inputs.append(path)
         sections.append((entry["id"], entry["type"], path.read_bytes()))
+    check_outputs(inputs, [args.output])
     result = build(sections)
     args.output.write_bytes(result)
 

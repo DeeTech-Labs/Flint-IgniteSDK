@@ -36,9 +36,12 @@ struct Core::BackgroundState {
             --count;
             return true;
         }
-        void reset(InstanceKey key) {
+        void clear() {
             count = 0;
             flushReserved = false;
+        }
+        void reset(InstanceKey key) {
+            clear();
             owner = key;
         }
         void cancelFrom(InstanceKey sender) {

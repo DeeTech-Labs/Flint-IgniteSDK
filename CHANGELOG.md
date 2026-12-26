@@ -6,6 +6,8 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Reject package and preview paths that overwrite project inputs, including hard links, in the SDK build tools and the compiler used by Flare Studio.
+- Keep IPC messages accepted during a service pause or just after resume, including the policy notification queued when leaving low-energy mode. Stopping the service still discards its inbox.
 - Preserve installed and rollback versions when storage reads fail or a boot lacks enough memory for the current package. Updates still require the same declared publisher and a higher version in low-memory mode. Cleanup skips incomplete reference scans and leaves unrelated `.ignit` files alone.
 - Allow text bindings whose final UTF-8 output fits 192 bytes even when a long early substitution is followed by shorter ones.
 - Prevent ready background services from losing turns when the shared budget runs out. Wake the Core for a service that fits the remaining instruction budget without waiting for a full model quantum.

@@ -153,9 +153,11 @@ void Core::cancelInstance(HostBinding &host) {
     if (!background_)
         return;
     auto &b = *background_;
-    if (host.service && host.slot < b.slots.size())
-        b.slots[host.slot].inbox.reset({});
-    else
+    if (host.service && host.slot < b.slots.size()) {
+        // Pause cancels pending work but keeps the instance. Only start/stop rebind
+        // its inbox, so the first dispatch after resume keeps newly queued events.
+        b.slots[host.slot].inbox.clear();
+    } else
         b.foreground.reset({});
     b.foreground.cancelFrom(host.key);
     for (auto &slot : b.slots)
