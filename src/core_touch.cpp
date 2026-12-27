@@ -1,7 +1,11 @@
+#include <cstdlib>
 #include <flint/core.h>
 #include <new>
 namespace flint {
 Error Core::edgeInput(InputEvent event) {
+    // Scripted faces own their controls outside the reserved right edge.
+    if (!edge_ && runtime_.scripted() && (event.kind != InputKind::touch_down || event.x < 244))
+        return runtime_.postInput(event);
     if (event.generation != runtime_.generation())
         return Error::stale_handle;
     if (!(platform_.capabilities & CapTouchEvents))
@@ -13,13 +17,48 @@ Error Core::edgeInput(InputEvent event) {
     if (event.at > current)
         return Error::invalid_argument;
     const auto at = event.at ? event.at : current;
-    if (!edge_) {
-        if (event.kind != InputKind::touch_down || event.x < 244 || event.x >= 280 || event.y < 0 ||
-            event.y >= 240)
+    if (!edge_ && event.kind == InputKind::touch_down &&
+        (event.x < 0 || event.x >= 280 || event.y < 0 || event.y >= 240))
+        return Error::invalid_argument;
+    auto start = event;
+    if (!edge_ && !runtime_.scripted()) {
+        // A static face has no conflicting controls. Wait for intent before loading Apps.
+        if (clockContact_ && clockContact_->generation != event.generation)
+            clockContact_.reset();
+        if (event.kind == InputKind::touch_cancel || event.kind == InputKind::focus_lost) {
+            clockContact_.reset();
+            return Error::ok;
+        }
+        if (event.kind == InputKind::touch_down && !clockContact_) {
+            event.at = at;
+            clockContact_ = event;
+            return Error::ok;
+        }
+        if (!clockContact_ || clockContact_->pointer != event.pointer ||
+            event.kind == InputKind::touch_down)
+            return Error::ok;
+        constexpr int threshold = 12;
+        const int left = clockContact_->x - event.x;
+        const int vertical = std::abs(event.y - clockContact_->y);
+        if (left < threshold || left <= vertical) {
+            if (event.kind == InputKind::touch_up || vertical >= threshold || left <= -threshold)
+                clockContact_.reset();
+            return Error::ok;
+        }
+        start = *clockContact_;
+        clockContact_.reset();
+        if (at < start.at)
             return Error::invalid_argument;
+    }
+    if (!edge_) {
         edge_.reset(new (std::nothrow) EdgeNavigation);
         if (!edge_)
             return Error::resource_exhausted;
+        if (event.kind != InputKind::touch_down) {
+            edge_->pointer = start.pointer;
+            edge_->startX = edge_->lastX = start.x;
+            edge_->at = edge_->sampleAt = start.at;
+        }
         edge_->generation = runtime_.generation();
         Installed launcher;
         if (packages_.locate("system.launcher", launcher) == Error::ok && launcher.factory) {
