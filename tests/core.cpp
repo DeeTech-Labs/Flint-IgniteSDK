@@ -111,6 +111,103 @@ static void checkFactoryLookup(const std::string &root, Platform platform) {
     Core core(store, factory, platform);
     CHECK(core.begin() == Error::source_unavailable);
 }
+static void checkLauncherPrewarm(const std::string &root, Platform platform) {
+    namespace fs = std::filesystem;
+    // Three tiles, two without icons: even a miss consumes one of the two attempts.
+    // Omit Operations so a pending install tests its own guard, without a modal.
+    const auto factory = root + "/warm-factory";
+    fs::create_directory(factory);
+    for (const auto name : {"clock", "launcher", "services", "status", "theme", "locale"})
+        fs::copy_file(root + "/factory/" + name + ".ignit", factory + "/" + name + ".ignit");
+    for (const auto name : {"v1", "resources"})
+        fs::copy_file(root + "/" + name + ".ignit", factory + "/" + name + ".ignit");
+    platform.power_on = false;
+    auto available = platform.memory;
+    platform.available_memory = [&] { return available; };
+    Platform::PairingPrompt prompt;
+    platform.pairing_prompt = [&] { return prompt; };
+    FlintRender::Scene scene;
+    const auto attempt = [](Core &core, bool expected) {
+        const auto wake = core.nextWake();
+        CHECK(core.prewarmLauncherIcon() == expected);
+        CHECK(core.nextWake() == wake);
+    };
+    for (const auto &[readOnly, systemUi] : {std::pair{false, true}, std::pair{true, false}}) {
+        auto host = platform;
+        host.read_only_factory = readOnly;
+        host.system_ui = systemUi;
+        Core disabled(root + (readOnly ? "/warm-headless" : "/warm-mutable"), factory, host);
+        CHECK(disabled.begin() == Error::ok);
+        CHECK(disabled.launch("system.launcher", "main") == Error::ok);
+        CHECK(disabled.launch("system.clock", "main") == Error::ok);
+        disabled.tick();
+        CHECK(disabled.scene(scene) == Error::ok);
+        attempt(disabled, false);
+    }
+    {
+        const auto incomplete = root + "/warm-incomplete";
+        fs::copy(factory, incomplete, fs::copy_options::recursive);
+        CHECK(writeAtomic(incomplete + "/broken.ignit", Bytes{0, 1, 2}));
+        Core partial(root + "/warm-partial", incomplete, platform);
+        CHECK(partial.begin() == Error::ok);
+        partial.tick();
+        CHECK(!partial.packages().catalogIndexed() && partial.scene(scene) == Error::ok);
+        attempt(partial, false);
+    }
+    Core core(root + "/warm-store", factory, platform);
+    CHECK(core.begin() == Error::ok && core.packages().catalogIndexed());
+    core.tick();
+    attempt(core, false); // The clock has not produced a scene yet.
+    CHECK(core.scene(scene) == Error::ok);
+    --available.internal_bytes;
+    attempt(core, false);
+    ++available.internal_bytes;
+    CHECK(core.runtime().suspend() == Error::ok);
+    attempt(core, false);
+    CHECK(core.runtime().resume() == Error::ok);
+
+    const auto touch = [&](InputKind kind, int16_t x) {
+        CHECK(core.postInput({kind, 0, core.runtime().generation(), x, 120}) == Error::ok);
+        core.tick();
+        attempt(core, false);
+    };
+    touch(InputKind::touch_down, 200); // Pending navigation contact, no preview yet.
+    touch(InputKind::touch_move, 100); // An active edge gesture owns the preview.
+    touch(InputKind::touch_cancel, 100);
+    CHECK(core.launch("system.launcher", "main") == Error::ok);
+    core.tick();
+    CHECK(core.scene(scene) == Error::ok);
+    attempt(core, false);
+    CHECK(core.launch("system.clock", "main") == Error::ok);
+    CHECK(core.scene(scene) == Error::ok);
+    attempt(core, false); // A queued launch event still needs a tick.
+    core.tick();
+    prompt.code = 123456;
+    core.tick();
+    CHECK(core.scene(scene) == Error::ok && text(scene).find("123456") != std::string::npos);
+    attempt(core, false);
+    prompt.code = -1;
+    core.tick();
+    CHECK(core.scene(scene) == Error::ok);
+    attempt(core, true);
+
+    Session owner{true, true, 42};
+    const auto package = file(root + "/user-clock.ignit");
+    Writer begin;
+    begin.n(package.size());
+    begin.text(std::string(64, '0')); // Cancel before the deferred digest check.
+    const auto reply = core.handle({Method::install_begin, 1, false, begin.data}, owner);
+    CHECK(u16(reply.payload.data()) == 0 && writeAtomic(core.packages().staging(), package));
+    CHECK(!core.process({Method::install_commit, 2, false, {}}, owner));
+    attempt(core, false);
+    core.disconnect(owner);
+    attempt(core, true);
+    attempt(core, false);
+    CHECK(core.launch("system.clock", "main") == Error::ok);
+    core.tick();
+    CHECK(core.scene(scene) == Error::ok);
+    attempt(core, false); // A new runtime does not restart the lifetime budget.
+}
 int main(int argc, char **argv) {
     CHECK(argc == 2);
     std::string root = argv[1];
@@ -138,6 +235,7 @@ int main(int argc, char **argv) {
         startupPlatform.system_ui = true;
         startupPlatform.background.maxServices = 2;
         startupPlatform.background.memoryBytes = 131072;
+        checkLauncherPrewarm(root, startupPlatform);
         {
             namespace fs = std::filesystem;
             const auto dir = root + "/partial-factory";

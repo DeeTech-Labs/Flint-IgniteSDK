@@ -985,6 +985,30 @@ const Values &Core::bindings() {
     }
     return values;
 }
+struct IconStyle {
+    bool themed, dark;
+};
+static IconStyle iconStyle(const Values &theme) {
+    const auto mode = theme.find("icons"), appearance = theme.find("appearance");
+    return {mode != theme.end() && mode->second == "themed",
+        appearance != theme.end() && appearance->second == "dark"};
+}
+bool Core::prewarmLauncherIcon() {
+    if (nextLauncherIcon_ >= 2 || nextLauncherIcon_ >= launcherCount_ || launcherFirst_ ||
+        !platform_.read_only_factory || !platform_.system_ui || !packages_.catalogIndexed() ||
+        launcherCatalog_ != packages_.revision() || presentation_ || install_ || edge_ ||
+        navigationContact_ || !events_.empty() || !pendingUiAction_.empty() ||
+        runtime_.state() != State::active || bindingsRuntime_ != runtime_.generation() ||
+        !isSystemClock(runtime_))
+        return false;
+    if (platform_.available_memory &&
+        platform_.available_memory().internal_bytes < platform_.memory.internal_bytes)
+        return false;
+    const auto style = iconStyle(theme_);
+    icons_.prewarm(launcherCatalog_, runtime_.resources().decoder(), nextLauncherIcon_++,
+        runtime_.generation(), style.themed, style.dark);
+    return true;
+}
 Error Core::scene(FlintRender::Scene &scene) {
     TimingScope timing(platform_.microseconds, sceneTiming_);
     auto error = presentation_ ? operationRender(scene)
@@ -1019,10 +1043,9 @@ Error Core::scene(FlintRender::Scene &scene) {
     for (int i = 0; i < scene.count; ++i) {
         if (scene.ops[i].kind == FlintRender::CatalogIcon) {
             if (!iconsPrepared) {
-                const auto mode = theme_.find("icons"), appearance = theme_.find("appearance");
-                icons_.synchronize(packages_.revision(), runtime_.generation(),
-                    mode != theme_.end() && mode->second == "themed",
-                    appearance != theme_.end() && appearance->second == "dark");
+                const auto style = iconStyle(theme_);
+                icons_.synchronize(
+                    packages_.revision(), runtime_.generation(), style.themed, style.dark);
                 iconsPrepared = true;
             }
             scene.resourceRevision = icons_.generation();
@@ -1069,13 +1092,9 @@ void Core::paint(const FlintRender::Scene &scene, FlintRender::Canvas &canvas) {
                                      const FlintRender::Op &op) {
         auto &core = *static_cast<Core *>(context);
         if (op.kind == FlintRender::CatalogIcon) {
-            const auto value = [&](const char *key) -> std::string_view {
-                const auto it = core.theme_.find(key);
-                return it == core.theme_.end() ? std::string_view{} : it->second;
-            };
+            const auto style = iconStyle(core.theme_);
             if (core.icons_.draw(core.packages_, core.runtime_.resources().decoder(), c, op,
-                    core.runtime_.generation(), value("icons") == "themed",
-                    value("appearance") == "dark"))
+                    core.runtime_.generation(), style.themed, style.dark))
                 core.events_.post({4, 0, core.runtime_.generation()});
         } else
             core.runtime_.resources().image(c, op);

@@ -23,13 +23,16 @@ class IconCache {
         Package::View view;
         uint32_t index{UINT32_MAX};
         bool valid{}, factory{};
+        void reset();
     };
+    struct IconRows;
     std::array<Slot, 6> slots_;
     std::array<Location, 8> locations_;
     uint64_t revision_{UINT64_MAX}, owner_{}, generation_{};
     unsigned mode_{}, next_{};
     bool readOnlyFactory_{};
     void clearSlots(bool keepFactory = false);
+    Slot *acquire(uint32_t index, bool allowEviction);
     const Location &resolve(PackageManager &packages, uint32_t index);
 
 public:
@@ -42,6 +45,10 @@ public:
     // checks catalog revision, theme and open file metadata.
     void commitPreview(uint64_t previousOwner, uint64_t launcherOwner);
     void synchronize(uint64_t revision, uint64_t owner, bool themed, bool dark);
+    // Attempt one remembered read-only factory icon (package <= 16 KiB). No walk, eviction or
+    // negative cache entry on failure. Draw still checks file metadata on a hit.
+    bool prewarm(uint64_t revision, FlimDecoder &decoder, uint32_t index, uint64_t owner,
+        bool themed, bool dark);
     uint64_t generation() const {
         return generation_;
     }

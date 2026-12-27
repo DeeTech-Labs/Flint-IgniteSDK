@@ -55,13 +55,23 @@ requested entry and up to seven following entries. A package can contribute
 multiple components.
 
 `IconCache` has eight path and ID entries and six `File/Package/View` slots.
-It opens the selected resource's file on draw with stdio buffering disabled.
+By default it opens the selected file on draw with stdio buffering disabled.
 Long paths, names, targets and open files can require additional memory.
 Neither decoded images nor complete packages persist in the cache.
 
+After the first built-in clock scene, the owner thread may call
+`Core::prewarmLauncherIcon()` between frames. With `system_ui` and
+`read_only_factory`, Core tries the first two catalog positions once per Core
+instance. Each call returning true consumes one attempt, including a miss.
+The host checks input and deadlines before each call. The call is synchronous
+and schedules no wake. It uses an existing catalog entry and a free slot,
+skips user packages and factory packages over 16 KiB, and leaves failed loads
+available for a normal retry. The size limit bounds package verification,
+not elapsed time or total bytes read.
+
 - On first opening a slot, the SDK verifies the package, checks the icon's
   format and dimensions, and validates all rows including those outside the
-  clip. Validation and drawing share one `FlimDecoder::open` call.
+  clip. When opened on draw, validation and drawing share one `FlimDecoder::open` call.
 - On a warm draw, `File::unchanged` checks file metadata. The SDK rereads the
   FLIM header, palette and visible pixel data. A hit avoids rehashing the package.
 - When the same built-in launcher takes over its preview on an immutable
@@ -80,7 +90,7 @@ Neither decoded images nor complete packages persist in the cache.
 
 [FlimDecoder](../../src/flim.cpp) uses up to 960 bytes for one row and 768 for
 the palette within the existing 4096-byte `ResourceManager` glyph buffer.
-`IconCache::draw` also uses a 576-byte stack buffer for consecutive rows.
+Drawing and prewarming each use a 576-byte stack buffer for consecutive rows.
 For 48×48 icons it fits 24 A4, 12 INDEX8 or 4 RGB565+A8 rows. When clipping
 horizontally, the SDK reads each group in one block from the first required
 byte to the last. Reading the gaps between visible spans trades extra bytes for
