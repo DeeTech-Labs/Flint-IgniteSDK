@@ -140,7 +140,7 @@ class Core {
     uint64_t systemNext_{UINT64_MAX};
     Error brightnessError_{Error::ok};
     Error muteError_{Error::ok};
-    IconCache icons_;
+    IconCache icons_{platform_.read_only_factory};
     Values settings_, theme_, locale_;
     EventBus events_;
     std::vector<PermissionRecord> grants_;

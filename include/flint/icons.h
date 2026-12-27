@@ -15,22 +15,26 @@ class IconCache {
         std::string path;
         IconResources icons;
         uint32_t index{UINT32_MAX};
+        bool factory{};
     };
     struct Slot {
         File file;
         Package package;
         Package::View view;
         uint32_t index{UINT32_MAX};
-        bool valid{};
+        bool valid{}, factory{};
     };
     std::array<Slot, 6> slots_;
     std::array<Location, 8> locations_;
     uint64_t revision_{UINT64_MAX}, owner_{}, generation_{};
     unsigned mode_{}, next_{};
-    void clearSlots();
+    bool readOnlyFactory_{};
+    void clearSlots(bool keepFactory = false);
     const Location &resolve(PackageManager &packages, uint32_t index);
 
 public:
+    IconCache() = default;
+    explicit IconCache(bool readOnlyFactory) : readOnlyFactory_(readOnlyFactory) {}
     void clear();
     // Zero-based launcherApp index from a visit of this catalog revision.
     void remember(uint64_t revision, uint32_t index, const Installed &installed);

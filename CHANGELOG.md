@@ -37,6 +37,7 @@ The format follows Keep a Changelog.
 - Regression coverage for malformed images, clipping, theme/cache invalidation, large catalogs, touch and generation isolation.
 
 ### Changed
+- Batch reads of partially visible launcher icons and reuse validated icons from immutable factory packages across app switches. Theme and catalog changes still invalidate the cache.
 - Swipe up from the bottom edge of an app to return to the selected watchface. The built-in clock no longer duplicates the home screen in Apps. One or two apps use full-width tiles.
 - Show optional seconds on the built-in clock. Settings now places the language switch in the header and exposes the persistent `show_seconds` switch.
 - Refresh the factory screens for Spark's rounded display. The clock keeps a right-edge swipe cue. Apps uses two columns, a full-width final tile for odd counts and themed icons. Settings separates UTC controls. Services rechecks the selected instance before executing an action.

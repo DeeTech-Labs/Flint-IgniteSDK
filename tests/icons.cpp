@@ -43,6 +43,28 @@ int main(int argc, char **argv) {
         cache.draw(packages, decoder, canvas, op, owner, themed, dark);
         return canvas.get(0, 0);
     };
+    const auto checkEdges = [&](bool themed, bool dark) {
+        const auto full = pixels;
+        // Rows 4..44 cross every batch size and leave a partial final batch.
+        // Slide off both screen edges, down to a single visible column.
+        canvas.clip = {0, 1, 48, 41};
+        op.y = -3;
+        for (int left : {-47, -3, 2, 47}) {
+            op.x = left;
+            paint(themed, dark);
+            for (int y = 0; y < 48; ++y)
+                for (int x = 0; x < 48; ++x) {
+                    const int sx = x - left;
+                    const bool visible = sx >= 0 && sx < 48 && y >= 1 && y < 42;
+                    const auto expected = visible ? full[(y - op.y) * 48 + sx] : 0x1234;
+                    if (canvas.get(x, y) != expected)
+                        return false;
+                }
+        }
+        op.x = op.y = 0;
+        canvas.clip = {0, 0, 48, 48};
+        return true;
+    };
     CHECK(install("variants.ignit") == Error::ok);
     packages.visit([&](const Installed &installed) {
         cache.remember(packages.revision(), 0, installed);
@@ -54,6 +76,7 @@ int main(int argc, char **argv) {
     const auto offline = root / "store" / "test.icons.offline";
     std::filesystem::rename(ref, offline);
     CHECK(paint() == 0x07e0 && pixels.back() == 0x07e0);
+    CHECK(checkEdges(false, false));
     const auto previewGeneration = cache.generation();
     cache.commitPreview(owner, owner + 1);
     ++owner;
@@ -62,6 +85,7 @@ int main(int argc, char **argv) {
     ++owner;
     CHECK(paint() == 0x07e0 && cache.generation() != previewGeneration);
     CHECK(paint(false, true) == 0x001f && pixels.back() == 0x001f);
+    CHECK(checkEdges(false, true));
     canvas.clip = {0, 3, 48, 42};
     CHECK(paint(false, true) == 0x1234);
     for (int y = 0; y < 48; ++y) {
@@ -74,6 +98,7 @@ int main(int argc, char **argv) {
     canvas.clip = {0, 0, 48, 48};
     CHECK(paint(true, true) == 0xffff && paint(true, false) == 0xffff); // semantic mask tint
     CHECK(canvas.get(12, 12) == 0xffff); // fallback would draw contrasting ink
+    CHECK(checkEdges(true, false));
     op.color = 0;
     CHECK(paint(true, false) == 0 && pixels.back() == 0 && canvas.get(12, 12) == 0);
     op.color = 0xffff;
@@ -88,6 +113,52 @@ int main(int argc, char **argv) {
     CHECK(paint() == 0x07e0);
     op.extra = 1;
     std::filesystem::rename(offline, ref);
+    {
+        Installed user;
+        CHECK(packages.locate("test.icons", user) == Error::ok && !user.factory);
+        const Installed factory{user.manifest, (root / "variants.ignit").string(), true};
+        const auto revision = packages.revision();
+        // Make a reopen observable without renaming or modifying an open file.
+        const auto hidePath = [&](IconCache &icons, uint32_t index, Installed app) {
+            app.path += ".unavailable";
+            icons.remember(revision, index, app);
+        };
+        cache.clear();
+        cache.remember(revision, 0, factory);
+        CHECK(paint() == 0x07e0);
+        hidePath(cache, 0, factory);
+        ++owner;
+        CHECK(paint() == 0xffff); // Default hosts reopen factory files too.
+
+        IconCache immutable(true);
+        const auto draw = [&](uint32_t index, bool dark = false) {
+            auto icon = op;
+            icon.extra = index + 1;
+            pixels.fill(0x1234);
+            immutable.draw(packages, decoder, canvas, icon, owner, false, dark);
+            return canvas.get(0, 0);
+        };
+        immutable.remember(revision, 0, factory);
+        immutable.remember(revision, 1, user);
+        CHECK(draw(0) == 0x07e0);
+        const auto generation = immutable.generation();
+        hidePath(immutable, 0, factory);
+        ++owner;
+        CHECK(draw(0) == 0x07e0 && immutable.generation() == generation);
+        CHECK(draw(1) == 0x07e0);
+        hidePath(immutable, 1, user);
+        ++owner;
+        CHECK(draw(1) == 0xffff && immutable.generation() != generation);
+        CHECK(draw(0) == 0x07e0); // The user miss must reuse a hole, not evict slot zero.
+        immutable.remember(revision, 0, factory);
+        CHECK(draw(0, true) == 0x001f); // A theme change reselects the factory variant.
+        hidePath(immutable, 1, factory);
+        CHECK(draw(1, true) == 0xffff);
+        immutable.remember(revision, 1, factory);
+        CHECK(draw(1, true) == 0xffff);
+        ++owner;
+        CHECK(draw(1, true) == 0x001f); // The next runtime retries failed factory entries.
+    }
     CHECK(install("main.ignit") == Error::ok);
     CHECK(paint() == 0xf800 && paint(true, true) == 0xf800 && paint(false, true) == 0xf800);
     // Update without manually clearing: revision must invalidate a warm entry.
