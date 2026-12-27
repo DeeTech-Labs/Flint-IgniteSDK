@@ -197,7 +197,9 @@ Persistent `reduce_motion` accepts `0/1` through standard `settings_get/settings
 
 See [FLIM.md](FLIM.md) for FLIM v2, FLM3 manifest resources, theme selection, converter commands and bounded memory. Example: `examples/icons/project.json`. `ignite.catalog(index)` returns `name, target, error`; the placeholder symbol is removed. `catalog_icon` nodes support `ignite.set(node, "catalog", index)`. All consumers and packages require revision `0x20261115`.
 
-Factory Clock and Settings provide authored color INDEX8 icons and separate A4 masks. Source PNGs live in `system/assets/`; reproduce their geometry with `python tools/build_system_icons.py`, then rebuild packages using `python tools/build_system.py`. These run on a Pillow-equipped host, never in firmware. Read-only numeric `utc_offset_minutes` under `system.settings.read` provides a typed UTC value; the original string `utc_offset` remains available.
+[Clock, Settings and Services](UI-LAYOUT.md) include colour INDEX8 icons and separate A4 masks. Source PNGs live in [system/assets/](../../system/assets/). Run `python tools/build_system_icons.py` to generate six PNGs in `build/generated/system-icons/`. Review the results and copy the selected files into `system/assets/`, then rebuild the packages with `python tools/build_system.py`. Both tools run on a host with Pillow.
+
+Read-only numeric `utc_offset_minutes` under `system.settings.read` provides a typed UTC value; the original string `utc_offset` remains available.
 
 ## Generation without source-tree writes
 

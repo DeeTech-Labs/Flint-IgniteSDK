@@ -2,7 +2,7 @@
 
 [Canonical Russian index](../ru/README.md) · [IgniteSDK](../../README.md).
 
-[Text and layout](UI-LAYOUT.md): optional bounded text blocks; application authors remain responsible for layout.
+[Spark screens, gestures and layout](UI-LAYOUT.md) covers navigation, settings, services, rounded corners and text placement.
 
 SDK owns shared API/permission/format documentation; OS owns firmware and hardware,
 Flare owns desktop workflows. Cross-repository links are checked against local

@@ -115,9 +115,9 @@ int main(int argc, char **argv) {
         CHECK(image(core, output / ("apps-inertia-" + std::to_string(i) + ".ppm")));
     }
     CHECK(core.runtime().manifest().id == "system.launcher");
-    const auto before = position(core, 124, 94);
+    const auto before = position(core, 124, 82);
     CHECK(touch(InputKind::touch_down, 70, 120));
-    CHECK(position(core, 124, 94) == before); // Regrab cannot jump the list.
+    CHECK(position(core, 124, 82) == before); // Regrab cannot jump the list.
     CHECK(touch(InputKind::touch_cancel, 70, 120));
     frames(20);
     // Header back target is 56x56.
@@ -177,6 +177,39 @@ int main(int argc, char **argv) {
     CHECK(touch(InputKind::touch_up, settingsX, settingsY));
     CHECK(core.runtime().manifest().id == "system.settings");
     CHECK(image(core, output / "settings.ppm"));
+    // Neither cancellation nor a small slide across the two UTC buttons may change a setting.
+    CHECK(touch(InputKind::touch_down, 230, 78));
+    CHECK(touch(InputKind::touch_cancel, 230, 78));
+    CHECK(radio);
+    CHECK(touch(InputKind::touch_down, 201, 124));
+    CHECK(touch(InputKind::touch_up, 207, 124));
+    frames(1);
+    CHECK(text(core).find("+03:00") != std::string::npos);
+    CHECK(touch(InputKind::touch_down, 180, 124));
+    CHECK(touch(InputKind::touch_up, 180, 124));
+    frames(1);
+    CHECK(text(core).find("+02:45") != std::string::npos);
+    CHECK(touch(InputKind::touch_down, 234, 124));
+    CHECK(touch(InputKind::touch_up, 234, 124));
+    frames(1);
+    CHECK(text(core).find("+03:00") != std::string::npos);
+    {
+        Platform noBle;
+        noBle.system_ui = true;
+        noBle.monotonic = p.monotonic;
+        Core disabled(std::string(argv[1]) + "-no-ble", argv[2], noBle);
+        CHECK(disabled.begin() == Error::ok);
+        CHECK(disabled.launch("system.settings", "main") == Error::ok);
+        const auto original = text(disabled);
+        CHECK(original.find("Unavailable") != std::string::npos);
+        for (const auto kind : {InputKind::touch_down, InputKind::touch_up}) {
+            now += 16;
+            CHECK(disabled.postInput({kind, 0, disabled.runtime().generation(), 230, 78, 0, now}) ==
+                Error::ok);
+            disabled.tick();
+            CHECK(disabled.lastLogicError() == Error::ok && text(disabled) == original);
+        }
+    }
     CHECK(touch(InputKind::touch_down, 230, 78));
     CHECK(touch(InputKind::touch_up, 230, 78));
     CHECK(!radio);

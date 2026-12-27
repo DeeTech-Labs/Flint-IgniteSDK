@@ -1,82 +1,83 @@
--- Shared direct manipulation. Position is millipixels; velocity is millipixels/s.
--- No allocations or catalogue reads while tracking. Four slots are reused.
-local function abs(x) if x < 0 then return -x end return x end
-local function clamp(x,a,b) if x<a then return a elseif x>b then return b end return x end
-local function read(service,key,fallback)
-    local value,err=ignite.read(service,key)
-    if err~=0 then return fallback end
-    return value
+-- Launcher scroll in millipixels. The list owns a single contact.
+local pitch <const> = 88
+local viewport <const> = 176
+local function abs(x) return x<0 and -x or x end
+local function clamp(x,a,b) return x<a and a or x>b and b or x end
+local p,v,target,limit=0,0,0,0
+local count=0
+local finger,x0,y0,origin,last_y,last_at,motion_at
+local pressed=-1
+local draw,activate
+
+local function seek(y)
+    finger=nil
+    pressed=-1
+    p=clamp(y,0,limit)
+    target=p
+    v=0
+    ignite.schedule(0)
+    draw()
 end
-local function label(key) return read('system.locale.read',key,key) end
-local function make_scroll(draw,activate,refresh,row_height)
-    row_height=row_height or 64
-    local p,v,target,maximum=0,0,0,0
-    local pointer,start_y,start_x,origin,last_y,last_at,last_motion,travel=nil,0,0,0,0,0,0,0
-    local pressed=-1
-    local header=false
-    local reduced=read('system.settings.read','reduce_motion','0')=='1'
-    local function paint() draw(p//1000,pressed,start_x) end
-    local function limits(count)
-        maximum=clamp(count*row_height-184,0,64000)*1000
-        if p>maximum and pointer==nil then target=maximum end
-    end
-    local function event(kind,value,x,y,id,at)
-        if kind=='focus_lost' or kind=='suspend' or kind=='touch_cancel' then
-            pointer=nil; pressed=-1;v=0;target=clamp(p,0,maximum)
-            if reduced then p=target;ignite.schedule(0) else ignite.schedule(33) end
-            paint();return
-        end
-        if kind=='touch_down' then
-            if pointer~=nil then return end
-            header=y<56
-            if y<56 then
-                pointer=id;start_y=y;start_x=x;pressed=-2;travel=0;v=0
-                paint();return
+
+local function hit(x,y)
+    if y<56 then return x<58 and -2 or -1 end
+    if y>=56+viewport or x<8 or x>=272 then return -1 end
+    local left=(p//1000+y-56)//pitch*2
+    return (x<140 or left+1==count) and left or left+1
+end
+
+local function touch(kind,x,y,id,at)
+    if kind=='touch_cancel' or kind=='focus_lost' or kind=='suspend' then
+        seek(p)
+    elseif kind=='touch_down' and not finger then
+        finger,x0,y0,origin=id,x,y,p
+        last_y,last_at,motion_at=y,at,at
+        pressed=hit(x,y)
+        v=0
+        ignite.schedule(0)
+        draw()
+    elseif finger==id then
+        local tap=pressed~=-1 and abs(y-y0)+abs(x-x0)<=8 and hit(x,y)==pressed
+        if kind=='touch_move' and not tap then
+            pressed=-1
+            if y0>=56 then
+                p=origin-(y-y0)*1000
+                if p<0 then p=p//5 elseif p>limit then p=limit+(p-limit)//5 end
+                if at>last_at and y~=last_y then
+                    v=(v+clamp((last_y-y)*1000000//(at-last_at),-1800000,1800000))//2
+                    motion_at=at
+                end
+                last_at,last_y=at,y
             end
-            refresh();reduced=read('system.settings.read','reduce_motion','0')=='1'
-            pointer=id;start_y=y;start_x=x;origin=p;last_y=y;last_at=at;last_motion=at;travel=0;v=0
-            pressed=(p//1000+y-56)//row_height
-            ignite.schedule(0);paint()
-        elseif kind=='touch_move' and pointer==id then
-            travel=abs(y-start_y)+abs(x-start_x)
-            if header then if travel>8 then pressed=-1 end;paint();return end
-            local next_p=origin-(y-start_y)*1000
-            if next_p<0 then next_p=next_p//5 elseif next_p>maximum then next_p=maximum+(next_p-maximum)//5 end
-            if at>last_at and y~=last_y then
-                local sample=clamp(-(y-last_y)*1000000//(at-last_at),-1800000,1800000)
-                v=(v+sample)//2;last_motion=at
+            draw()
+        elseif kind=='touch_up' then
+            finger=nil
+            local index=pressed
+            pressed=-1
+            if tap then
+                draw()
+                if index==-2 then ignite.action('role','clock') else activate(index) end
+            elseif ignite.read('system.settings.read','reduce_motion')=='1' then
+                seek(p)
+            else
+                if at-motion_at>80 then v=0 end
+                target=clamp(p+v*180//1000,0,limit)
+                ignite.schedule(24)
+                draw()
             end
-            last_at=at;last_y=y;p=next_p
-            if travel>8 then pressed=-1 end
-            paint()
-        elseif kind=='touch_up' and pointer==id then
-            pointer=nil
-            local selected=pressed;pressed=-1
-            if travel<=8 and abs(y-start_y)+abs(x-start_x)<=8 then
-                paint()
-                if selected==-2 and x<56 and y<56 then ignite.action('role','clock')
-                elseif selected>=0 then activate(selected,x) end
-                return
-            end
-            if at-last_motion>80 then v=0 end
-            target=clamp(p+v*180//1000,0,maximum)
-            if reduced then p=clamp(p,0,maximum);v=0;ignite.schedule(0)
-            else ignite.schedule(33) end
-            paint()
         end
     end
-    local function update(dt)
-        if pointer~=nil then return end
-        -- Critically damped release, 0.4 s response: k=(2*pi/0.4)^2, c=2*sqrt(k).
-        -- Four <=9ms substeps keep the fixed-point integrator stable under late frames.
-        local step=clamp(dt,0,36)//4
-        for i=1,4 do
-            local acceleration=(-246740*(p-target)-31416*v)//1000
-            v=v+acceleration*step//1000;p=p+v*step//1000
-        end
-        if abs(p-target)<500 and abs(v)<5000 then p=target;v=0;ignite.schedule(0) end
-        paint()
+end
+
+local function update(dt)
+    -- Critically damped release. At most twelve steps even after a late frame.
+    local remaining=clamp(dt,0,96)
+    while remaining>0 do
+        local step=remaining>8 and 8 or remaining
+        remaining=remaining-step
+        local a=(-246740*(p-target)-31416*v)//1000
+        v=v+a*step//1000
+        p=p+v*step//1000
     end
-    return {event=event,update=update,limits=limits,paint=paint,
-        seek=function(position) pointer=nil;pressed=-1;v=0;p=clamp(position*1000,0,maximum);target=p;ignite.schedule(0);paint() end}
+    if abs(p-target)<500 and abs(v)<5000 then seek(target) else draw() end
 end

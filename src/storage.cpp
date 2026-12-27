@@ -231,6 +231,8 @@ static void collectObjects(const std::string &root, const std::vector<std::strin
             unlink((root + "/" + objects[i]).c_str());
 }
 Error PackageManager::begin() {
+    factoryHints_.clear();
+    factoryWithoutServices_ = false;
     ++revision_;
     std::vector<std::string> names;
     if (!mkdirOne(root_) || !listFiles(root_, ".ref", names))
@@ -288,37 +290,79 @@ Error PackageManager::inspectOpened(
                               : error;
 }
 
-static void scan(const std::string &path, std::string_view suffix,
+static bool scan(const std::string &path, std::string_view suffix,
     const std::function<bool(const std::string &)> &visitor) {
 #ifdef _WIN32
     std::error_code error;
-    for (const auto &entry : std::filesystem::directory_iterator(path, error)) {
-        const auto name = entry.path().filename().string();
-        if (name.size() > suffix.size() && name.ends_with(suffix) && !visitor(name)) {
-            break;
-        }
+    std::filesystem::directory_iterator it(path, error), end;
+    while (!error && it != end) {
+        const auto name = it->path().filename().string();
+        if (name.size() > suffix.size() && name.ends_with(suffix) && !visitor(name))
+            return false;
+        it.increment(error);
     }
+    return !error;
 #else
     auto *directory = opendir(path.c_str());
-    if (!directory) {
-        return;
-    }
-    while (const auto *entry = readdir(directory)) {
-        const std::string name = entry->d_name;
-        if (name.size() > suffix.size() && name.ends_with(suffix) && !visitor(name)) {
+    if (!directory)
+        return false;
+    bool complete = false;
+    for (;;) {
+        errno = 0;
+        const auto *entry = readdir(directory);
+        if (!entry) {
+            complete = errno == 0;
             break;
         }
+        const std::string name = entry->d_name;
+        if (name.size() > suffix.size() && name.ends_with(suffix) && !visitor(name))
+            break;
     }
-    closedir(directory);
+    return closedir(directory) == 0 && complete;
 #endif
 }
 void PackageManager::visit(const std::function<bool(const Installed &)> &visitor) const {
+    walk(visitor, false);
+}
+void PackageManager::visitServices(uint16_t first,
+    const std::function<bool(const Installed &, const ComponentInfo &)> &visitor) const {
+    if (catalogIndexed() && first >= serviceCount_)
+        return;
+    size_t index = 0;
+    walk(
+        [&](const Installed &package) {
+            for (const auto &component : package.manifest.components)
+                if (component.type == Component::service && index++ >= first &&
+                    !visitor(package, component))
+                    return false;
+            return true;
+        },
+        true);
+}
+void PackageManager::walk(
+    const std::function<bool(const Installed &)> &visitor, bool servicesOnly) const {
     // Keep a bounded set of factory identities, not full manifests or package contents.
     std::array<std::string, 32> protectedIds;
     size_t protectedCount = 0;
     bool complete = true;
     bool proceed = true;
-    scan(factory_, ".ignit", [&](const auto &name) {
+    const auto revision = revision_;
+    size_t services = 0;
+    bool valid = readOnlyFactory_;
+    const auto deliver = [&](const Installed &package) {
+        if (valid)
+            for (const auto &component : package.manifest.components)
+                services += component.type == Component::service;
+        return visitor(package);
+    };
+    bool indexFactory = readOnlyFactory_ && factoryHints_.empty();
+    std::vector<FactoryHint> hints;
+    // A complete, immutable factory with no services still protects all of its IDs.
+    const bool skipFactory = servicesOnly && factoryWithoutServices_;
+    if (skipFactory)
+        for (const auto &hint : factoryHints_)
+            protectedIds[protectedCount++] = hint.id;
+    const bool scanned = skipFactory || scan(factory_, ".ignit", [&](const auto &name) {
         Manifest manifest;
         const auto path = factory_ + "/" + name;
         if (inspect(path, manifest) == Error::ok) {
@@ -326,25 +370,40 @@ void PackageManager::visit(const std::function<bool(const Installed &)> &visitor
                 protectedIds[protectedCount++] = manifest.id;
             else
                 complete = false;
-            proceed = visitor({std::move(manifest), path, true});
-        }
+            if (indexFactory && hints.size() < MaxFactoryHints) {
+                unsigned roles{};
+                for (const auto &component : manifest.components)
+                    roles |= 1u << unsigned(component.role);
+                if (hints.empty())
+                    hints.reserve(MaxFactoryHints);
+                hints.push_back({manifest.id, path, roles});
+            }
+            proceed = deliver({std::move(manifest), path, true});
+        } else
+            valid = indexFactory = false;
         return proceed;
     });
     if (!proceed) {
         return;
     }
-    scan(root_, ".ref", [&](const auto &name) {
+    if (scanned && indexFactory) {
+        factoryWithoutServices_ = !services && complete && hints.size() == protectedCount;
+        factoryHints_ = std::move(hints);
+    }
+    const bool usersScanned = scan(root_, ".ref", [&](const auto &name) {
         const auto id = name.substr(0, name.size() - 4);
         if (!identifier(id)) {
             return true;
         }
         const auto object = readText(root_ + "/" + name);
         if (!objectName(object)) {
+            valid = false;
             return true;
         }
         Manifest manifest;
         const auto path = root_ + "/" + object;
         if (inspect(path, manifest) != Error::ok || manifest.id != id) {
+            valid = false;
             return true;
         }
         bool protectedId = std::find(protectedIds.begin(), protectedIds.begin() + protectedCount,
@@ -359,8 +418,12 @@ void PackageManager::visit(const std::function<bool(const Installed &)> &visitor
                 }
                 return true;
             });
-        return protectedId || visitor({std::move(manifest), path, false});
+        return protectedId || deliver({std::move(manifest), path, false});
     });
+    if (valid && scanned && complete && usersScanned && revision == revision_) {
+        serviceCount_ = services;
+        serviceRevision_ = revision;
+    }
 }
 std::vector<Installed> PackageManager::list() const {
     std::vector<Installed> result;
@@ -369,6 +432,30 @@ std::vector<Installed> PackageManager::list() const {
         return true;
     });
     return result;
+}
+bool PackageManager::openKnownFactory(
+    std::string_view id, Role role, Installed &result, File &file, Package &package) const {
+    if (!readOnlyFactory_ || role > Role::locale || (id.empty() && role == Role::none))
+        return false;
+    for (const auto &hint : factoryHints_) {
+        if ((!id.empty() && hint.id != id) ||
+            (role != Role::none && !(hint.roles & (1u << unsigned(role)))))
+            continue;
+        Manifest manifest;
+        if (inspectOpened(hint.path, manifest, file, package) == Error::ok &&
+            manifest.id == hint.id &&
+            (role == Role::none ||
+                std::any_of(manifest.components.begin(), manifest.components.end(),
+                    [&](const auto &component) { return component.role == role; }))) {
+            result = {std::move(manifest), hint.path, true};
+            return true;
+        }
+        factoryHints_.clear();
+        factoryWithoutServices_ = false;
+        serviceRevision_ = UINT64_MAX;
+        return false;
+    }
+    return false;
 }
 Error PackageManager::locate(std::string_view id, Installed &result) const {
     File file;
@@ -380,6 +467,8 @@ Error PackageManager::locate(
     if (!identifier(id)) {
         return Error::invalid_argument;
     }
+    if (openKnownFactory(id, Role::none, result, file, package))
+        return Error::ok;
     bool found = false;
     scan(factory_, ".ignit", [&](const auto &name) {
         Manifest manifest;

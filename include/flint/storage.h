@@ -5,6 +5,7 @@
 #include <functional>
 #include <memory>
 #include <utility>
+#include <vector>
 namespace flint {
 struct File {
 private:
@@ -76,25 +77,49 @@ class PackageManager {
     uint64_t revision_{};
     bool requireFactory_{};
     bool renameOpenFiles_{true};
+    bool readOnlyFactory_{};
+    struct FactoryHint {
+        std::string id, path;
+        unsigned roles{};
+    };
+    // Positive hints only. The selected package is always reopened and revalidated.
+    static constexpr size_t MaxFactoryHints = 12;
+    mutable std::vector<FactoryHint> factoryHints_;
+    mutable bool factoryWithoutServices_{};
+    mutable uint64_t serviceRevision_{UINT64_MAX};
+    mutable size_t serviceCount_{};
+    void walk(const std::function<bool(const Installed &)> &visitor, bool servicesOnly) const;
     Error inspectOpened(
         const std::string &path, Manifest &manifest, File &file, Package &package) const;
 
 public:
     PackageManager(std::string root, std::string factory, MemoryBudget available,
-        uint64_t capabilities, bool requireFactory = false, bool renameOpenFiles = true)
+        uint64_t capabilities, bool requireFactory = false, bool renameOpenFiles = true,
+        bool readOnlyFactory = false)
         : root_(std::move(root)), factory_(std::move(factory)), available_(available),
           capabilities_(capabilities), requireFactory_(requireFactory),
-          renameOpenFiles_(renameOpenFiles) {}
+          renameOpenFiles_(renameOpenFiles), readOnlyFactory_(readOnlyFactory) {}
     // Changes only at catalog mutation boundaries; never caches authorization.
     uint64_t revision() const {
         return revision_;
     }
     Error begin();
     void visit(const std::function<bool(const Installed &)> &visitor) const;
+    // True only after a complete walk of this revision on a read-only factory.
+    bool catalogIndexed() const {
+        return serviceRevision_ == revision_;
+    }
+    // Same catalog order and factory ID protection. No service grants or runtime state are cached.
+    void visitServices(uint16_t first,
+        const std::function<bool(const Installed &, const ComponentInfo &)> &visitor) const;
     std::vector<Installed> list() const;
     Error inspect(const std::string &path, Manifest &manifest) const;
     Error locate(std::string_view id, Installed &result) const;
-    // Same call-scoped immutable file and validation result; no global/catalog cache.
+    // Try an indexed factory ID or the first default provider for a role. On a miss
+    // the caller must use the normal ordered search, including alternative providers.
+    bool openKnownFactory(
+        std::string_view id, Role role, Installed &result, File &file, Package &package) const;
+    // Same call-scoped immutable file and validation result. No cached validation.
     Error locate(std::string_view id, Installed &result, File &file, Package &package) const;
     Error commit(const std::string &staging, std::string &installedId);
     Error prepareCommit(std::unique_ptr<PreparedInstall> &prepared,

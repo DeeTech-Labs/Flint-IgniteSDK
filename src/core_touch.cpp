@@ -154,16 +154,19 @@ bool Core::edgeTick() {
         const auto motion = settings_.find("reduce_motion");
         const bool reduced = motion != settings_.end() && motion->second == "1";
         const auto elapsed = at >= edge.started ? at - edge.started : 0;
-        const auto dt =
-            at >= edge.integratedAt ? std::min<uint64_t>(at - edge.integratedAt, 36) : 0;
+        auto remaining =
+            at >= edge.integratedAt ? std::min<uint64_t>(at - edge.integratedAt, 96) : 0;
         edge.integratedAt = at;
-        // Critical spring, response 0.3s: k=(2*pi/0.3)^2, c=2*sqrt(k), scaled by 1000.
-        for (unsigned step = 0; step < 4; ++step) {
+        // Catch up after a slow paint without a large, unstable integration step.
+        // Critical spring with a 0.3 s response. At most 12 substeps per frame.
+        while (remaining) {
+            const int64_t step = std::min<uint64_t>(remaining, 8);
+            remaining -= step;
             const auto acceleration = (-438649 * (edge.position - int64_t(edge.targetX) * 1000) -
                                           41888 * edge.springVelocity) /
                 1000;
-            edge.springVelocity += acceleration * int64_t(dt) / 4000;
-            edge.position += edge.springVelocity * int64_t(dt) / 4000;
+            edge.springVelocity += acceleration * step / 1000;
+            edge.position += edge.springVelocity * step / 1000;
         }
         if (edge.position < 0 || edge.position > 280000) {
             edge.position = std::clamp<int64_t>(edge.position, 0, 280000);
@@ -171,15 +174,20 @@ bool Core::edgeTick() {
         }
         edge.offset = int(edge.position / 1000);
         edge.dirty = true;
-        edge.nextFrame = at <= UINT64_MAX - 33 ? at + 33 : UINT64_MAX;
+        edge.nextFrame = at <= UINT64_MAX - 24 ? at + 24 : UINT64_MAX;
         const bool settled = std::abs(edge.position - int64_t(edge.targetX) * 1000) < 1000;
         if (reduced || settled || elapsed >= 1000) {
             const bool commit = edge.commit;
+            const bool previewed = edge.targetRendered && platform_.read_only_factory;
+            const auto previous = edge.generation;
             edge_.reset();
             if (commit) {
                 const auto error = activateRole(Role::launcher);
                 if (error != Error::ok)
                     notice("action_error", "", "error_" + std::to_string(unsigned(error)));
+                else if (previewed && runtime_.manifest().id == "system.launcher" &&
+                    runtime_.component().id == "main")
+                    icons_.commitPreview(previous, runtime_.generation());
             }
             return true;
         }

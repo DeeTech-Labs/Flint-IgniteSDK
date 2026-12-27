@@ -158,7 +158,9 @@ Touch-пакеты указывают `app_api: 1` и capabilities `CapTouchEven
 
 Формат FLIM v2, поля проекта/manifest, тематические варианты, команды конвертера и ограничения памяти описаны в [FLIM.md](FLIM.md). Исполняемый пример: `examples/icons/project.json`. `ignite.catalog(index)` возвращает `name, target, error`; placeholder symbol удалён. Для узла `catalog_icon` доступно `ignite.set(node, "catalog", index)`.
 
-Штатные иконки Clock и Settings имеют авторские цветные INDEX8 и отдельные A4-маски. Исходные PNG находятся в `system/assets/`; геометрию можно воспроизвести командой `python tools/build_system_icons.py` в `build/generated/system-icons/`, затем после review перенести PNG в `system/assets/` и собрать пакеты через `python tools/build_system.py`. Эти команды выполняются на компьютере с Pillow, не в прошивке. Числовой read-only ключ `utc_offset_minutes` у `system.settings.read` предоставляет типизированное значение UTC; исходный строковый `utc_offset` сохранён.
+Для [Clock, Settings и Services](UI-LAYOUT.md) предусмотрены цветные иконки INDEX8 и отдельные маски A4. Исходные PNG находятся в [system/assets/](../../system/assets/). Команда `python tools/build_system_icons.py` создаёт шесть PNG в `build/generated/system-icons/`. Проверьте результат и перенесите выбранные файлы в `system/assets/`, затем пересоберите пакеты командой `python tools/build_system.py`. Оба инструмента запускаются на компьютере с Pillow.
+
+Числовой read-only ключ `utc_offset_minutes` у `system.settings.read` предоставляет типизированное значение UTC; исходный строковый `utc_offset` сохранён.
 
 ## Генерация без изменения исходников
 

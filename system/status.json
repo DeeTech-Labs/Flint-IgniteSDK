@@ -2,7 +2,7 @@
     "id": "system.status",
     "name": "System status",
     "publisher": "deetech",
-    "version": 2,
+    "version": 3,
     "components": [
         {
             "id": "main",
@@ -17,20 +17,11 @@
                     "color": "theme.background"
                 },
                 {
-                    "kind": "rounded",
-                    "x": 12,
-                    "y": 10,
-                    "w": 256,
-                    "h": 174,
-                    "color": "theme.surface",
-                    "extra": 24
-                },
-                {
                     "kind": "text",
                     "x": 24,
-                    "y": 24,
+                    "y": 18,
                     "text": "${status.title}",
-                    "color": "theme.muted",
+                    "color": "theme.accent",
                     "font": 0,
                     "center": true,
                     "w": 232,
@@ -38,59 +29,68 @@
                     "overflow": "ellipsis"
                 },
                 {
+                    "kind": "rounded",
+                    "x": 12,
+                    "y": 52,
+                    "w": 256,
+                    "h": 121,
+                    "extra": 22,
+                    "color": "theme.surface"
+                },
+                {
                     "kind": "text",
-                    "x": 24,
-                    "y": 62,
+                    "x": 26,
+                    "y": 61,
                     "text": "${status.subject}",
                     "color": "theme.text",
                     "font": 0,
                     "center": true,
-                    "w": 232,
-                    "h": 42,
+                    "w": 228,
+                    "h": 43,
                     "overflow": "wrap"
                 },
                 {
                     "kind": "text",
-                    "x": 24,
-                    "y": 112,
+                    "x": 23,
+                    "y": 104,
                     "text": "${status.detail}",
                     "color": "theme.text",
                     "font": 0,
                     "center": true,
-                    "w": 232,
+                    "w": 234,
                     "h": 42,
                     "overflow": "wrap"
                 },
                 {
                     "kind": "text",
-                    "x": 24,
-                    "y": 158,
+                    "x": 23,
+                    "y": 145,
                     "text": "${status.scope}",
                     "color": "theme.muted",
                     "font": 0,
                     "center": true,
-                    "w": 232,
+                    "w": 234,
                     "h": 21,
                     "overflow": "ellipsis"
                 },
                 {
                     "kind": "rounded",
-                    "x": 12,
-                    "y": 192,
-                    "w": 256,
-                    "h": 44,
-                    "color": "theme.accent",
-                    "extra": 18
+                    "x": 20,
+                    "y": 184,
+                    "w": 240,
+                    "h": 46,
+                    "extra": 23,
+                    "color": "theme.accent"
                 },
                 {
                     "kind": "text",
-                    "x": 24,
-                    "y": 203,
+                    "x": 30,
+                    "y": 196,
                     "text": "${status.button}",
                     "color": "theme.background",
                     "font": 0,
                     "center": true,
-                    "w": 232,
+                    "w": 220,
                     "h": 21,
                     "overflow": "ellipsis"
                 }
@@ -119,20 +119,11 @@
                     "color": "theme.background"
                 },
                 {
-                    "kind": "rounded",
-                    "x": 12,
-                    "y": 10,
-                    "w": 256,
-                    "h": 174,
-                    "color": "theme.surface",
-                    "extra": 24
-                },
-                {
                     "kind": "text",
                     "x": 24,
-                    "y": 24,
+                    "y": 18,
                     "text": "${status.title}",
-                    "color": "theme.muted",
+                    "color": "theme.accent",
                     "font": 0,
                     "center": true,
                     "w": 232,
@@ -140,59 +131,68 @@
                     "overflow": "ellipsis"
                 },
                 {
+                    "kind": "rounded",
+                    "x": 12,
+                    "y": 52,
+                    "w": 256,
+                    "h": 121,
+                    "extra": 22,
+                    "color": "theme.surface"
+                },
+                {
                     "kind": "text",
-                    "x": 24,
-                    "y": 62,
+                    "x": 26,
+                    "y": 61,
                     "text": "${status.subject}",
                     "color": "theme.text",
                     "font": 2,
                     "center": true,
-                    "w": 232,
+                    "w": 228,
                     "h": 43,
                     "overflow": "wrap"
                 },
                 {
                     "kind": "text",
-                    "x": 24,
-                    "y": 112,
+                    "x": 23,
+                    "y": 114,
                     "text": "${status.detail}",
                     "color": "theme.text",
                     "font": 0,
                     "center": true,
-                    "w": 232,
-                    "h": 42,
-                    "overflow": "wrap"
+                    "w": 234,
+                    "h": 21,
+                    "overflow": "ellipsis"
                 },
                 {
                     "kind": "text",
-                    "x": 24,
-                    "y": 158,
+                    "x": 23,
+                    "y": 145,
                     "text": "${status.scope}",
                     "color": "theme.muted",
                     "font": 0,
                     "center": true,
-                    "w": 232,
+                    "w": 234,
                     "h": 21,
                     "overflow": "ellipsis"
                 },
                 {
                     "kind": "rounded",
-                    "x": 12,
-                    "y": 192,
-                    "w": 256,
-                    "h": 44,
-                    "color": "theme.accent",
-                    "extra": 18
+                    "x": 20,
+                    "y": 184,
+                    "w": 240,
+                    "h": 46,
+                    "extra": 23,
+                    "color": "theme.accent"
                 },
                 {
                     "kind": "text",
-                    "x": 24,
-                    "y": 203,
+                    "x": 30,
+                    "y": 196,
                     "text": "${status.button}",
                     "color": "theme.background",
                     "font": 0,
                     "center": true,
-                    "w": 232,
+                    "w": 220,
                     "h": 21,
                     "overflow": "ellipsis"
                 }

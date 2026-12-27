@@ -33,6 +33,9 @@ public:
     void clear();
     // Zero-based launcherApp index from a visit of this catalog revision.
     void remember(uint64_t revision, uint32_t index, const Installed &installed);
+    // Only for a committed preview of the same launcher. The next draw still
+    // checks catalog revision, theme and open file metadata.
+    void commitPreview(uint64_t previousOwner, uint64_t launcherOwner);
     void synchronize(uint64_t revision, uint64_t owner, bool themed, bool dark);
     uint64_t generation() const {
         return generation_;

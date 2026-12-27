@@ -2,7 +2,7 @@
     "id": "system.locale-ru",
     "name": "Русский",
     "publisher": "deetech",
-    "version": 3,
+    "version": 4,
     "components": [
         {
             "id": "ru",
@@ -61,13 +61,17 @@
                 "offset": "UTC, минуты",
                 "open_apps": "Меню",
                 "cancel": "Отменить",
-                "done": "Готово",
+                "done": "Закрыть",
                 "to_clock": "К часам",
                 "action_error": "Не удалось",
                 "empty_apps": "Пока пусто",
                 "install_flare": "Установите через Flare",
                 "removing": "Удаление данных",
-                "wait": "Подождите"
+                "wait": "Подождите",
+                "services": "Службы",
+                "no_services": "Служб пока нет",
+                "service_hint": "Установите через Flare",
+                "language_code": "ru"
             },
             "permissions": [],
             "budget": {

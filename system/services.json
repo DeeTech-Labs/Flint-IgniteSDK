@@ -2,7 +2,7 @@
     "id": "system.services",
     "name": "Services",
     "publisher": "deetech",
-    "version": 1,
+    "version": 2,
     "components": [
         {
             "id": "main",
@@ -16,241 +16,310 @@
                     "color": "theme.background"
                 },
                 {
+                    "kind": "rounded",
+                    "id": "back_button",
+                    "x": 14,
+                    "y": 10,
+                    "w": 38,
+                    "h": 38,
+                    "extra": 19,
+                    "color": "theme.surface"
+                },
+                {
+                    "kind": "bitmap",
+                    "x": 25,
+                    "y": 21,
+                    "bits": "00000038007000e001c0038007000e000e000700038001c000e0007000380000",
+                    "scale": 1,
+                    "color": "theme.accent"
+                },
+                {
                     "kind": "text",
-                    "id": "back",
-                    "x": 15,
-                    "y": 29,
-                    "text": "<",
+                    "x": 63,
+                    "y": 35,
+                    "text": "${locale:services}",
+                    "center": false,
                     "color": "theme.text"
                 },
                 {
                     "kind": "text",
-                    "x": 45,
-                    "y": 29,
-                    "text": "Services",
-                    "color": "theme.text"
-                },
-                {
-                    "kind": "text",
-                    "x": 161,
-                    "y": 29,
+                    "id": "page",
+                    "x": 156,
+                    "y": 35,
                     "text": "${app.page}",
                     "center": true,
                     "color": "theme.muted"
                 },
                 {
-                    "kind": "text",
-                    "id": "prev",
-                    "x": 213,
-                    "y": 29,
-                    "text": "<",
-                    "color": "theme.text"
+                    "kind": "rounded",
+                    "id": "prev_button",
+                    "x": 181,
+                    "y": 10,
+                    "w": 38,
+                    "h": 38,
+                    "extra": 19,
+                    "color": "theme.surface"
                 },
                 {
-                    "kind": "text",
-                    "id": "next",
-                    "x": 254,
-                    "y": 29,
-                    "text": ">",
-                    "color": "theme.text"
+                    "kind": "bitmap",
+                    "x": 192,
+                    "y": 21,
+                    "bits": "00000038007000e001c0038007000e000e000700038001c000e0007000380000",
+                    "scale": 1,
+                    "color": "theme.accent"
+                },
+                {
+                    "kind": "rounded",
+                    "x": 225,
+                    "y": 10,
+                    "w": 38,
+                    "h": 38,
+                    "extra": 19,
+                    "color": "theme.surface"
+                },
+                {
+                    "kind": "bitmap",
+                    "x": 236,
+                    "y": 21,
+                    "bits": "00001c000e000700038001c000e00070007000e001c0038007000e001c000000",
+                    "scale": 1,
+                    "color": "theme.accent"
                 },
                 {
                     "kind": "rounded",
                     "id": "card0",
-                    "x": 8,
-                    "y": 43,
-                    "w": 264,
-                    "h": 44,
-                    "extra": 8,
+                    "x": 12,
+                    "y": 56,
+                    "w": 256,
+                    "h": 54,
+                    "extra": 16,
                     "color": "theme.surface"
                 },
                 {
                     "kind": "text",
-                    "id": "name0",
-                    "x": 16,
-                    "y": 45,
+                    "x": 26,
+                    "y": 60,
+                    "w": 205,
+                    "h": 21,
+                    "overflow": "ellipsis",
                     "text": "${app.name0}",
-                    "color": "theme.text",
-                    "w": 248,
-                    "h": 21,
-                    "overflow": "ellipsis"
+                    "center": false,
+                    "color": "theme.text"
                 },
                 {
                     "kind": "text",
-                    "id": "state0",
-                    "x": 16,
-                    "y": 66,
+                    "x": 26,
+                    "y": 82,
+                    "w": 207,
+                    "h": 21,
+                    "overflow": "ellipsis",
                     "text": "${app.state0}",
-                    "color": "theme.muted",
-                    "w": 248,
-                    "h": 21,
-                    "overflow": "ellipsis"
+                    "center": false,
+                    "color": "theme.muted"
                 },
                 {
-                    "kind": "rounded",
-                    "id": "card1",
-                    "x": 8,
+                    "kind": "text",
+                    "x": 243,
                     "y": 89,
-                    "w": 264,
-                    "h": 44,
-                    "extra": 8,
-                    "color": "theme.surface"
-                },
-                {
-                    "kind": "text",
-                    "id": "name1",
-                    "x": 16,
-                    "y": 91,
-                    "text": "${app.name1}",
-                    "color": "theme.text",
-                    "w": 248,
-                    "h": 21,
-                    "overflow": "ellipsis"
-                },
-                {
-                    "kind": "text",
-                    "id": "state1",
-                    "x": 16,
-                    "y": 112,
-                    "text": "${app.state1}",
-                    "color": "theme.muted",
-                    "w": 248,
-                    "h": 21,
-                    "overflow": "ellipsis"
+                    "text": ">",
+                    "center": true,
+                    "color": "theme.accent"
                 },
                 {
                     "kind": "rounded",
-                    "id": "card2",
-                    "x": 8,
-                    "y": 135,
-                    "w": 264,
-                    "h": 44,
-                    "extra": 8,
+                    "x": 12,
+                    "y": 114,
+                    "w": 256,
+                    "h": 54,
+                    "extra": 16,
                     "color": "theme.surface"
                 },
                 {
                     "kind": "text",
-                    "id": "name2",
-                    "x": 16,
-                    "y": 137,
-                    "text": "${app.name2}",
-                    "color": "theme.text",
-                    "w": 248,
+                    "x": 26,
+                    "y": 118,
+                    "w": 205,
                     "h": 21,
-                    "overflow": "ellipsis"
+                    "overflow": "ellipsis",
+                    "text": "${app.name1}",
+                    "center": false,
+                    "color": "theme.text"
                 },
                 {
                     "kind": "text",
-                    "id": "state2",
-                    "x": 16,
-                    "y": 158,
-                    "text": "${app.state2}",
-                    "color": "theme.muted",
-                    "w": 248,
+                    "x": 26,
+                    "y": 140,
+                    "w": 207,
                     "h": 21,
-                    "overflow": "ellipsis"
+                    "overflow": "ellipsis",
+                    "text": "${app.state1}",
+                    "center": false,
+                    "color": "theme.muted"
+                },
+                {
+                    "kind": "text",
+                    "x": 243,
+                    "y": 147,
+                    "text": ">",
+                    "center": true,
+                    "color": "theme.accent"
+                },
+                {
+                    "kind": "rounded",
+                    "x": 12,
+                    "y": 172,
+                    "w": 256,
+                    "h": 54,
+                    "extra": 16,
+                    "color": "theme.surface"
+                },
+                {
+                    "kind": "text",
+                    "x": 26,
+                    "y": 176,
+                    "w": 205,
+                    "h": 21,
+                    "overflow": "ellipsis",
+                    "text": "${app.name2}",
+                    "center": false,
+                    "color": "theme.text"
+                },
+                {
+                    "kind": "text",
+                    "x": 26,
+                    "y": 198,
+                    "w": 207,
+                    "h": 21,
+                    "overflow": "ellipsis",
+                    "text": "${app.state2}",
+                    "center": false,
+                    "color": "theme.muted"
+                },
+                {
+                    "kind": "text",
+                    "x": 243,
+                    "y": 205,
+                    "text": ">",
+                    "center": true,
+                    "color": "theme.accent"
                 },
                 {
                     "kind": "rounded",
                     "id": "button0",
-                    "x": 8,
-                    "y": 183,
-                    "w": 63,
-                    "h": 28,
-                    "extra": 8,
+                    "x": 12,
+                    "y": 122,
+                    "w": 125,
+                    "h": 50,
+                    "extra": 16,
                     "color": "theme.surface"
                 },
                 {
                     "kind": "text",
-                    "id": "action0",
-                    "x": 8,
-                    "y": 187,
+                    "x": 16,
+                    "y": 135,
+                    "w": 117,
+                    "h": 21,
+                    "overflow": "ellipsis",
                     "text": "${app.action0}",
                     "center": true,
-                    "color": "theme.text",
-                    "w": 63,
-                    "h": 21,
-                    "overflow": "ellipsis"
+                    "color": "theme.text"
                 },
                 {
                     "kind": "rounded",
-                    "id": "button1",
-                    "x": 75,
-                    "y": 183,
-                    "w": 63,
-                    "h": 28,
-                    "extra": 8,
+                    "x": 143,
+                    "y": 122,
+                    "w": 125,
+                    "h": 50,
+                    "extra": 16,
                     "color": "theme.surface"
                 },
                 {
                     "kind": "text",
-                    "id": "action1",
-                    "x": 75,
-                    "y": 187,
+                    "x": 147,
+                    "y": 135,
+                    "w": 117,
+                    "h": 21,
+                    "overflow": "ellipsis",
                     "text": "${app.action1}",
                     "center": true,
-                    "color": "theme.text",
-                    "w": 63,
-                    "h": 21,
-                    "overflow": "ellipsis"
+                    "color": "theme.text"
                 },
                 {
                     "kind": "rounded",
-                    "id": "button2",
-                    "x": 142,
-                    "y": 183,
-                    "w": 63,
-                    "h": 28,
-                    "extra": 8,
+                    "x": 12,
+                    "y": 176,
+                    "w": 125,
+                    "h": 50,
+                    "extra": 16,
                     "color": "theme.surface"
                 },
                 {
                     "kind": "text",
-                    "id": "action2",
-                    "x": 142,
-                    "y": 187,
+                    "x": 16,
+                    "y": 189,
+                    "w": 117,
+                    "h": 21,
+                    "overflow": "ellipsis",
                     "text": "${app.action2}",
                     "center": true,
-                    "color": "theme.text",
-                    "w": 63,
-                    "h": 21,
-                    "overflow": "ellipsis"
+                    "color": "theme.text"
                 },
                 {
                     "kind": "rounded",
-                    "id": "button3",
-                    "x": 209,
-                    "y": 183,
-                    "w": 63,
-                    "h": 28,
-                    "extra": 8,
+                    "x": 143,
+                    "y": 176,
+                    "w": 125,
+                    "h": 50,
+                    "extra": 16,
                     "color": "theme.surface"
                 },
                 {
                     "kind": "text",
-                    "id": "action3",
-                    "x": 209,
-                    "y": 187,
+                    "x": 147,
+                    "y": 189,
+                    "w": 117,
+                    "h": 21,
+                    "overflow": "ellipsis",
                     "text": "${app.action3}",
                     "center": true,
-                    "color": "theme.text",
-                    "w": 63,
-                    "h": 21,
-                    "overflow": "ellipsis"
+                    "color": "theme.text"
+                },
+                {
+                    "kind": "bitmap",
+                    "id": "symbol",
+                    "x": 124,
+                    "y": 84,
+                    "scale": 2,
+                    "bits": "00000c001e007ffe1e000c00003000787ffe0078003006000f007ffe0f000600",
+                    "color": "theme.accent"
                 },
                 {
                     "kind": "text",
-                    "x": 10,
-                    "y": 214,
-                    "text": "${app.notice}",
-                    "color": "theme.muted",
-                    "w": 260,
+                    "id": "empty",
+                    "x": 18,
+                    "y": 132,
+                    "w": 244,
                     "h": 21,
-                    "overflow": "ellipsis"
+                    "overflow": "ellipsis",
+                    "text": "${app.empty}",
+                    "center": true,
+                    "color": "theme.text"
+                },
+                {
+                    "kind": "text",
+                    "x": 18,
+                    "y": 160,
+                    "w": 244,
+                    "h": 21,
+                    "overflow": "ellipsis",
+                    "text": "${app.hint}",
+                    "center": true,
+                    "color": "theme.muted"
                 }
             ],
             "permissions": [
                 "ui.render",
+                "system.locale.read",
                 "input.focused",
                 "ui.navigation",
                 "time.timer.create",
@@ -267,6 +336,25 @@
                 "language": "lua",
                 "path": "logic/services.lua"
             }
+        }
+    ],
+    "icons": {
+        "main": 100,
+        "mask": 101
+    },
+    "resources": [
+        {
+            "id": 100,
+            "path": "assets/services.png",
+            "format": "image",
+            "representation": "INDEX8"
+        },
+        {
+            "id": 101,
+            "path": "assets/services-mask.png",
+            "format": "image",
+            "representation": "A4",
+            "mask": "alpha"
         }
     ]
 }

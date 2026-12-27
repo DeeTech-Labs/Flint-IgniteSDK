@@ -2,7 +2,7 @@
     "id": "system.boot",
     "name": "FlinT Startup",
     "publisher": "deetech",
-    "version": 2,
+    "version": 3,
     "components": [
         {
             "id": "main",
@@ -10,6 +10,8 @@
             "ui": [
                 {
                     "kind": "rect",
+                    "x": 0,
+                    "y": 0,
                     "w": 280,
                     "h": 240,
                     "color": "theme.background"
@@ -17,22 +19,12 @@
                 {
                     "kind": "rounded",
                     "id": "halo",
-                    "x": 90,
-                    "y": 24,
-                    "w": 100,
-                    "h": 100,
-                    "color": "theme.surface",
-                    "extra": 50
-                },
-                {
-                    "kind": "rounded",
-                    "id": "inner",
-                    "x": 95,
-                    "y": 29,
-                    "w": 90,
-                    "h": 90,
-                    "color": "theme.background",
-                    "extra": 45
+                    "x": 96,
+                    "y": 30,
+                    "w": 88,
+                    "h": 88,
+                    "extra": 28,
+                    "color": "theme.surface"
                 },
                 {
                     "kind": "rounded",
@@ -41,8 +33,8 @@
                     "y": 52,
                     "w": 6,
                     "h": 45,
-                    "color": "theme.accent",
-                    "extra": 3
+                    "extra": 3,
+                    "color": "theme.accent"
                 },
                 {
                     "kind": "rounded",
@@ -51,8 +43,8 @@
                     "y": 52,
                     "w": 32,
                     "h": 6,
-                    "color": "theme.accent",
-                    "extra": 3
+                    "extra": 3,
+                    "color": "theme.accent"
                 },
                 {
                     "kind": "rounded",
@@ -61,8 +53,8 @@
                     "y": 72,
                     "w": 25,
                     "h": 6,
-                    "color": "theme.accent",
-                    "extra": 3
+                    "extra": 3,
+                    "color": "theme.accent"
                 },
                 {
                     "kind": "text",
@@ -77,12 +69,15 @@
                 {
                     "kind": "text",
                     "id": "hint",
-                    "x": 140,
-                    "y": 210,
+                    "x": 28,
+                    "y": 187,
                     "text": "${locale:power_on}",
                     "color": "theme.muted",
                     "font": 0,
-                    "center": true
+                    "center": true,
+                    "w": 224,
+                    "h": 21,
+                    "overflow": "ellipsis"
                 }
             ],
             "permissions": [

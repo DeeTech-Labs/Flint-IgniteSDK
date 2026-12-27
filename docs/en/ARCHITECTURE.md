@@ -42,6 +42,20 @@ Nominal versions and Companion framing are retained; ContractRevision is now 0x2
 
 ## Storage and recovery
 
+`Platform::read_only_factory` defaults to false. Enable it only if the factory
+volume stays immutable throughout the Core's lifetime and all user catalog
+mutations go through its PackageManager. A complete scan records up to twelve
+factory IDs, paths and roles. Each launch reopens and validates the selected
+package and checks current memory. An index miss uses the ordered search.
+
+A successful full catalog walk records the number of service components for
+that revision. Requests past the end return immediately. Only a complete index
+with no factory services can skip that part of the walk, and its IDs still
+take precedence over user packages. Service state and permissions stay live.
+A change to this C++ adapter API requires rebuilding consumers. The on-device
+package and Companion wire formats are unchanged.
+
+
 Factory packages are read-only filesystem contents built with the firmware. User packages are immutable objects named by their container digest. Each user package has an atomic `.ref` and a previous-version reference. Installation uses `incoming.part`, durable block writes, a complete-file transfer digest, container/manifest/UI validation, then an atomic reference commit. Repeating a block is allowed only when its existing bytes match. Reopening the same transfer resumes at its durable offset.
 
 An interrupted install cannot become active. Startup restores a valid previous version if the current reference is malformed, the object is missing, or validation confirms corruption. Read errors and insufficient memory for the current version (for example, a boot without PSRAM) preserve both versions. Failed active updates reload the previous version. User operations cannot replace or remove factory identities.
@@ -208,13 +222,15 @@ Clock bindings use `gmtime_r` and numeric `snprintf` for the existing `HH:MM` an
 
 ## Base screens and power-on
 
-The logical viewport remains 280×240. Clock is declarative, without Lua or frame polling; time refreshes once per minute. Branding appears only at power-on. Board configuration, GPIO and the hardware touch driver are outside these interfaces.
+[Spark system screens](UI-LAYOUT.md) use a 280×240 canvas with clearance for the rounded active area. Clock is a declarative watchface without Lua. Time refreshes once per minute. The FlinT mark appears at power-on. The OS supplies board configuration, GPIO and the hardware touch driver.
 
 On a declarative watchface, swipe left anywhere to open Apps. Core waits for at least 12 px of predominantly leftward travel before loading the preview. Scripted watchfaces keep the rightmost 36 px for navigation and receive touches elsewhere. The panel tracks the full displacement from the first contact. Travel over 48 px or leftward velocity over 250 px/s commits. A fast rightward reversal cancels. Release uses a critically damped spring with a 0.3 s response and retained velocity; a new touch grabs the current position. Core temporarily allocates a bounded preview Runtime and two Scene descriptions, without another framebuffer. Insufficient preview memory falls back to a simple heading while retaining navigation.
 
-Launcher uses two columns and six recycled slots. Press feedback is immediate; movement over 8 px cancels tile activation. Vertical scrolling tracks one pointer, resists bounds and carries release velocity into a critically damped spring with a 0.4 s response. The catalogue is not rebuilt per frame. Catalogue images use the shared SDK implementation. Boot/Operations/Status and Launcher itself are excluded. Empty lists and long UTF-8 names have explicit handling.
+[Launcher](../../system/scripts/launcher.lua) uses two columns and six recycled slots to cover the visible area while scrolling vertically. Press feedback is immediate. Leaving a tile or moving more than 8 px across both axes combined cancels its activation. The list follows one pointer, resists movement past its bounds and carries the release velocity into a critically damped spring with a 0.4 s response. The catalogue is not rebuilt per frame. Empty lists and long UTF-8 names have explicit handling. Boot, Operations, Status and Launcher itself are excluded from the catalogue.
 
-Settings is an Apps tile. Four 44 px rows fit below the header: Bluetooth policy, UTC offset, language and reduced motion. Separate +/− hit targets change UTC by 15 minutes. Unsupported radio is not presented as a working switch. Persistent `reduce_motion=0/1` preserves direct tracking but disables automatic inertia and introductory movement. Only factory Settings can write these values, only during a successful release/up callback. Core applies queued actions after Lua returns through its existing validated handlers.
+After release, the [transition from Clock to Apps](../../src/core_touch.cpp) and [grid scrolling](../../system/scripts/touch.lua) schedule the next frame after 24 ms. Both split elapsed time into steps of up to 8 ms and process at most 96 ms per frame. This interval applies to the transition and scrolling. The clock keeps its separate minute refresh.
+
+[Settings](../../system/scripts/settings.lua) uses four 40 px cards at 44 px intervals for Bluetooth, UTC offset, language and reduced motion. Separate − and + targets adjust UTC by 15 minutes. A label replaces the switch when Bluetooth is unavailable. Persistent `reduce_motion=1` keeps direct tracking and disables inertia, panel settling and the introductory animation. Only factory Settings can write these values, only during a successful release/up callback. Core applies queued actions after Lua returns through its existing validated handlers.
 
 `Platform::power_on` defaults to false; the OS adapter sets it only for `ESP_RST_POWERON`. Core checks the selected clock, launches protected `system.boot/main`, assembles its mark over 220 ms with ease-out Bezier (0.23,1,0.32,1), then restores the clock 700 ms after the first scene. Sleep wakeup, software reset, watchdog and brownout skip it. The introduction neither simulates loading percentages nor blocks commands.
 
@@ -222,11 +238,11 @@ Settings is an Apps tile. Four 44 px rows fit below the header: Bluetooth policy
 
 `Platform::system_ui` opts into protected `system.operations` and `system.status`. Firmware enables it; hosts default to no additional notices. One declarative Runtime exists during a message; foreground execution continues. Messages use built-in primitives/fonts, with no extra framebuffer or tasks.
 
-Operations displays actual received/verified bytes, publication without an invented percentage, success or a localized error. Progress redraws are limited to 100 ms intervals; phase changes appear immediately. Results close after 1500 ms or Done. Touch Cancel before publication rejects subsequent chunks/commit until a new install_begin, retaining staging for resume. Atomic publication already started is not cancelled. Disconnect or 15 seconds without blocks displays interruption; presentation timeout does not delete staging. Before synchronous removal, an owner-thread `Platform::present` paint sink displays “Removing data”; the normal loop then shows the result. No percentage is simulated. The callback may paint the prepared Scene, but must not reenter lifecycle/package operations.
+During package reception and verification, Operations shows a percentage and a data count in KiB. The percentage disappears during publication. The action button is inactive while saving or removing a package. Progress redraws are limited to 100 ms intervals; phase changes appear immediately. Results close after 1500 ms or Done. Touch Cancel before publication rejects subsequent chunks/commit until a new install_begin, retaining staging for resume. Atomic publication already started is not cancelled. Disconnect or 15 seconds without blocks displays interruption; presentation timeout does not delete staging. Before synchronous removal, an owner-thread `Platform::present` paint sink displays “Removing data”; the normal loop then shows the result. No percentage is simulated. The callback may paint the prepared Scene, but must not reenter lifecycle/package operations.
 
 Status reports application failure and clock recovery, durably changed access, and the code/BLE address of pending pairing. Application, permission and scope are separate; long fields are shortened, with full details in Flare. Touch buttons dismiss/return; pending pairing can be rejected. Existing Flare dialogs still confirm pairing, permissions and dangerous remote actions. Presentation itself grants no access. Firmware recovery remains independent of Core, packages and framebuffer.
 
-Host checks `touch_navigation` and `system_ui` replay startup, edge swipes, cancellation/reversal, regrabs, a second pointer, scrolling, settings, reduced motion, transfers, cancellation after full receipt, corrupt packages/Lua and pairing. Previews use the real SDK rasterizer. Physical readability, touch drivers, frame timing, SPI and power require hardware validation. Consumers compiling Core sources explicitly must add `src/core_ui.cpp` and `src/core_touch.cpp` alongside the current SDK resource sources.
+[Host UI checks](UI-LAYOUT.md) include `touch_navigation`, `system_ui` and `services_ui`. The last covers selection, service commands, touch cancellation and instance changes before release. Physical readability, touch drivers, frame timing, SPI and power require hardware validation. Consumers compiling Core sources explicitly must add `src/core_ui.cpp` and `src/core_touch.cpp` alongside the current SDK resource sources.
 
 Hardware readings use the bounded Sensor Broker in the same Core; Runtime authorizes persistent services through trusted Core. See [Sensors](SENSORS.md) for the typed API, lifecycle and migration contract.
 

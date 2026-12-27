@@ -53,7 +53,7 @@ static Platform normalizePlatform(Platform platform) {
 Core::Core(std::string root, std::string factory, Platform platform)
     : platform_(normalizePlatform(std::move(platform))),
       packages_(std::move(root), std::move(factory), platform_.memory, platform_.capabilities,
-          platform_.require_factory, platform_.rename_open_files) {
+          platform_.require_factory, platform_.rename_open_files, platform_.read_only_factory) {
     foregroundBinding_ = {this, {1, 1}, 0, false, false};
     runtime_.host(instanceHost(foregroundBinding_));
     sensors_.attach(platform_.sensors);
@@ -109,7 +109,15 @@ void Core::prepareLauncher(
                 auto &item = launcherRows_[index - first];
                 item.name = manifest.name;
                 item.target = manifest.id + "/" + component.id;
-                item.label = installed.factory ? component.role : Role::none;
+                item.label = nullptr;
+                if (installed.factory) {
+                    if (component.role == Role::clock)
+                        item.label = "clock";
+                    else if (component.role == Role::settings)
+                        item.label = "settings";
+                    else if (manifest.id == "system.services")
+                        item.label = "services";
+                }
                 icons_.remember(revision, index, installed);
             }
             ++index;
@@ -208,12 +216,12 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
         if (target)
             return reply.assign(item.target);
         std::string result = item.name;
-        if (item.label == Role::clock || item.label == Role::settings) {
-            const auto label = locale_.find(item.label == Role::clock ? "clock" : "settings");
+        if (item.label) {
+            const auto label = locale_.find(item.label);
             if (label != locale_.end())
                 result = label->second;
         }
-        result = uiText(std::move(result), 116);
+        result = uiText(std::move(result), 114);
         if (row) {
             const auto limit = MaxAppString - item.target.size() - 4;
             if (result.size() > limit) {
@@ -461,17 +469,31 @@ Error Core::begin() {
         muteError_ = platform_.mute_apply(
             settings_.contains("audio_muted") && settings_.at("audio_muted") == "1");
     systemTick(platform_.monotonic());
+    backgroundBegin();
+    // Use the launcher's full pass to index factory providers before choosing the
+    // initial roles. Configured services still share the first tick's catalog pass.
+    if (platform_.read_only_factory && platform_.system_ui && background_ &&
+        !autostartConfigured()) {
+        prepareLauncher(0);
+        // If preloading was incomplete, let the normal first tick retry once.
+        if (!packages_.catalogIndexed()) {
+            launcherCatalog_ = UINT64_MAX;
+            icons_.clear();
+        }
+    }
     activateRole(Role::theme);
     activateRole(Role::locale);
-    backgroundBegin();
     if (platform_.power_on) {
         // A splash must not mask the absence of a usable clock during initial recovery checks.
         error = activateRole(Role::clock);
         if (error != Error::ok)
             return error;
         Installed boot;
-        if (packages_.locate("system.boot", boot) == Error::ok && boot.factory &&
-            runtime_.launch(boot, "main", platform_.memory, platform_.capabilities) == Error::ok) {
+        File file;
+        Package package;
+        if (packages_.locate("system.boot", boot, file, package) == Error::ok && boot.factory &&
+            runtime_.launchValidated(file, package, std::move(boot.manifest), "main",
+                platform_.memory, platform_.capabilities) == Error::ok) {
             startupGeneration_ = runtime_.generation();
             return Error::ok;
         }
@@ -490,13 +512,33 @@ Error Core::activateRole(Role role, std::string_view selection) {
             selected = i->second;
     }
     Error result = Error::source_unavailable;
+    std::string triedPath, triedComponent;
+    if (selected.empty()) {
+        Installed provider;
+        File file;
+        Package package;
+        if (packages_.openKnownFactory({}, role, provider, file, package)) {
+            const auto &components = provider.manifest.components;
+            const auto &component = *std::find_if(components.begin(), components.end(),
+                [&](const auto &item) { return item.role == role; });
+            triedPath = std::move(provider.path);
+            triedComponent = component.id;
+            if (role == Role::theme || role == Role::locale)
+                result = loadValues(package, component, role == Role::theme ? theme_ : locale_);
+            else
+                result = runtime_.launchValidated(file, package, std::move(provider.manifest),
+                    triedComponent, platform_.memory, platform_.capabilities);
+            if (result == Error::ok)
+                return result;
+        }
+    }
     for (unsigned pass = selected.empty() ? 1u : 0u; pass < (selection.empty() ? 2u : 1u); ++pass) {
         packages_.visit([&](const Installed &installed) {
             for (const auto &component : installed.manifest.components) {
                 const auto full = installed.manifest.id + "/" + component.id;
                 const bool choose = pass == 0 ? !selected.empty() && full == selected
                                               : installed.factory && component.role == role;
-                if (!choose) {
+                if (!choose || (installed.path == triedPath && component.id == triedComponent)) {
                     continue;
                 }
                 if (role == Role::theme) {

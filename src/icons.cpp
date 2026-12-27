@@ -83,6 +83,14 @@ const IconCache::Location &IconCache::resolve(PackageManager &packages, uint32_t
     }
     return location;
 }
+void IconCache::commitPreview(uint64_t previousOwner, uint64_t launcherOwner) {
+    if (owner_ != previousOwner)
+        return;
+    for (const auto &slot : slots_)
+        if (slot.index != UINT32_MAX && !slot.valid)
+            return; // Retry failed and missing resources on the normal cold path.
+    owner_ = launcherOwner;
+}
 void IconCache::synchronize(uint64_t revision, uint64_t owner, bool themed, bool dark) {
     const unsigned mode = unsigned(themed) | (unsigned(dark) << 1);
     if (revision_ != revision) {

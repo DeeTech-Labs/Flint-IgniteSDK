@@ -5,6 +5,7 @@
 #include <iostream>
 #include <iterator>
 #include <new>
+#include <utility>
 static bool trackAllocations = false;
 static size_t allocations = 0;
 void *operator new(std::size_t size) {
@@ -44,6 +45,72 @@ static Bytes file(const std::string &path) {
 static std::string text(const FlintRender::Scene &scene) {
     return {reinterpret_cast<const char *>(scene.data), scene.used};
 }
+static void checkFactoryLookup(const std::string &root, Platform platform) {
+    namespace fs = std::filesystem;
+    const auto factory = root + "/providers", store = root + "/provider-store";
+    const auto clock = root + "/factory/clock.ignit";
+    fs::create_directory(factory);
+    fs::copy_file(clock, factory + "/one.ignit");
+    fs::copy_file(clock, factory + "/two.ignit");
+    PackageManager packages(
+        store, factory, platform.memory, platform.capabilities, true, true, true);
+    CHECK(packages.begin() == Error::ok);
+    Installed result;
+    auto known = [&](PackageManager &manager, std::string_view id = {}) {
+        File file;
+        Package package;
+        return manager.openKnownFactory(
+            id, id.empty() ? Role::clock : Role::none, result, file, package);
+    };
+    packages.visit([](const Installed &) { return false; });
+    CHECK(!known(packages)); // A cancelled visit cannot establish the ordered index.
+    const auto providers = packages.list();
+    CHECK(providers.size() == 2);
+    CHECK(known(packages) && result.factory && result.path == providers.front().path);
+    CHECK(known(packages, "system.clock") && result.path == providers.front().path);
+    PackageManager dynamic(store, factory, platform.memory, platform.capabilities);
+    CHECK(dynamic.list().size() == 2 && !known(dynamic)); // Mutable host factory.
+
+    {
+        // The first provider fails live admission. Keep trying alternatives in directory order.
+        auto constrained = platform;
+        constrained.read_only_factory = true;
+        bool reject = true;
+        constrained.available_memory = [&] {
+            return std::exchange(reject, false) ? MemoryBudget{} : platform.memory;
+        };
+        Core fallback(root + "/fallback", factory, constrained);
+        CHECK(fallback.begin() == Error::ok && !reject);
+        CHECK(fallback.runtime().manifest().id == "system.clock");
+    }
+
+    // Even the read-only fast path must validate the current role, ID and contents.
+    const auto &first = providers.front().path;
+    fs::copy_file(root + "/spoof.ignit", first, fs::copy_options::overwrite_existing);
+    CHECK(!known(packages)); // Same ID, no clock role.
+    fs::copy_file(clock, first, fs::copy_options::overwrite_existing);
+    CHECK(packages.list().size() == 2 && known(packages));
+    fs::copy_file(root + "/factory/boot.ignit", first, fs::copy_options::overwrite_existing);
+    CHECK(packages.locate("system.clock", result) == Error::ok && result.path != first);
+    fs::copy_file(clock, first, fs::copy_options::overwrite_existing);
+    CHECK(packages.list().size() == 2 && known(packages));
+    CHECK(writeAtomic(first, Bytes{0, 1, 2}));
+    CHECK(packages.locate("system.clock", result) == Error::ok && result.path != first);
+    CHECK(packages.list().size() == 1 && !known(packages));
+
+    // A user package declaring a default role cannot supply the factory provider.
+    fs::remove(providers.back().path);
+    fs::copy_file(root + "/factory/boot.ignit", first, fs::copy_options::overwrite_existing);
+    CHECK(packages.begin() == Error::ok);
+    fs::copy_file(clock, packages.staging());
+    std::string id;
+    CHECK(packages.commit(packages.staging(), id) == Error::ok);
+    CHECK(packages.list().size() == 2 && !known(packages) && !known(packages, id));
+    CHECK(packages.locate(id, result) == Error::ok && !result.factory);
+    platform.read_only_factory = true;
+    Core core(store, factory, platform);
+    CHECK(core.begin() == Error::source_unavailable);
+}
 int main(int argc, char **argv) {
     CHECK(argc == 2);
     std::string root = argv[1];
@@ -63,12 +130,50 @@ int main(int argc, char **argv) {
     };
     platform.free_storage = [] { return uint64_t(2 * 1024 * 1024); };
     platform.capabilities |= CapResources;
+    checkFactoryLookup(root, platform);
     {
         auto startupPlatform = platform;
         startupPlatform.power_on = true;
+        startupPlatform.read_only_factory = true;
+        startupPlatform.system_ui = true;
+        startupPlatform.background.maxServices = 2;
+        startupPlatform.background.memoryBytes = 131072;
+        {
+            namespace fs = std::filesystem;
+            const auto dir = root + "/partial-factory";
+            fs::copy(root + "/factory", dir, fs::copy_options::recursive);
+            std::ofstream(dir + "/settings.ignit", std::ios::trunc).close();
+            Core retry(root + "/partial-store", dir, startupPlatform);
+            CHECK(retry.begin() == Error::ok);
+            CHECK(!retry.packages().catalogIndexed());
+            fs::copy_file(root + "/factory/settings.ignit", dir + "/settings.ignit",
+                fs::copy_options::overwrite_existing);
+            retry.tick();
+            CHECK(retry.packages().catalogIndexed());
+            CHECK(retry.launch("system.launcher", "main") == Error::ok);
+            FlintRender::Scene menu;
+            CHECK(
+                retry.scene(menu) == Error::ok && text(menu).find("Settings") != std::string::npos);
+        }
         Core startup(root + "/startup", root + "/factory", startupPlatform);
         CHECK(startup.begin() == Error::ok);
         CHECK(startup.runtime().manifest().id == "system.boot");
+        {
+            Installed clock;
+            File file;
+            Package package;
+            CHECK(startup.packages().openKnownFactory({}, Role::clock, clock, file, package));
+            CHECK(clock.factory && clock.manifest.id == "system.clock");
+            Session session{true, true, 1};
+            Writer role;
+            role.n(unsigned(Role::clock), 1);
+            role.text("");
+            lowMemory = true;
+            const auto reply = startup.handle({Method::role_set, 1, false, role.data}, session);
+            lowMemory = false;
+            CHECK(Error(u16(reply.payload.data())) == Error::resource_exhausted);
+            CHECK(startup.runtime().manifest().id == "system.boot");
+        }
         // Initialization time does not consume the presentation interval.
         tick += 5000;
         startup.tick();
@@ -329,7 +434,7 @@ int main(int argc, char **argv) {
     CHECK(text(scene).find("CPU") == std::string::npos);
     CHECK(install(root + "/spoof.ignit") == Error::permission_denied);
     CHECK(core.packages().locate("system.clock", current) == Error::ok);
-    CHECK(current.factory && current.manifest.version == 3);
+    CHECK(current.factory && current.manifest.version == 4);
     // Simulate power-loss/corruption with a valid previous reference and orphaned temporary files.
     core.runtime().stop();
     CHECK(core.packages().locate("test.monitor", current) == Error::ok);

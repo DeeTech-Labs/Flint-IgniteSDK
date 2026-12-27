@@ -1,66 +1,81 @@
-local cards={ui.card0,ui.card1,ui.card2,ui.card3,ui.card4,ui.card5}
-local names={ui.name0,ui.name1,ui.name2,ui.name3,ui.name4,ui.name5}
-local icons={ui.icon0,ui.icon1,ui.icon2,ui.icon3,ui.icon4,ui.icon5}
-local targets={'','','','','',''}
-local cached={-1,-1,-1,-1,-1,-1}
-local count,top_cache,revision=0,-999,-1
-local focused=-1
-local scroll
+local top,focused,revision=-1,-1,-1
+local targets={}
 local function refresh()
-    local current=read('packages.list','revision',-1)
+    local current=ignite.read('packages.list','revision')
     if current==revision then return end
     revision=current
-    count=read('packages.list','count',0);ignite.value('count',count);top_cache=-999
-    if scroll then scroll.limits((count+1)//2) end
+    count=ignite.read('packages.list','count') or 0
+    ignite.value('count',count)
+    limit=clamp((count+1)//2*pitch-viewport,0,64000)*1000
+    ignite.set(ui.empty,'visible',count==0 and 1 or 0)
+    ignite.set(ui.empty_hint,'visible',count==0 and 1 or 0)
+    ignite.set(ui.track,'visible',limit>0 and 1 or 0)
+    ignite.set(ui.thumb,'visible',limit>0 and 1 or 0)
+    top,focused=-1,-1
+    seek(p)
 end
-local function draw(position,selected,press_x)
-    local top=position//100;if top<0 then top=0 end
-    local remainder=position-top*100
-    local column=press_x<140 and 0 or 1
-    for i=1,6 do
-        local index=top*2+i-1;local y=60+(i-1)//2*100-remainder
-        local visible=index<count and y<240 and y+94>56
-        ignite.set(cards[i],'visible',visible and 1 or 0);ignite.set(names[i],'visible',visible and 1 or 0);ignite.set(icons[i],'visible',visible and 1 or 0)
+
+function draw()
+    local y=p//1000
+    local first=y<0 and 0 or y//pitch
+    for i=0,5 do
+        local index=first*2+i
+        local row=56+(index//2)*pitch-y
+        local visible=index<count and row<56+viewport and row+82>56
+        local card,icon,name=ui['card'..i],ui['icon'..i],ui['name'..i]
+        ignite.set(card,'visible',visible and 1 or 0)
+        ignite.set(name,'visible',visible and 1 or 0)
+        ignite.set(icon,'visible',visible and 1 or 0)
         if visible then
-            ignite.set(cards[i],'y',y);ignite.set(names[i],'y',y+77);ignite.set(icons[i],'y',y+12)
-            ignite.set(cards[i],'color',(selected>=0 and selected*2+column==index or selected<0 and focused==index) and 0xfffa or 0xfffb)
-            if top~=top_cache or cached[i]~=index then
-                cached[i]=index
-                local name,target,err=ignite.catalog(index)
-                ignite.value('row'..(i-1),err==0 and name or '')
-                ignite.set(icons[i],'catalog',index)
-                targets[i]=err==0 and target or ''
+            ignite.set(card,'y',row)
+            ignite.set(name,'y',row+54)
+            ignite.set(icon,'y',row+5)
+            ignite.set(card,'color',(pressed==index or focused==index) and 0xfffa or 0xfffb)
+            if first~=top or not targets[i] then
+                if i%2==0 then
+                    local half=index+1==count and 66 or 0
+                    ignite.set(card,'w',124+half*2)
+                    ignite.set(icon,'x',50+half)
+                    ignite.set(name,'x',17+half)
+                end
+                local label,id,err=ignite.catalog(index)
+                ignite.value('row'..i,err==0 and label or '')
+                ignite.set(icon,'catalog',index)
+                targets[i]=err==0 and id or nil
             end
+        else
+            targets[i]=nil
         end
     end
-    top_cache=top
-    ignite.set(ui.empty,'visible',count==0 and 1 or 0);ignite.set(ui.empty_hint,'visible',count==0 and 1 or 0)
-    local total=(count+1)//2*100;local thumb=total>184 and 164*184//total or 164
-    if thumb<24 then thumb=24 end
-    local range=total-184
-    local y=64+(range>0 and clamp(position,0,range)*(164-thumb)//range or 0)
-    ignite.set(ui.thumb,'y',y);ignite.set(ui.thumb,'h',thumb)
-    ignite.set(ui.track,'visible',count>2 and 1 or 0);ignite.set(ui.thumb,'visible',count>2 and 1 or 0)
+    top=first
+    ignite.set(ui.back_button,'color',pressed==-2 and 0xfffa or 0xfffb)
+    if limit>0 then
+        local h=clamp(132*viewport//(limit//1000+viewport),24,132)
+        ignite.set(ui.thumb,'h',h)
+        ignite.set(ui.thumb,'y',64+clamp(p,0,limit)*(132-h)//limit)
+    end
 end
-local function activate(row,x)
-    local slot=(row-top_cache)*2+(x<140 and 1 or 2)
-    if slot>=1 and slot<=6 and targets[slot]~='' then ignite.action('launch',targets[slot]) end
+
+function activate(index)
+    local id=targets[index-top*2]
+    if id then ignite.action('launch',id) end
 end
-scroll=make_scroll(draw,activate,refresh,100)
-refresh();scroll.limits((count+1)//2);scroll.paint();ignite.schedule(0)
+
+refresh()
 return {
- update=function(dt) scroll.update(dt) end,
- event=function(kind,value,x,y,id,at)
-    if kind=='catalog_changed' then focused=-1;refresh();scroll.paint()
-    elseif kind=='rotate' and count>0 then
-        focused=clamp((focused<0 and 0 or focused)+value,0,count-1)
-        scroll.seek(focused//2*100)
-    elseif kind=='press' and count>0 then
-        if focused<0 then focused=0 end
-        scroll.seek(focused//2*100)
-    elseif kind=='release' and focused>=0 then
-        activate(focused//2,focused%2==0 and 70 or 206)
-    elseif kind=='focus_lost' then focused=-1;scroll.event(kind,value,x,y,id,at)
-    else if kind=='touch_down' then focused=-1 end;scroll.event(kind,value,x,y,id,at) end
- end
+    update=update,
+    event=function(kind,value,x,y,id,at)
+        if kind=='catalog_changed' or kind=='focus_gained' then
+            refresh()
+        elseif (kind=='rotate' or kind=='press') and count>0 then
+            if focused<0 then focused=0 end
+            if kind=='rotate' then focused=clamp(focused+value,0,count-1) end
+            seek(focused//2*pitch*1000)
+        elseif kind=='release' and focused>=0 then
+            activate(focused)
+        else
+            if kind=='touch_down' or kind=='focus_lost' then focused=-1 end
+            touch(kind,x,y,id,at)
+        end
+    end
 }
