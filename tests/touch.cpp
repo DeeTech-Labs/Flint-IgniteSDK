@@ -209,6 +209,46 @@ int main(int argc, char **argv) {
     CHECK(touch(InputKind::touch_up, 80, 120));
     CHECK(core.runtime().manifest().id ==
         "system.launcher"); // Reduced motion commits immediately on release.
+    CHECK(touch(InputKind::touch_down, 24, 24));
+    CHECK(touch(InputKind::touch_up, 24, 24));
+    CHECK(core.runtime().manifest().id == "system.clock");
+
+    // A tap and even a fast 11 px wobble must leave the declarative clock untouched.
+    const auto clockText = text(core);
+    CHECK(!clockText.empty());
+    CHECK(touch(InputKind::touch_down, 140, 120));
+    CHECK(text(core) == clockText);
+    CHECK(touch(InputKind::touch_up, 140, 120));
+    CHECK(core.runtime().manifest().id == "system.clock");
+    CHECK(touch(InputKind::touch_down, 140, 120));
+    CHECK(touch(InputKind::touch_move, 129, 120));
+    CHECK(text(core) == clockText);
+    CHECK(touch(InputKind::touch_up, 129, 120));
+    CHECK(core.runtime().manifest().id == "system.clock");
+
+    // A vertical start cannot turn into a launcher swipe halfway through the contact.
+    CHECK(touch(InputKind::touch_down, 140, 120));
+    CHECK(touch(InputKind::touch_move, 137, 70));
+    CHECK(touch(InputKind::touch_move, 50, 70));
+    CHECK(touch(InputKind::touch_up, 50, 70));
+    CHECK(core.runtime().manifest().id == "system.clock");
+    CHECK(touch(InputKind::touch_down, 140, 120));
+    CHECK(touch(InputKind::touch_move, 65, 122));
+    CHECK(touch(InputKind::touch_cancel, 65, 122));
+    CHECK(core.runtime().manifest().id == "system.clock");
+    CHECK(text(core) == clockText);
+
+    // The first move can already cross the commit distance. No edge hit is required.
+    CHECK(touch(InputKind::touch_down, 140, 120));
+    CHECK(touch(InputKind::touch_move, 65, 122));
+    CHECK(core.runtime().manifest().id == "system.clock");
+    now += 100; // Settle velocity so only the original down-to-up distance counts.
+    CHECK(touch(InputKind::touch_up, 65, 122));
+    CHECK(core.runtime().manifest().id == "system.launcher");
+    CHECK(touch(InputKind::touch_down, 24, 24));
+    CHECK(touch(InputKind::touch_up, 24, 24));
+    CHECK(core.runtime().manifest().id == "system.clock");
+
     const auto hostilePath = std::filesystem::path(argv[1]).parent_path() / "hostile.ignit";
     std::ifstream hostileFile(hostilePath, std::ios::binary);
     Bytes hostile{std::istreambuf_iterator<char>(hostileFile), {}};

@@ -182,6 +182,7 @@ class Core {
         bool ready{}, settling{}, commit{}, dirty{};
     };
     std::unique_ptr<EdgeNavigation> edge_;
+    std::optional<InputEvent> clockContact_;
     Error edgeInput(InputEvent event);
     bool edgeTick();
     Error edgeRender(FlintRender::Scene &scene);
