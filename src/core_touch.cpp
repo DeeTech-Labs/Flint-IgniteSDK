@@ -2,6 +2,9 @@
 #include <flint/core.h>
 #include <new>
 namespace flint {
+namespace {
+constexpr int TapSlop = 8; // Same Manhattan distance as the built-in list controls.
+}
 Error Core::edgeInput(InputEvent event) {
     // Scripted faces own their controls outside the reserved right edge.
     if (!edge_ && runtime_.scripted() && (event.kind != InputKind::touch_down || event.x < 244))
@@ -60,6 +63,8 @@ Error Core::edgeInput(InputEvent event) {
             edge_->at = edge_->sampleAt = start.at;
         }
         edge_->generation = runtime_.generation();
+        edge_->previewCatalog = packages_.revision();
+        edge_->owner = runtime_.consumerGeneration();
         // Keep gesture recognition, but skip loading and moving the preview in this mode.
         const auto motion = settings_.find("reduce_motion");
         edge_->instant = motion != settings_.end() && motion->second == "1";
@@ -92,6 +97,7 @@ Error Core::edgeInput(InputEvent event) {
     }
     auto &edge = *edge_;
     if (event.kind == InputKind::touch_cancel || event.kind == InputKind::focus_lost) {
+        edge.tap.reset();
         edge.pointer = -1;
         edge.settling = true;
         edge.from = edge.offset;
@@ -105,9 +111,41 @@ Error Core::edgeInput(InputEvent event) {
         edge.dirty = true;
         return Error::ok;
     }
+    if (edge.tap && edge.tap->up.kind == InputKind::touch_up)
+        return Error::ok; // Preserve the first complete tap until the next tick.
+    if (edge.tap && edge.pointer == event.pointer &&
+        (event.kind == InputKind::touch_move || event.kind == InputKind::touch_up)) {
+        const auto &down = edge.tap->down;
+        const auto distance = [&](const InputEvent &point) {
+            return std::abs(point.x - down.x) + std::abs(point.y - down.y);
+        };
+        if (at < down.at || at > uint64_t(INT64_MAX) || event.x < edge.origin || event.x >= 280 ||
+            event.y < 0 || event.y >= 240 || distance(event) > TapSlop)
+            edge.tap.reset();
+        else {
+            event.at = at;
+            if (event.kind == InputKind::touch_move) {
+                // Preserve the largest excursion for the launcher's hit test,
+                // even if the finger returns to its starting point before release.
+                auto &move = edge.tap->move;
+                if (move.kind != InputKind::touch_move || distance(event) > distance(move))
+                    move = event;
+                return Error::ok;
+            }
+            edge.tap->up = event;
+        }
+    }
     if (event.kind == InputKind::touch_down) {
         if (edge.pointer >= 0)
             return Error::ok;
+        edge.tap.reset();
+        if (edge.settling && edge.commit && edge.targetRendered && at <= uint64_t(INT64_MAX) &&
+            edge.offset <= TapSlop && edge.shownOffset == edge.offset &&
+            edge.previewCatalog == packages_.revision() && event.x >= edge.offset &&
+            event.x < 280 && event.y >= 0 && event.y < 240) {
+            event.at = at;
+            edge.tap = PreviewTap{event, {}, {}};
+        }
         edge.pointer = event.pointer;
         edge.startX = event.x;
         edge.lastX = event.x;
@@ -128,7 +166,7 @@ Error Core::edgeInput(InputEvent event) {
         edge.at = at;
         edge.dirty = true;
     } else if (event.kind == InputKind::touch_up && edge.pointer == event.pointer) {
-        edge.offset = std::clamp(edge.origin + int(event.x) - edge.startX, 0, 280);
+        edge.offset = edge.tap ? 0 : std::clamp(edge.origin + int(event.x) - edge.startX, 0, 280);
         const bool fresh = at >= edge.sampleAt && at - edge.sampleAt < 80;
         edge.commit = !(fresh && edge.velocity > 250) &&
             (edge.offset < 232 || (fresh && edge.velocity < -250));
@@ -145,10 +183,57 @@ Error Core::edgeInput(InputEvent event) {
     }
     return Error::ok;
 }
+bool Core::continuesLauncherTouch(uint64_t previous, uint64_t at) const {
+    return launcherHandoff_.owner && launcherHandoff_.owner == runtime_.consumerGeneration() &&
+        launcherHandoff_.previous == previous && at >= launcherHandoff_.since && !presentation_ &&
+        runtime_.state() == State::active;
+}
+void Core::finishEdge(uint64_t at) {
+    const auto &edge = *edge_;
+    if (!edge.commit) {
+        edge_.reset();
+        return;
+    }
+    const auto previous = edge.generation;
+    const bool previewed = edge.targetRendered && edge.previewCatalog == packages_.revision();
+    const auto digest = edge.preview.package_.digest();
+    const bool aligned = edge.shownOffset == 0;
+    const auto origin = edge.origin;
+    const auto tap = edge.tap;
+    edge_.reset();
+    const auto error = activateRole(Role::launcher);
+    if (error != Error::ok) {
+        notice("action_error", "", "error_" + std::to_string(unsigned(error)));
+        return;
+    }
+    if (!previewed || runtime_.manifest().id != "system.launcher" ||
+        runtime_.component().id != "main" || runtime_.package_.digest() != digest)
+        return;
+    const auto current = runtime_.generation();
+    if (platform_.read_only_factory) {
+        icons_.commitPreview(previous, current);
+        if (aligned)
+            launcherHandoff_ = {previous, runtime_.consumerGeneration(), at};
+    }
+    // Only a complete tap on this preview may become a new launcher action.
+    // Never forward an old release or leave a half contact in the input queue.
+    if (!tap || tap->up.kind != InputKind::touch_up)
+        return;
+    const auto post = [&](InputEvent event) {
+        event.x -= origin;
+        event.generation = current;
+        return runtime_.postInput(event) == Error::ok;
+    };
+    const auto queued = runtime_.inputSize_;
+    if (!post(tap->down) || (tap->move.kind == InputKind::touch_move && !post(tap->move)) ||
+        !post(tap->up))
+        runtime_.inputSize_ = queued;
+}
 bool Core::edgeTick() {
+    launcherHandoff_ = {};
     if (!edge_)
         return false;
-    if (runtime_.generation() != edge_->generation) {
+    if (runtime_.consumerGeneration() != edge_->owner || runtime_.state() != State::active) {
         edge_.reset();
         return true;
     }
@@ -190,18 +275,7 @@ bool Core::edgeTick() {
         }
         const bool settled = std::abs(edge.position - int64_t(edge.targetX) * 1000) < 1000;
         if (edge.instant || settled || elapsed >= 1000) {
-            const bool commit = edge.commit;
-            const bool previewed = edge.targetRendered && platform_.read_only_factory;
-            const auto previous = edge.generation;
-            edge_.reset();
-            if (commit) {
-                const auto error = activateRole(Role::launcher);
-                if (error != Error::ok)
-                    notice("action_error", "", "error_" + std::to_string(unsigned(error)));
-                else if (previewed && runtime_.manifest().id == "system.launcher" &&
-                    runtime_.component().id == "main")
-                    icons_.commitPreview(previous, runtime_.generation());
-            }
+            finishEdge(at);
             return true;
         }
     }
@@ -251,6 +325,7 @@ Error Core::edgeRender(FlintRender::Scene &scene) {
         if (!scene.add(op, edge.target.data + op.offset, op.length))
             return Error::quota_exceeded;
     }
+    edge.shownOffset = edge.offset;
     return Error::ok;
 }
 Error Core::homeInput(InputEvent event) {
@@ -312,7 +387,7 @@ Error Core::homeInput(InputEvent event) {
     if (event.at && event.at < contact.at)
         return Error::invalid_argument;
     const int up = contact.y - event.y, across = std::abs(contact.x - event.x);
-    const bool tap = !contact.moved && across + std::abs(up) <= 8;
+    const bool tap = !contact.moved && across + std::abs(up) <= TapSlop;
     if (event.kind == InputKind::touch_move && (tap || contact.moved || up > across)) {
         navigationContact_->moved = !tap;
         return Error::ok;

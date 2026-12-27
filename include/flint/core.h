@@ -175,6 +175,9 @@ class Core {
     std::string pendingUiAction_, pendingUiValue_;
     uint64_t pendingUiGeneration_{}, notifiedCatalog_{UINT64_MAX};
     void applyUiAction();
+    struct PreviewTap {
+        InputEvent down, move, up;
+    };
     struct EdgeNavigation {
         Runtime preview;
         HostBinding host;
@@ -184,8 +187,15 @@ class Core {
         int pointer{-1}, startX{}, origin{280}, offset{280}, from{280}, targetX{280}, lastX{},
             velocity{};
         bool ready{}, targetRendered{}, settling{}, commit{}, dirty{}, instant{};
+        uint64_t previewCatalog{}, owner{};
+        int shownOffset{280};
+        std::optional<PreviewTap> tap;
     };
     std::unique_ptr<EdgeNavigation> edge_;
+    struct LauncherHandoff {
+        uint64_t previous{}, owner{}, since{};
+    } launcherHandoff_;
+    void finishEdge(uint64_t at);
     // Clock and app navigation are mutually exclusive. Retain one press, never a move queue.
     struct NavigationContact {
         uint64_t owner, at;
@@ -296,6 +306,9 @@ public:
     }
     bool tick();
     Error postInput(InputEvent event);
+    // Only for raw samples captured during activation of the visible built-in
+    // launcher, before the next tick. Posted input handles never change owners.
+    bool continuesLauncherTouch(uint64_t previous, uint64_t at) const;
     uint64_t nextWake() const;
     Error lastLogicError() const {
         return lastLogicError_;
