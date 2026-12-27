@@ -5,7 +5,8 @@ namespace flint {
 namespace {
 constexpr int TapSlop = 8; // Same Manhattan distance as the built-in list controls.
 }
-void Core::launchPreview(Installed &launcher, File &file, Package &package) {
+void Core::launchPreview(
+    Installed &launcher, File &file, Package &package, Runtime::LauncherCode *prepare) {
     edge_->preview.reset(new (std::nothrow) Runtime);
     if (!edge_->preview)
         return;
@@ -26,7 +27,7 @@ void Core::launchPreview(Installed &launcher, File &file, Package &package) {
         },
         true});
     if (edge_->preview->launchValidated(file, package, std::move(launcher.manifest), "main",
-            platform_.memory, platform_.capabilities) != Error::ok) {
+            platform_.memory, platform_.capabilities, prepare) != Error::ok) {
         edge_->preview.reset();
         return;
     }
@@ -37,9 +38,9 @@ void Core::loadPreview() {
     edge_->target.catalog = packages_.revision();
     // The snapshot only supplies drawing commands. finishEdge still selects and validates
     // the actual launcher and checks its digest before transferring a tap.
-    if (launcherPreview_ && launcherPreview_->catalog == packages_.revision() && !launcherFirst_ &&
-        packages_.catalogIndexed() && isSystemClock()) {
-        edge_->target = *launcherPreview_;
+    if (launcherPreview_ && launcherPreview_->target.catalog == packages_.revision() &&
+        !launcherFirst_ && packages_.catalogIndexed() && isSystemClock()) {
+        edge_->target = launcherPreview_->target;
         edge_->targetRendered = true;
         return;
     }
@@ -268,12 +269,13 @@ bool Core::edgeTick() {
             : 0;
         edge.integratedAt = at;
         // Catch up after a slow paint without a large, unstable integration step.
-        // Critical spring with a 0.3 s response. At most 12 substeps per frame.
+        // Critical damping, 220 ms response. Coefficients are 1000 * w² and
+        // 1000 * 2w for w = 2*pi/0.22. At most 12 substeps per frame.
         while (remaining) {
             const int64_t step = std::min<uint64_t>(remaining, 8);
             remaining -= step;
-            const auto acceleration = (-438649 * (edge.position - int64_t(edge.targetX) * 1000) -
-                                          41888 * edge.springVelocity) /
+            const auto acceleration = (-815670 * (edge.position - int64_t(edge.targetX) * 1000) -
+                                          57120 * edge.springVelocity) /
                 1000;
             edge.springVelocity += acceleration * step / 1000;
             edge.position += edge.springVelocity * step / 1000;
@@ -284,7 +286,8 @@ bool Core::edgeTick() {
         }
         edge.offset = int(edge.position / 1000);
         edge.dirty = true;
-        edge.nextFrame = at <= UINT64_MAX - 24 ? at + 24 : UINT64_MAX;
+        constexpr uint64_t FrameMs = 18;
+        edge.nextFrame = at <= UINT64_MAX - FrameMs ? at + FrameMs : UINT64_MAX;
         // Finish the last pixel in the preview. Starting the launcher can take
         // longer than a frame, so schedule that work after this paint.
         if (!edge.instant && edge.commit && edge.targetRendered && edge.offset == 1 &&

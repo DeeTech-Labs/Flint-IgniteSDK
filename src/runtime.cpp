@@ -42,9 +42,17 @@ Error Runtime::launchPrepared(
         prepared.file(), prepared.package(), prepared.releaseManifest(), id, available, caps);
 }
 Error Runtime::launchValidated(File &candidate, Package &p, Manifest m, std::string_view id,
-    MemoryBudget available, uint64_t caps) {
-    if (!fits(m.budget, available) || (availableMemory_ && !fits(m.budget, availableMemory_())))
+    MemoryBudget available, uint64_t caps, LauncherCode *launcherCode) {
+    if (!fits(m.budget, available))
         return Error::resource_exhausted;
+    if (availableMemory_ && !fits(m.budget, availableMemory_())) {
+        if (!launcherCode || !*launcherCode)
+            return Error::resource_exhausted;
+        launcherCode->reset();
+        launcherCode = nullptr;
+        if (!fits(m.budget, availableMemory_()))
+            return Error::resource_exhausted;
+    }
     if (!candidate.unchanged())
         return Error::stale_handle;
     if ((m.capabilities & caps) != m.capabilities)
@@ -69,20 +77,14 @@ Error Runtime::launchValidated(File &candidate, Package &p, Manifest m, std::str
             canRender = true;
     if (!canRender)
         return Error::permission_denied;
-    Entry e;
-    bool ui = false;
-    for (uint32_t i = 0; i < p.count(); ++i) {
-        p.entry(i, e);
-        if (e.id == component.section) {
-            ui = e.type == Section::ui;
-            break;
-        }
-    }
-    if (!ui)
+    Package::View ui;
+    if (const auto status = p.view(component.section, ui); status != Error::ok)
+        return status;
+    if (ui.info().type != Section::ui)
         return Error::not_supported;
-    Bytes bytes(e.size);
+    Bytes bytes(ui.info().size);
     FlintRender::Scene scene;
-    if (p.read(e, 0, bytes) != Error::ok || !FlintRender::decode(bytes.data(), bytes.size(), scene))
+    if (ui.read(0, bytes) != Error::ok || !FlintRender::decode(bytes.data(), bytes.size(), scene))
         return Error::invalid_package;
     bool ownResources = false;
     for (const auto &declaration : component.permissions) {
@@ -157,11 +159,14 @@ Error Runtime::launchValidated(File &candidate, Package &p, Manifest m, std::str
     capabilities_ = caps;
     focused_ = true;
     resources_.bind(&package_);
-    for (uint32_t i = 0; i < package_.count(); ++i) {
-        Entry code;
-        package_.entry(i, code);
-        if (code.id != component_.logicSection)
-            continue;
+    if (component_.logicSection) {
+        Package::View logic;
+        error = package_.view(component_.logicSection, logic);
+        if (error != Error::ok || logic.info().type != Section::lua) {
+            stop();
+            return error == Error::ok ? Error::invalid_package : error;
+        }
+        const auto code = logic.info();
         const auto nativeLoad = nativeManifest + LuaApp::nativeBytes() + code.size;
         // Preserve the existing Lua heap ceiling while charging native state and source peak.
         if (nativeLoad + 16 * 1024 > component_.budget.internal_bytes) {
@@ -173,7 +178,7 @@ Error Runtime::launchValidated(File &candidate, Package &p, Manifest m, std::str
         nativeHeap_ = nativeManifest + LuaApp::nativeBytes();
         nativePeak_ = std::max<size_t>(nativePeak_, nativeLoad);
         Bytes source(code.size);
-        error = package_.read(code, 0, source);
+        error = logic.read(0, source);
         loading_ = true;
         AppHost bridge{this,
             [](void *context, AppService service, std::string_view key, std::string_view value,
@@ -209,8 +214,9 @@ Error Runtime::launchValidated(File &candidate, Package &p, Manifest m, std::str
                 bridge.outputs |= 2;
         }
         if (error == Error::ok)
-            error = lua_.load({reinterpret_cast<const char *>(source.data()), source.size()},
-                uint32_t(luaLimit), component_.budget.instructions, template_, bridge);
+            error = lua_.loadImpl({reinterpret_cast<const char *>(source.data()), source.size()},
+                uint32_t(luaLimit), component_.budget.instructions, &template_, bridge,
+                launcherCode);
         loading_ = false;
         if (error != Error::ok) {
             stop();

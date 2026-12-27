@@ -39,6 +39,9 @@ static std::array<int64_t, 5> fileVersion(const struct stat &status) {
     return result;
 }
 bool File::open(const std::string &path, bool buffered) {
+    return openImpl(path, buffered ? Buffer::normal : Buffer::none);
+}
+bool File::openImpl(const std::string &path, Buffer buffer) {
     close();
 #ifdef _WIN32
     // Keep a verified object open across an atomic rename. Disallow writers while
@@ -63,7 +66,11 @@ bool File::open(const std::string &path, bool buffered) {
     if (!handle)
         return false;
 #endif
-    if (!buffered && setvbuf(handle, nullptr, _IONBF, 0)) {
+    // A full read buffer lets repeated section checks seek within a small factory package.
+    // This is a hint. If libc declines it, validation still reads the file normally.
+    if (buffer == Buffer::readAhead)
+        std::setvbuf(handle, nullptr, _IOFBF, 8 * 1024);
+    if (buffer == Buffer::none && setvbuf(handle, nullptr, _IONBF, 0)) {
         close();
         return false;
     }
@@ -280,10 +287,10 @@ Error PackageManager::inspect(const std::string &path, Manifest &m) const {
     Package package;
     return inspectOpened(path, m, file, package);
 }
-Error PackageManager::inspectOpened(
-    const std::string &path, Manifest &manifest, File &file, Package &package) const {
+Error PackageManager::inspectOpened(const std::string &path, Manifest &manifest, File &file,
+    Package &package, bool readAhead) const {
     package.close();
-    if (!file.open(path))
+    if (!file.openImpl(path, readAhead ? File::Buffer::readAhead : File::Buffer::normal))
         return Error::io_error;
     const auto error = package.open(file.source());
     return error == Error::ok ? validateApplication(package, manifest, available_, capabilities_)
@@ -442,7 +449,8 @@ bool PackageManager::openKnownFactory(
             (role != Role::none && !(hint.roles & (1u << unsigned(role)))))
             continue;
         Manifest manifest;
-        if (inspectOpened(hint.path, manifest, file, package) == Error::ok &&
+        const bool readAhead = role == Role::launcher && hint.id == "system.launcher";
+        if (inspectOpened(hint.path, manifest, file, package, readAhead) == Error::ok &&
             manifest.id == hint.id &&
             (role == Role::none ||
                 std::any_of(manifest.components.begin(), manifest.components.end(),

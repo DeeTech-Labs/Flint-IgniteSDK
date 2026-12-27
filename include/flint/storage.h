@@ -9,6 +9,9 @@
 namespace flint {
 struct File {
 private:
+    friend class PackageManager;
+    enum class Buffer { normal, none, readAhead };
+    bool openImpl(const std::string &path, Buffer buffer);
     std::array<int64_t, 5> version_{};
 
 public:
@@ -89,8 +92,8 @@ class PackageManager {
     mutable uint64_t serviceRevision_{UINT64_MAX};
     mutable size_t serviceCount_{};
     void walk(const std::function<bool(const Installed &)> &visitor, bool servicesOnly) const;
-    Error inspectOpened(
-        const std::string &path, Manifest &manifest, File &file, Package &package) const;
+    Error inspectOpened(const std::string &path, Manifest &manifest, File &file, Package &package,
+        bool readAhead = false) const;
 
 public:
     PackageManager(std::string root, std::string factory, MemoryBudget available,

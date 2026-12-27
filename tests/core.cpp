@@ -208,6 +208,64 @@ static void checkLauncherPrewarm(const std::string &root, Platform platform) {
     CHECK(core.scene(scene) == Error::ok);
     attempt(core, false); // A new runtime does not restart the lifetime budget.
 }
+static void checkLauncherCode(const std::string &root, Platform platform) {
+    namespace fs = std::filesystem;
+    const auto factory = root + "/code-factory", path = factory + "/launcher.ignit";
+    fs::create_directory(factory);
+    for (const auto name : {"clock", "theme", "locale"})
+        fs::copy_file(root + "/factory/" + name + ".ignit", factory + "/" + name + ".ignit");
+    const auto replace = [&](const std::string &name) {
+        fs::copy_file(
+            root + "/launcher-" + name + ".ignit", path, fs::copy_options::overwrite_existing);
+    };
+    uint64_t now = 1000;
+    bool pressure = false;
+    platform.power_on = false;
+    platform.monotonic = [&] { return now; };
+    platform.available_memory = [&] {
+        return std::exchange(pressure, false) ? MemoryBudget{} : platform.memory;
+    };
+    enum class Case { reopen, reclaim, oversized };
+    for (auto scenario : {Case::reopen, Case::reclaim, Case::oversized}) {
+        const std::string name = scenario == Case::oversized ? "large" : "A";
+        replace(name);
+        Core core(root + "/code-store", factory, platform);
+        CHECK(core.begin() == Error::ok);
+        core.tick();
+        FlintRender::Scene scene;
+        CHECK(core.scene(scene) == Error::ok && core.prewarmLauncherPreview());
+        const auto open = [&](const std::string &expected) {
+            const auto clock = core.runtime().generation();
+            CHECK(core.postInput({InputKind::touch_down, 0, clock, 240, 120}) == Error::ok);
+            CHECK(core.postInput({InputKind::touch_move, 0, clock, 40, 120}) == Error::ok);
+            CHECK(core.scene(scene) == Error::ok);
+            CHECK(text(scene).find(name + "1:0") != std::string::npos);
+            CHECK(core.postInput({InputKind::touch_up, 0, clock, 40, 120}) == Error::ok);
+            pressure = scenario == Case::reclaim;
+            now += 1000;
+            core.tick();
+            CHECK(!pressure && core.runtime().manifest().id == "system.launcher");
+            CHECK(core.scene(scene) == Error::ok);
+            CHECK(text(scene).find(expected + "1:0") != std::string::npos);
+        };
+        // Under pressure the prepared chunk can be released and the text launch retried.
+        open(name);
+        if (scenario != Case::reopen)
+            continue;
+        CHECK(core.postInput({InputKind::press, 0, core.runtime().generation()}) == Error::ok);
+        core.tick();
+        CHECK(core.scene(scene) == Error::ok && text(scene).find("A1:1") != std::string::npos);
+        CHECK(core.launch("system.clock", "main") == Error::ok);
+        open("A"); // Neither the VM nor the counter survives a second activation.
+        CHECK(core.launch("system.clock", "main") == Error::ok);
+        replace("B"); // Same ID, version and size, different digest. Preview is still A.
+        open("B");
+        CHECK(core.launch("system.clock", "main") == Error::ok);
+        replace("binary");
+        Manifest manifest;
+        CHECK(core.packages().inspect(path, manifest) == Error::invalid_package);
+    }
+}
 int main(int argc, char **argv) {
     CHECK(argc == 2);
     std::string root = argv[1];
@@ -236,6 +294,7 @@ int main(int argc, char **argv) {
         startupPlatform.background.maxServices = 2;
         startupPlatform.background.memoryBytes = 131072;
         checkLauncherPrewarm(root, startupPlatform);
+        checkLauncherCode(root, startupPlatform);
         {
             namespace fs = std::filesystem;
             const auto dir = root + "/partial-factory";
