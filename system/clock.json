@@ -2,7 +2,7 @@
     "id": "system.clock",
     "name": "Clock",
     "publisher": "deetech",
-    "version": 4,
+    "version": 5,
     "components": [
         {
             "id": "main",
@@ -33,9 +33,18 @@
                     "kind": "text",
                     "x": 140,
                     "y": 152,
-                    "text": "${time.read}",
+                    "text": "${clock.minutes}",
                     "color": "theme.text",
                     "font": 1,
+                    "center": true
+                },
+                {
+                    "kind": "text",
+                    "x": 140,
+                    "y": 144,
+                    "text": "${clock.seconds}",
+                    "color": "theme.text",
+                    "font": 2,
                     "center": true
                 },
                 {

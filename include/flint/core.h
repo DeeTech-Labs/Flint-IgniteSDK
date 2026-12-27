@@ -169,7 +169,8 @@ class Core {
     std::string lastLogicPackage_, lastLogicComponent_;
     uint64_t privateWriteAt_{};
     bool privateWritten_{};
-    uint64_t renderedMinute_{~uint64_t(0)};
+    bool clockShowsSeconds() const;
+    uint64_t renderedTime_{~uint64_t(0)};
     uint64_t startupGeneration_{}, startupUntil_{UINT64_MAX};
     std::string pendingUiAction_, pendingUiValue_;
     uint64_t pendingUiGeneration_{}, notifiedCatalog_{UINT64_MAX};
@@ -182,10 +183,23 @@ class Core {
         int64_t position{280000}, springVelocity{};
         int pointer{-1}, startX{}, origin{280}, offset{280}, from{280}, targetX{280}, lastX{},
             velocity{};
-        bool ready{}, targetRendered{}, settling{}, commit{}, dirty{};
+        bool ready{}, targetRendered{}, settling{}, commit{}, dirty{}, instant{};
     };
     std::unique_ptr<EdgeNavigation> edge_;
-    std::optional<InputEvent> clockContact_;
+    // Clock and app navigation are mutually exclusive. Retain one press, never a move queue.
+    struct NavigationContact {
+        uint64_t owner, at;
+        int32_t value;
+        int16_t x, y;
+        uint8_t pointer;
+        bool moved{}, forwarded{};
+        InputEvent down(uint64_t generation) const {
+            return {InputKind::touch_down, value, generation, x, y, pointer, at};
+        }
+    };
+    static_assert(sizeof(std::optional<NavigationContact>) <= sizeof(std::optional<InputEvent>));
+    std::optional<NavigationContact> navigationContact_;
+    Error homeInput(InputEvent event);
     Error edgeInput(InputEvent event);
     bool edgeTick();
     Error edgeRender(FlintRender::Scene &scene);

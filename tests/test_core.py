@@ -155,6 +155,18 @@ def main():
         }
         (root / "value.txt").write_text("resource", encoding="utf-8")
         (root / "bindings.ignit").write_bytes(compile_project(bindings, root))
+        # User watchfaces retain the HH:MM contract and cannot see factory-only fields.
+        custom_clock = {
+            "id": "test.clock", "name": "User clock", "publisher": "tests", "version": 1,
+            "components": [{
+                "id": "main", "type": "watchface", "role": "clock",
+                "ui": [{"kind": "rect", "w": 280, "h": 240},
+                       {"kind": "text", "text": "${time.read}|${clock.minutes}|${clock.seconds}"}],
+                "permissions": ["ui.render", "time.read"], "capabilities": 1,
+                "budget": {"internal": 24576, "external": 0, "instructions": 4096}
+            }]
+        }
+        (root / "user-clock.ignit").write_bytes(compile_project(custom_clock, root))
         subprocess.run([sys.argv[1], str(root)], check=True)
 
 

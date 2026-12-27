@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Keep the clock still throughout a swipe when Reduce motion is on, skip loading the preview and prevent list overscroll in this mode.
 - Avoid repeated package scans when refreshing Services, including empty lists. A platform with immutable factory contents can enable `Platform::read_only_factory` to index providers during catalog discovery. Target packages, permissions and launch budgets are still checked. An idle foreground input tick no longer resolves a package principal just to poll empty queues.
 - Reject package and preview paths that overwrite project inputs, including hard links, in the SDK build tools and the compiler used by Flare Studio.
 - Keep IPC messages accepted during a service pause or just after resume, including the policy notification queued when leaving low-energy mode. Stopping the service still discards its inbox.
@@ -36,6 +37,8 @@ The format follows Keep a Changelog.
 - Regression coverage for malformed images, clipping, theme/cache invalidation, large catalogs, touch and generation isolation.
 
 ### Changed
+- Swipe up from the bottom edge of an app to return to the selected watchface. The built-in clock no longer duplicates the home screen in Apps. One or two apps use full-width tiles.
+- Show optional seconds on the built-in clock. Settings now places the language switch in the header and exposes the persistent `show_seconds` switch.
 - Refresh the factory screens for Spark's rounded display. The clock keeps a right-edge swipe cue. Apps uses two columns, a full-width final tile for odd counts and themed icons. Settings separates UTC controls. Services rechecks the selected instance before executing an action.
 - Reuse validated icon files when the built-in launcher takes over its preview on a read-only factory volume. Motion now accounts for late frames in bounded steps.
 - Reuse launcher rows and icon locations while the package catalog is unchanged. Opening Apps no longer scans all installed packages for every tile, and static swipe previews reuse their rendered scene until their bindings change.

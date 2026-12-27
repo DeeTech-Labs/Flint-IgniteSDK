@@ -15,6 +15,9 @@ Error Core::postInput(InputEvent event) {
             event.kind >= InputKind::touch_down && event.kind <= InputKind::touch_cancel;
         if (edge_ || (clock && (touch || event.kind == InputKind::focus_lost)))
             return edgeInput(event);
+        if (!clock && runtime_.component().type == Component::app &&
+            (touch || event.kind == InputKind::focus_lost))
+            return homeInput(event);
         return runtime_.postInput(event);
     }
     if (event.generation != runtime_.generation())
@@ -103,9 +106,11 @@ void Core::applyUiAction() {
         if (value == "ble_toggle") {
             input.text("ble_enabled");
             input.text(settings_["ble_enabled"] == "0" ? "1" : "0");
-        } else if (value == "motion") {
-            input.text("reduce_motion");
-            input.text(settings_["reduce_motion"] == "1" ? "0" : "1");
+        } else if (value == "motion" || value == "seconds") {
+            const auto key = value == "motion" ? "reduce_motion" : "show_seconds";
+            const auto current = settings_.find(key);
+            input.text(key);
+            input.text(current != settings_.end() && current->second == "1" ? "0" : "1");
         } else if (value == "language") {
             method = Method::role_set;
             input.n(unsigned(Role::locale), 1);
@@ -149,7 +154,7 @@ bool Core::presentation(std::string_view id, std::string_view component) {
     if (!platform_.system_ui)
         return false;
     edge_.reset();
-    clockContact_.reset();
+    navigationContact_.reset();
     if (presentation_ && presentation_->manifest().id == id &&
         presentation_->component().id == component)
         return true;

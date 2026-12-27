@@ -434,7 +434,7 @@ int main(int argc, char **argv) {
     CHECK(text(scene).find("CPU") == std::string::npos);
     CHECK(install(root + "/spoof.ignit") == Error::permission_denied);
     CHECK(core.packages().locate("system.clock", current) == Error::ok);
-    CHECK(current.factory && current.manifest.version == 4);
+    CHECK(current.factory && current.manifest.version == 5);
     // Simulate power-loss/corruption with a valid previous reference and orphaned temporary files.
     core.runtime().stop();
     CHECK(core.packages().locate("test.monitor", current) == Error::ok);
@@ -688,6 +688,20 @@ int main(int argc, char **argv) {
     Core calendar(root + "/calendar-store", root + "/factory", platform);
     CHECK(calendar.begin() == Error::ok);
     Session calendarSession{true, true, 1002};
+    const auto setSeconds = [&](Core &target, const char *value) {
+        Writer setting;
+        setting.text("show_seconds");
+        setting.text(value);
+        const auto response =
+            target.handle({Method::settings_set, 1, false, setting.data}, calendarSession);
+        return Error(u16(response.payload.data()));
+    };
+    CHECK(setSeconds(calendar, "true") == Error::invalid_argument);
+    CHECK(setSeconds(calendar, "1") == Error::ok);
+    CHECK(calendar.scene(scene) == Error::ok && text(scene).find("--:--:--") != std::string::npos);
+    calendar.tick();
+    CHECK(calendar.nextWake() == UINT64_MAX); // No running clock before time synchronization.
+    CHECK(setSeconds(calendar, "0") == Error::ok);
     struct CalendarCase {
         uint64_t epoch;
         const char *offset, *time, *date;
@@ -711,6 +725,52 @@ int main(int argc, char **argv) {
         CHECK(text(scene).find(test.time) != std::string::npos &&
             text(scene).find(test.date) != std::string::npos);
     }
+    // At UTC+01:00 the next two seconds cross midnight on leap day.
+    Writer midnight;
+    midnight.n(1709247598, 8);
+    CHECK(u16(calendar.handle({Method::time_set, 2, false, midnight.data}, calendarSession)
+                  .payload.data()) == 0);
+    calendar.tick();
+    CHECK(calendar.nextWake() == tick + 2000);
+    CHECK(setSeconds(calendar, "1") == Error::ok);
+    CHECK(calendar.tick() && calendar.nextWake() == tick + 1000);
+    CHECK(calendar.scene(scene) == Error::ok && text(scene).find("23:59:58") != std::string::npos);
+    tick += 999;
+    CHECK(!calendar.tick() && calendar.nextWake() == tick + 1);
+    ++tick;
+    CHECK(calendar.tick());
+    allocations = 0;
+    trackAllocations = true;
+    const auto secondsFrame = calendar.scene(scene);
+    trackAllocations = false;
+    CHECK(secondsFrame == Error::ok && allocations == 0);
+    CHECK(text(scene).find("23:59:59") != std::string::npos);
+    tick += 1000;
+    CHECK(calendar.tick() && calendar.scene(scene) == Error::ok);
+    CHECK(text(scene).find("00:00:00") != std::string::npos &&
+        text(scene).find("01.03.2024") != std::string::npos);
+    CHECK(readText(root + "/calendar-store/epoch") == "1709247598");
+    const auto blocked = root + "/calendar-store/settings.bin.tmp";
+    CHECK(std::filesystem::create_directory(blocked));
+    CHECK(setSeconds(calendar, "0") == Error::io_error);
+    CHECK(std::filesystem::remove(blocked));
+    CHECK(calendar.nextWake() == tick + 1000);
+    Core restored(root + "/calendar-store", root + "/factory", platform);
+    CHECK(restored.begin() == Error::ok);
+    restored.tick();
+    CHECK(restored.nextWake() == tick + 1000);
+    std::filesystem::copy_file(root + "/user-clock.ignit", restored.packages().staging());
+    std::string userClock;
+    CHECK(restored.packages().commit(restored.packages().staging(), userClock) == Error::ok);
+    CHECK(restored.launch(userClock, "main") == Error::ok);
+    restored.tick();
+    CHECK(restored.nextWake() == tick + 2000);
+    CHECK(restored.scene(scene) == Error::ok && text(scene) == "23:59|—|—");
+    CHECK(restored.launch("system.clock", "main") == Error::ok);
+    CHECK(setSeconds(restored, "0") == Error::ok);
+    restored.tick();
+    CHECK(restored.nextWake() == tick + 2000);
+    CHECK(restored.scene(scene) == Error::ok && text(scene).find("23:59:58") == std::string::npos);
     std::cout << "Core installation/resume/update/rollback, consent/revocation, factory "
                  "protection, external resources, lifecycle and binary framing: passed\n";
 }

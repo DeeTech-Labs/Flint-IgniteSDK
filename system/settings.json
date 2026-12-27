@@ -2,7 +2,7 @@
     "id": "system.settings",
     "name": "Settings",
     "publisher": "deetech",
-    "version": 4,
+    "version": 5,
     "components": [
         {
             "id": "main",
@@ -41,6 +41,36 @@
                     "text": "${locale:settings}",
                     "color": "theme.text",
                     "center": false
+                },
+                {
+                    "kind": "rounded",
+                    "id": "language_card",
+                    "x": 194,
+                    "y": 10,
+                    "w": 70,
+                    "h": 38,
+                    "extra": 19,
+                    "color": "theme.surface"
+                },
+                {
+                    "kind": "bitmap",
+                    "x": 205,
+                    "y": 21,
+                    "bits": "07e01db8324c66664422c4238421ffffffff8421c42344226666324c1db807e0",
+                    "scale": 1,
+                    "color": "theme.accent"
+                },
+                {
+                    "kind": "text",
+                    "id": "language_value",
+                    "x": 225,
+                    "y": 17,
+                    "w": 32,
+                    "h": 21,
+                    "overflow": "ellipsis",
+                    "text": "${app.language}",
+                    "color": "theme.text",
+                    "center": true
                 },
                 {
                     "kind": "rounded",
@@ -185,7 +215,7 @@
                 },
                 {
                     "kind": "rounded",
-                    "id": "language_card",
+                    "id": "seconds_card",
                     "x": 12,
                     "y": 144,
                     "w": 256,
@@ -195,35 +225,46 @@
                 },
                 {
                     "kind": "text",
-                    "id": "language_label",
+                    "id": "seconds_label",
                     "x": 26,
                     "y": 152,
-                    "w": 114,
+                    "w": 138,
                     "h": 21,
                     "overflow": "ellipsis",
-                    "text": "${locale:language}",
+                    "text": "${app.seconds_label}",
                     "color": "theme.text",
                     "center": false
                 },
                 {
-                    "kind": "text",
-                    "id": "language_value",
-                    "x": 141,
-                    "y": 152,
-                    "w": 90,
-                    "h": 21,
-                    "overflow": "ellipsis",
-                    "text": "${locale:locale_label}",
-                    "color": "theme.text",
-                    "center": true
+                    "kind": "rounded",
+                    "id": "seconds_track",
+                    "x": 168,
+                    "y": 149,
+                    "w": 80,
+                    "h": 30,
+                    "extra": 15,
+                    "color": "theme.background"
+                },
+                {
+                    "kind": "rounded",
+                    "id": "seconds_thumb",
+                    "x": 174,
+                    "y": 156,
+                    "w": 16,
+                    "h": 16,
+                    "extra": 8,
+                    "color": "theme.muted"
                 },
                 {
                     "kind": "text",
-                    "id": "language_arrow",
-                    "x": 242,
-                    "y": 170,
-                    "text": ">",
-                    "color": "theme.accent",
+                    "id": "seconds_value",
+                    "x": 192,
+                    "y": 152,
+                    "w": 52,
+                    "h": 21,
+                    "overflow": "ellipsis",
+                    "text": "${app.seconds}",
+                    "color": "theme.text",
                     "center": true
                 },
                 {
