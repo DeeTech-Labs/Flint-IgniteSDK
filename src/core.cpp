@@ -7,6 +7,7 @@
 #include <flint/os.h>
 #include <flint/registry.h>
 #include <flint/services.h>
+#include <new>
 #include <sys/stat.h>
 namespace flint {
 static Bytes valuesBytes(const Values &values) {
@@ -323,12 +324,12 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
     const auto found = values->find(key);
     return found == values->end() ? Error::source_unavailable : reply.assign(found->second);
 }
-static bool isSystemClock(const Runtime &runtime) {
-    return runtime.component().type == Component::watchface &&
-        runtime.manifest().id == "system.clock" && runtime.component().id == "main";
+bool Core::isSystemClock() const {
+    return runtime_.component().type == Component::watchface &&
+        runtime_.manifest().id == "system.clock" && runtime_.component().id == "main";
 }
 bool Core::clockShowsSeconds() const {
-    if (presentation_ || runtime_.state() != State::active || !isSystemClock(runtime_))
+    if (presentation_ || runtime_.state() != State::active || !isSystemClock())
         return false;
     const auto it = settings_.find("show_seconds");
     return it != settings_.end() && it->second == "1";
@@ -360,6 +361,17 @@ uint64_t Core::nextWake() const {
     if (companion_.valid && companion_.at <= UINT64_MAX - 10000)
         next = std::min(next, companion_.at + 10000);
     return next;
+}
+void Core::invalidateLauncherPreview() {
+    // Launcher labels can be published by Lua at load time as well as bound at render time.
+    bindingsDirty_ = true;
+    launcherPreview_.reset();
+    previewAttempt_ = UINT64_MAX;
+    if (edge_) {
+        edge_->target.catalog = UINT64_MAX;
+        edge_->tap.reset();
+    }
+    previewRetry_ = false;
 }
 Error Core::persistSettings() {
     const auto bytes = valuesBytes(settings_);
@@ -526,6 +538,9 @@ Error Core::activateRole(Role role, std::string_view selection) {
         if (i != settings_.end())
             selected = i->second;
     }
+    auto *providerValues = role == Role::theme ? &theme_
+        : role == Role::locale                 ? &locale_
+                                               : nullptr;
     Error result = Error::source_unavailable;
     std::string triedPath, triedComponent;
     if (selected.empty()) {
@@ -538,13 +553,16 @@ Error Core::activateRole(Role role, std::string_view selection) {
                 [&](const auto &item) { return item.role == role; });
             triedPath = std::move(provider.path);
             triedComponent = component.id;
-            if (role == Role::theme || role == Role::locale)
-                result = loadValues(package, component, role == Role::theme ? theme_ : locale_);
+            if (providerValues)
+                result = loadValues(package, component, *providerValues);
             else
                 result = runtime_.launchValidated(file, package, std::move(provider.manifest),
                     triedComponent, platform_.memory, platform_.capabilities);
-            if (result == Error::ok)
+            if (result == Error::ok) {
+                if (providerValues)
+                    invalidateLauncherPreview();
                 return result;
+            }
         }
     }
     for (unsigned pass = selected.empty() ? 1u : 0u; pass < (selection.empty() ? 2u : 1u); ++pass) {
@@ -556,10 +574,9 @@ Error Core::activateRole(Role role, std::string_view selection) {
                 if (!choose || (installed.path == triedPath && component.id == triedComponent)) {
                     continue;
                 }
-                if (role == Role::theme) {
-                    result = loadValues(installed, component, theme_);
-                } else if (role == Role::locale) {
-                    result = loadValues(installed, component, locale_);
+                Values candidate;
+                if (providerValues) {
+                    result = loadValues(installed, component, candidate);
                 } else {
                     result = runtime_.launch(
                         installed, component.id, platform_.memory, platform_.capabilities);
@@ -571,7 +588,12 @@ Error Core::activateRole(Role role, std::string_view selection) {
                         result = persistSettings();
                         if (result != Error::ok) {
                             settings_ = previous;
+                            return false;
                         }
+                    }
+                    if (providerValues) {
+                        *providerValues = std::move(candidate);
+                        invalidateLauncherPreview();
                     }
                     return false;
                 }
@@ -914,7 +936,7 @@ const Values &Core::bindings() {
         }
         return bindings_;
     }
-    if (edge_)
+    if (edge_ && edge_->preview)
         edge_->targetRendered = false;
     bindingsDirty_ = false;
     bindingsRuntime_ = runtime_.generation();
@@ -954,7 +976,7 @@ const Values &Core::bindings() {
                     ? std::string_view("Sync time in Flare")
                     : std::string_view(localized->second));
         }
-        if (isSystemClock(runtime_)) {
+        if (isSystemClock()) {
             // The existing time.read binding remains HH:MM for every consumer.
             const bool seconds = clockShowsSeconds();
             const auto &time = values.at("time.read");
@@ -993,20 +1015,66 @@ static IconStyle iconStyle(const Values &theme) {
     return {mode != theme.end() && mode->second == "themed",
         appearance != theme.end() && appearance->second == "dark"};
 }
-bool Core::prewarmLauncherIcon() {
-    if (nextLauncherIcon_ >= 2 || nextLauncherIcon_ >= launcherCount_ || launcherFirst_ ||
-        !platform_.read_only_factory || !platform_.system_ui || !packages_.catalogIndexed() ||
-        launcherCatalog_ != packages_.revision() || presentation_ || install_ || edge_ ||
-        navigationContact_ || !events_.empty() || !pendingUiAction_.empty() ||
+bool Core::launcherIdle() const {
+    if (launcherFirst_ || !platform_.read_only_factory || !platform_.system_ui ||
+        !packages_.catalogIndexed() || launcherCatalog_ != packages_.revision() || presentation_ ||
+        install_ || edge_ || navigationContact_ || !events_.empty() || !pendingUiAction_.empty() ||
         runtime_.state() != State::active || bindingsRuntime_ != runtime_.generation() ||
-        !isSystemClock(runtime_))
+        !isSystemClock())
         return false;
-    if (platform_.available_memory &&
-        platform_.available_memory().internal_bytes < platform_.memory.internal_bytes)
+    return !platform_.available_memory ||
+        platform_.available_memory().internal_bytes >= platform_.memory.internal_bytes;
+}
+bool Core::prewarmLauncherIcon() {
+    if (nextLauncherIcon_ >= 2 || nextLauncherIcon_ >= launcherCount_ || !launcherIdle())
         return false;
     const auto style = iconStyle(theme_);
     icons_.prewarm(launcherCatalog_, runtime_.resources().decoder(), nextLauncherIcon_++,
         runtime_.generation(), style.themed, style.dark);
+    return true;
+}
+bool Core::prewarmLauncherPreview(bool (*inputPending)()) {
+    if ((previewAttempt_ == packages_.revision() && !previewRetry_) || bindingsDirty_ ||
+        bindingsCatalog_ != packages_.revision())
+        return false;
+    const auto motion = settings_.find("reduce_motion");
+    if ((motion != settings_.end() && motion->second == "1") || !launcherIdle())
+        return false;
+    const bool firstAttempt = previewAttempt_ != packages_.revision();
+    previewAttempt_ = packages_.revision();
+    previewRetry_ = false;
+    launcherPreview_.reset();
+    Installed launcher;
+    File file;
+    Package package;
+    // Never walk the catalog or run a user-selected provider speculatively.
+    if (!packages_.openKnownFactory("system.launcher", Role::launcher, launcher, file, package) ||
+        std::none_of(launcher.manifest.components.begin(), launcher.manifest.components.end(),
+            [](const auto &component) {
+                return component.role == Role::launcher && component.id == "main" &&
+                    component.type == Component::app;
+            }))
+        return true;
+    if (inputPending && inputPending()) {
+        previewRetry_ = firstAttempt; // Bound repeated interruptions to one retry per snapshot.
+        return true;
+    }
+    // Use the same restricted host as the live preview, without publishing a new runtime.
+    edge_.reset(new (std::nothrow) EdgeNavigation);
+    if (!edge_)
+        return true;
+    launchPreview(launcher, file, package);
+    auto &edge = *edge_;
+    if (edge.preview && edge.preview->render(bindings_, edge.target.scene) == Error::ok) {
+        // Only self-contained operations can outlive the temporary preview runtime.
+        const auto &s = edge.target.scene;
+        if (std::none_of(s.ops, s.ops + s.count, [](const auto &op) {
+                return op.kind == FlintRender::ResourceImage ||
+                    (op.kind == FlintRender::Text && op.font >= 4);
+            }))
+            launcherPreview_.reset(new (std::nothrow) LauncherPreview(edge.target));
+    }
+    edge_.reset();
     return true;
 }
 Error Core::scene(FlintRender::Scene &scene) {

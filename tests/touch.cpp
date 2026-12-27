@@ -47,6 +47,106 @@ static int position(Core &core, int width, int height) {
             return width == 6 ? scene.ops[i].x : scene.ops[i].y;
     return -9999;
 }
+static int preview(const std::filesystem::path &source, Platform platform) {
+    // Keep both localized tiles visible regardless of directory enumeration order.
+    namespace fs = std::filesystem;
+    const auto factory = source.parent_path() / "preview-factory";
+    fs::create_directory(factory);
+    for (const auto file : {"clock.ignit", "launcher.ignit", "theme.ignit", "locale.ignit",
+             "locale-ru.ignit", "settings.ignit", "services.ignit"})
+        fs::copy_file(source / file, factory / file);
+    uint64_t now = 1000;
+    platform.power_on = false;
+    platform.monotonic = [&] { return now; };
+    platform.microseconds = [&] { return now * 1000; };
+    for (bool readOnly : {false, true}) {
+        auto host = platform;
+        host.read_only_factory = readOnly;
+        host.system_ui = !readOnly;
+        const auto store = source.parent_path() / (readOnly ? "headless" : "mutable");
+        Core disabled(store.string(), factory.string(), host);
+        CHECK(disabled.begin() == Error::ok);
+        disabled.tick();
+        CHECK(!text(disabled).empty() && !disabled.prewarmLauncherPreview());
+    }
+    auto available = platform.memory;
+    unsigned memoryChecks{};
+    platform.available_memory = [&] {
+        ++memoryChecks;
+        return available;
+    };
+    Core core((source.parent_path() / "preview-store").string(), factory.string(), platform);
+    CHECK(core.begin() == Error::ok);
+    Session session{true, true, 6};
+    Writer epoch;
+    epoch.n(1700000039, 8); // 01:13:59 at the default UTC+3 offset.
+    CHECK(Reader{core.handle({Method::time_set, 1, false, epoch.data}, session).payload}.n(2) == 0);
+    core.tick();
+    CHECK(!core.prewarmLauncherPreview());
+    CHECK(text(core).find("01:13") != std::string::npos);
+    --available.internal_bytes;
+    CHECK(!core.prewarmLauncherPreview());
+    ++available.internal_bytes;
+    const auto generation = core.runtime().generation();
+    const auto wake = core.nextWake();
+    const auto pending = [] { return true; };
+    memoryChecks = 0;
+    CHECK(core.prewarmLauncherPreview(pending));
+    const auto interrupted = memoryChecks;
+    memoryChecks = 0;
+    CHECK(core.prewarmLauncherPreview());
+    CHECK(memoryChecks > interrupted); // Only the retry enters Runtime::launchValidated.
+    CHECK(!core.prewarmLauncherPreview());
+    CHECK(core.runtime().generation() == generation && core.nextWake() == wake);
+
+    const auto drag = [&] {
+        return core.postInput({InputKind::touch_down, 0, generation, 240, 120}) == Error::ok &&
+            core.postInput({InputKind::touch_move, 0, generation, 40, 120}) == Error::ok;
+    };
+    const auto cancel = [&] {
+        const auto result = core.postInput({InputKind::touch_cancel, 0, generation, 40, 120});
+        now += 1000;
+        core.tick();
+        return result == Error::ok && !text(core).empty();
+    };
+    memoryChecks = 0;
+    CHECK(drag());
+    CHECK(text(core).find("Settings") != std::string::npos);
+    now += 1000;
+    core.tick();
+    const auto minute = text(core);
+    CHECK(minute.find("01:14") != std::string::npos);
+    CHECK(minute.find("Services") != std::string::npos);
+    CHECK(!memoryChecks && core.runtime().generation() == generation);
+
+    Writer locale;
+    locale.n(unsigned(Role::locale), 1);
+    locale.text("system.locale-ru/ru");
+    const auto blocked = source.parent_path() / "preview-store/settings.bin.tmp";
+    fs::create_directory(blocked);
+    const auto failed = core.handle({Method::role_set, 1, false, locale.data}, session);
+    fs::remove(blocked);
+    CHECK(Error(u16(failed.payload.data())) == Error::io_error);
+    CHECK(text(core).find("Settings") != std::string::npos);
+    const auto changed = core.handle({Method::role_set, 1, false, locale.data}, session);
+    CHECK(Reader{changed.payload}.n(2) == 0);
+    const auto russian = [&] {
+        const auto scene = text(core);
+        return scene.find("Приложения") != std::string::npos &&
+            scene.find("Настройки") != std::string::npos &&
+            scene.find("Службы") != std::string::npos;
+    };
+    CHECK(russian());
+    CHECK(cancel() && core.prewarmLauncherPreview());
+    memoryChecks = 0;
+    CHECK(drag() && russian() && !memoryChecks);
+    CHECK(core.packages().begin() == Error::ok);
+    CHECK(russian() && memoryChecks); // The old snapshot cannot survive a catalog rebuild.
+    CHECK(cancel() && core.prewarmLauncherPreview(pending));
+    CHECK(core.prewarmLauncherPreview(pending));
+    CHECK(!core.prewarmLauncherPreview()); // Only one retry per revision.
+    return 0;
+}
 int main(int argc, char **argv) {
     CHECK(argc == 4);
     uint64_t now = 1000;
@@ -64,12 +164,14 @@ int main(int argc, char **argv) {
     p.capabilities |= CapBlePolicy;
     p.ble_check = [](bool) { return Error::ok; };
     p.ble_apply = [&](bool enabled) { radio = enabled; };
+    CHECK(preview(argv[2], p) == 0);
     Core core(argv[1], argv[2], p);
     CHECK(core.begin() == Error::ok);
     const std::filesystem::path output(argv[3]);
     std::filesystem::create_directories(output);
     CHECK(core.runtime().manifest().id == "system.boot");
     CHECK(image(core, output / "boot-00.ppm"));
+    CHECK(!core.prewarmLauncherPreview());
     const auto initialMark = position(core, 6, 45);
     for (int i = 1; i <= 7; ++i) {
         now += 33;
@@ -131,11 +233,20 @@ int main(int argc, char **argv) {
         return true;
     });
     CHECK(!firstTile.empty());
+    core.tick();
+    CHECK(!text(core).empty() && core.prewarmLauncherPreview());
     for (int offset : {0, 8}) {
         const int x = offset ? 143 : 70;
         const auto generation = core.runtime().generation();
         CHECK(nearLauncher(offset));
         CHECK(touch(InputKind::touch_down, x, 90, 2));
+        // Clock-only settings must not invalidate a tap on an unchanged launcher.
+        Session owner{true, true, 6};
+        Writer seconds;
+        seconds.text("show_seconds");
+        seconds.text(offset ? "0" : "1");
+        const auto saved = core.handle({Method::settings_set, 1, false, seconds.data}, owner);
+        CHECK(Reader{saved.payload}.n(2) == 0);
         CHECK(touch(InputKind::touch_up, x, 90, 1)); // Wrong pointer.
         CHECK(core.runtime().generation() == generation);
         CHECK(touch(InputKind::touch_up, x, 90, 2));
@@ -445,6 +556,7 @@ int main(int argc, char **argv) {
     // A tap and even a fast 11 px wobble must leave the declarative clock untouched.
     const auto clockText = text(core);
     CHECK(!clockText.empty());
+    CHECK(!core.prewarmLauncherPreview());
     CHECK(touch(InputKind::touch_down, 140, 120));
     CHECK(text(core) == clockText);
     CHECK(touch(InputKind::touch_up, 140, 120));
@@ -473,9 +585,13 @@ int main(int argc, char **argv) {
     motion.text("0");
     const auto restored = core.handle({Method::settings_set, 1, false, motion.data}, session);
     CHECK(Reader{restored.payload}.n(2) == 0);
+    core.tick();
+    CHECK(!text(core).empty());
     // The first move can already cross the commit distance. No edge hit is required.
     CHECK(touch(InputKind::touch_down, 140, 120));
+    CHECK(!core.prewarmLauncherPreview());
     CHECK(touch(InputKind::touch_move, 65, 122));
+    CHECK(!core.prewarmLauncherPreview());
     CHECK(core.runtime().manifest().id == "system.clock");
     // The same preview follows changes to the active locale during the drag.
     CHECK(text(core).find("Apps") != std::string::npos);

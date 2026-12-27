@@ -39,6 +39,7 @@ The format follows Keep a Changelog.
 - Regression coverage for malformed images, clipping, theme/cache invalidation, large catalogs, touch and generation isolation.
 
 ### Changed
+- Let the built-in clock prepare an Apps preview during idle time. Reuse the initial scene across swipes, refresh translated tile labels during a drag and keep the active translation if saving a new selection fails.
 - Let device adapters validate the first two built-in Apps icons during idle time after the clock appears. The first swipe reuses the existing icon cache.
 - Batch reads of partially visible launcher icons and reuse validated icons from immutable factory packages across app switches. Theme and catalog changes still invalidate the cache.
 - Swipe up from the bottom edge of an app to return to the selected watchface. The built-in clock no longer duplicates the home screen in Apps. One or two apps use full-width tiles.

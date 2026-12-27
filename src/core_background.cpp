@@ -181,13 +181,13 @@ Core::Caller Core::caller(HostBinding &host) {
     if (host.closing)
         return result;
     if (host.preview) {
-        if (!edge_ || &host != &edge_->host)
+        if (!edge_ || !edge_->preview || &host != &edge_->host)
             return result;
-        result.manifest = &edge_->preview.manifest();
-        result.component = &edge_->preview.component();
+        result.manifest = &edge_->preview->manifest();
+        result.component = &edge_->preview->component();
         result.principal = {identityHash(result.manifest->id),
-            identityHash(result.manifest->publisher), edge_->preview.packageIdentity()};
-        result.active = edge_->preview.state() == State::active;
+            identityHash(result.manifest->publisher), edge_->preview->packageIdentity()};
+        result.active = edge_->preview->state() == State::active;
         result.system = true;
         return result;
     }
