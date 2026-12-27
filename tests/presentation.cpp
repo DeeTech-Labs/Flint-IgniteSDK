@@ -1,3 +1,4 @@
+#include "spark_screen.h"
 #include <filesystem>
 #include <flint/core.h>
 #include <fstream>
@@ -36,6 +37,8 @@ static bool snapshotScene(Core &core, const FlintRender::Scene &scene,
     std::vector<uint16_t> pixels(280 * 240);
     FlintRender::Canvas canvas(pixels.data(), 280, 240);
     core.paint(scene, canvas);
+    if (!clearSparkCorners(canvas, scene.ops[0].color))
+        return false;
     std::ofstream image(path, std::ios::binary);
     image << "P6\n280 240\n255\n";
     for (auto pixel : pixels) {
@@ -132,6 +135,20 @@ int main(int argc, char **argv) {
         // A local Cancel remains effective even if the complete body arrived before commit.
         CHECK(request(Method::install_begin, begin) == Error::ok);
         CHECK(request(Method::install_chunk, chunk) == Error::ok);
+        // A press changes the action surface. Leaving the button cancels the tap,
+        // even if the finger returns to the original location before release.
+        const auto contact = [&](InputKind kind, int16_t y) {
+            return core.postInput({kind, 0, core.runtime().generation(), 140, y}) == Error::ok;
+        };
+        FlintRender::Scene idle, pressed, restored;
+        CHECK(core.scene(idle) == Error::ok);
+        CHECK(contact(InputKind::touch_down, 182));
+        CHECK(core.tick() && core.scene(pressed) == Error::ok);
+        CHECK(FlintRender::dirty(idle, pressed).h > 0);
+        CHECK(contact(InputKind::touch_move, 179));
+        CHECK(contact(InputKind::touch_up, 182));
+        CHECK(core.tick() && core.scene(restored) == Error::ok);
+        CHECK(FlintRender::dirty(idle, restored).h == 0);
         CHECK(core.postInput({InputKind::touch_down, 0, core.runtime().generation(), 140, 212}) ==
             Error::ok);
         CHECK(core.postInput({InputKind::touch_up, 0, core.runtime().generation(), 140, 212}) ==

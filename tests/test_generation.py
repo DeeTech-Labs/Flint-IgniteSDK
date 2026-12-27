@@ -66,7 +66,9 @@ class GenerationTests(unittest.TestCase):
         before = snapshot(self.sdk)
         self.run_tool("build_system_icons.py")
         output = self.sdk / "build/generated/system-icons"
-        self.assertEqual(len(list(output.glob("*.png"))), 4)
+        self.assertEqual({p.name for p in output.glob("*.png")},
+                         {name + suffix for name in ("clock", "settings", "services")
+                          for suffix in (".png", "-mask.png")})
         self.assertEqual(before, snapshot(self.sdk))
 
     def test_font_authoring_defaults_to_output_directory(self):

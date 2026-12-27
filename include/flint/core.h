@@ -57,6 +57,8 @@ struct Platform {
         uint8_t address_type{};
     };
     std::function<PairingPrompt()> pairing_prompt;
+    // Opt in only if factory is immutable and user catalog changes go through PackageManager.
+    bool read_only_factory{};
 };
 struct Session {
     bool authenticated{}, compatible{};
@@ -106,6 +108,7 @@ class Core {
     void stopPackageServices(std::string_view, ServiceReason);
     void reconcileServices();
     void backgroundBegin();
+    bool autostartConfigured() const;
     Error serviceControl(HostBinding &, const ServiceRequest &, ServiceInfo &);
     void describeService(const Installed &, const ComponentInfo &, ServiceInfo &);
     Error serviceRow(uint16_t, ServiceInfo &);
@@ -227,7 +230,7 @@ class Core {
     bool metricIdentityValid_{}, metricFactory_{};
     struct LauncherRow {
         std::string name, target;
-        Role label{};
+        const char *label{};
     };
     // Six visible cells plus one row of lookahead. No manifests or launch authority.
     std::array<LauncherRow, 8> launcherRows_;

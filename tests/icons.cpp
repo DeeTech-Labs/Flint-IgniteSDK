@@ -54,8 +54,13 @@ int main(int argc, char **argv) {
     const auto offline = root / "store" / "test.icons.offline";
     std::filesystem::rename(ref, offline);
     CHECK(paint() == 0x07e0 && pixels.back() == 0x07e0);
+    const auto previewGeneration = cache.generation();
+    cache.commitPreview(owner, owner + 1);
     ++owner;
-    CHECK(paint() == 0x07e0);
+    CHECK(paint() == 0x07e0 && cache.generation() == previewGeneration);
+    cache.commitPreview(owner - 1, owner + 1); // Stale preview cannot transfer ownership.
+    ++owner;
+    CHECK(paint() == 0x07e0 && cache.generation() != previewGeneration);
     CHECK(paint(false, true) == 0x001f && pixels.back() == 0x001f);
     canvas.clip = {0, 3, 48, 42};
     CHECK(paint(false, true) == 0x1234);

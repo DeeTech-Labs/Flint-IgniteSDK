@@ -1,4 +1,5 @@
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -13,7 +14,23 @@ with tempfile.TemporaryDirectory() as directory:
     for source in (ROOT / 'system').glob('*.json'):
         (factory / (source.stem + '.ignit')).write_bytes(compile_project(
             json.loads(source.read_text(encoding='utf-8')), source.parent))
-    subprocess.run([sys.argv[1], str(root / 'store'), str(factory), sys.argv[2]], check=True)
+    # Install two real examples as user apps. These short titles and bundled icons
+    # belong only to the test catalog, not the Spark factory image.
+    for example, title, icon in (
+            ('pc-monitor', 'Монитор', ROOT / 'examples/icons/main.png'),
+            ('counter', 'Счётчик', ROOT / 'system/assets/clock.png')):
+        fixture = root / example
+        shutil.copytree(ROOT / 'examples' / example, fixture)
+        shutil.copyfile(icon, fixture / 'menu.png')
+        project = json.loads((fixture / 'project.json').read_text(encoding='utf-8'))
+        project['name'] = title
+        project['icons'] = {'main': 100}
+        project['resources'] = [{'id': 100, 'path': 'menu.png', 'format': 'image',
+                                 'representation': 'INDEX8'}]
+        project['components'][0]['capabilities'] |= 2
+        (root / f'{example}.ignit').write_bytes(compile_project(project, fixture))
+    subprocess.run([sys.argv[1], str(root / 'store'), str(factory), sys.argv[2],
+                    str(root)], check=True)
 
     payload = {
         'id': 'test.ui-payload',

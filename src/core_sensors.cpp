@@ -98,7 +98,11 @@ Error Core::sensorCall(HostBinding &host, const sensors::Request &request, senso
 bool Core::sensorEvent(HostBinding &host, sensors::Event &event) {
     if (!host.service)
         sensorOwner();
-    if (!caller(host).active || host.closing)
+    // The broker resolves and authorizes the owner for each pending event. An
+    // empty foreground queue does not need to look up the package principal.
+    const bool active =
+        &host == &foregroundBinding_ ? runtime_.state() == State::active : caller(host).active;
+    if (!active || host.closing)
         return false;
     return sensors_.takeEvent(host.key, event, platform_.monotonic());
 }

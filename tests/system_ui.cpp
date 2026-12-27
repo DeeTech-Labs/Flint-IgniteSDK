@@ -1,3 +1,5 @@
+#include "spark_screen.h"
+#include <algorithm>
 #include <filesystem>
 #include <flint/core.h>
 #include <fstream>
@@ -11,11 +13,147 @@ using namespace flint;
             return 1;                                                                              \
         }                                                                                          \
     } while (false)
+static bool preview(
+    Core &core, const FlintRender::Scene &scene, const std::filesystem::path &path) {
+    std::vector<uint16_t> pixels(scene.width * scene.height);
+    FlintRender::Canvas canvas(pixels.data(), scene.width, scene.height);
+    core.paint(scene, canvas);
+    if (!clearSparkCorners(canvas, scene.ops[0].color))
+        return false;
+    std::ofstream image(path, std::ios::binary);
+    image << "P6\n280 240\n255\n";
+    for (auto pixel : pixels) {
+        const char rgb[]{char(((pixel >> 11) & 31) * 255 / 31),
+            char(((pixel >> 5) & 63) * 255 / 63), char((pixel & 31) * 255 / 31)};
+        image.write(rgb, 3);
+    }
+    return bool(image);
+}
+
+static int menuFrame(Core &core, int count, int first, const std::filesystem::path &path) {
+    CHECK(core.runtime().manifest().id == "system.launcher");
+    FlintRender::Scene scene;
+    CHECK(core.scene(scene) == Error::ok && scene.valid);
+    int cards = 0, icons = 0, labels = 0, scrollbars = 0;
+    for (unsigned i = 0; i < scene.count; ++i) {
+        const auto &op = scene.ops[i];
+        if (op.kind == FlintRender::Rounded && op.w == 3)
+            ++scrollbars;
+        if (op.kind == FlintRender::Rounded && op.h == 82) {
+            const bool wide = count % 2 && first + cards == count - 1;
+            CHECK(op.x == 12 + 132 * (cards % 2) && op.y == 56 + 88 * (cards / 2));
+            CHECK(op.w == (wide ? 256 : 124));
+            ++cards;
+        }
+        if (op.kind == FlintRender::CatalogIcon) {
+            const bool wide = count % 2 && first + icons == count - 1;
+            CHECK(op.extra == first + icons + 1);
+            CHECK(op.x == (wide ? 116 : 50 + 132 * (icons % 2)));
+            CHECK(op.y == 61 + 88 * (icons / 2) && op.w == 48 && op.h == 48);
+            ++icons;
+        }
+        if (op.kind == FlintRender::Text && op.y >= 56) {
+            const auto bounds = FlintRender::bounds(scene, op);
+            const bool wide = count % 2 && first + labels == count - 1;
+            const int x = 12 + 132 * (labels % 2), y = 56 + 88 * (labels / 2);
+            CHECK(op.length && bounds.x >= x && bounds.x + bounds.w <= x + (wide ? 256 : 124));
+            CHECK(bounds.y >= y + 53 && bounds.y + bounds.h <= y + 82);
+            ++labels;
+        }
+    }
+    CHECK(cards == std::min(count - first, 4) && icons == cards && labels == cards);
+    CHECK(scrollbars == (count > 4 ? 2 : 0));
+    CHECK(preview(core, scene, path));
+    return 0;
+}
+
+static int checkMenu(Core &core, uint64_t &now, const std::filesystem::path &examples,
+    const std::filesystem::path &output) {
+    const auto input = [&](InputKind kind, int x = 0, int y = 0, int value = 0) {
+        now += 24;
+        const auto result = core.postInput(
+            {kind, value, core.runtime().generation(), int16_t(x), int16_t(y), 0, now});
+        core.tick();
+        return result == Error::ok && core.lastLogicError() == Error::ok;
+    };
+    CHECK(core.launch("system.launcher", "main") == Error::ok);
+    for (int count : {3, 4, 5}) {
+        if (count == 4)
+            CHECK(input(InputKind::focus_lost));
+        if (count > 3) {
+            const auto source = examples / (count == 4 ? "pc-monitor.ignit" : "counter.ignit");
+            std::filesystem::copy_file(source, core.packages().staging());
+            std::string id;
+            CHECK(core.packages().commit(core.packages().staging(), id) == Error::ok);
+        }
+        // Both factory enumeration and user reference order are filesystem-dependent.
+        std::vector<std::string> apps;
+        core.packages().visit([&](const Installed &installed) {
+            for (const auto &component : installed.manifest.components)
+                if (launcherApp(installed, component))
+                    apps.push_back(installed.manifest.id);
+            return true;
+        });
+        CHECK(int(apps.size()) == count);
+        if (count == 3) {
+            // The first down can precede Core's initial catalog notification.
+            CHECK(input(InputKind::touch_down, 70, 92));
+            CHECK(input(InputKind::touch_up, 70, 92));
+            CHECK(core.runtime().manifest().id == apps.front());
+            CHECK(core.launch("system.launcher", "main") == Error::ok);
+        }
+        now += 24;
+        core.tick();
+        // An install performed out of focus must appear before the next interaction.
+        if (count == 4)
+            CHECK(input(InputKind::focus_gained));
+        const auto name = "ru-apps-" + std::to_string(count);
+        CHECK(menuFrame(core, count, 0, output / (name + ".ppm")) == 0);
+        CHECK(input(InputKind::touch_down, 220, 185));
+        CHECK(input(InputKind::touch_move, 220, 97));
+        CHECK(input(InputKind::touch_up, 220, 97));
+        for (int i = 0; i < 40; ++i) {
+            now += 24;
+            core.tick();
+            CHECK(core.lastLogicError() == Error::ok);
+        }
+        const int first = count == 5 ? 2 : 0;
+        CHECK(menuFrame(core, count, first, output / (name + "-swipe.ppm")) == 0);
+        // A slip outside the tap tolerance must stay cancelled even after returning.
+        CHECK(input(InputKind::touch_down, 220, 185));
+        CHECK(input(InputKind::touch_move, 200, 185));
+        CHECK(input(InputKind::touch_up, 220, 185));
+        CHECK(core.runtime().manifest().id == "system.launcher");
+        // For odd counts the last card covers both columns.
+        CHECK(input(InputKind::touch_down, 220, 185));
+        CHECK(input(InputKind::touch_up, 220, 185));
+        CHECK(core.runtime().manifest().id == apps.back());
+        CHECK(core.launch("system.launcher", "main") == Error::ok);
+        for (int i = 1; i < count; ++i)
+            CHECK(input(InputKind::rotate, 0, 0, 1));
+        CHECK(menuFrame(core, count, first, output / (name + "-rotate.ppm")) == 0);
+        CHECK(input(InputKind::press));
+        CHECK(input(InputKind::release));
+        CHECK(core.runtime().manifest().id == apps.back());
+        CHECK(core.launch("system.launcher", "main") == Error::ok);
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
-    CHECK(argc == 4);
+    CHECK(argc == 4 || argc == 5);
     Platform platform;
     uint64_t now = 1000;
     platform.monotonic = [&] { return now; };
+    const bool spark =
+        argc == 5 || std::filesystem::path(argv[3]).filename() == "system-ui-previews";
+    if (spark) {
+        platform.microseconds = [&] { return now * 1000; };
+        platform.background.maxServices = 2;
+        platform.background.memoryBytes = 131072;
+        platform.system_ui = true;
+        platform.read_only_factory = true;
+    }
     Core core(argv[1], argv[2], platform);
     CHECK(core.begin() == Error::ok);
     Session session{true, true, 1};
@@ -30,11 +168,18 @@ int main(int argc, char **argv) {
         selection.n(unsigned(Role::locale), 1);
         selection.text(std::string(locale) == "ru" ? "system.locale-ru/ru" : "system.locale/en");
         CHECK(request(Method::role_set, selection) == Error::ok);
-        for (const auto app : {"clock", "launcher", "settings", "boot"}) {
+        for (const auto app : {"clock", "launcher", "settings", "boot", "services"}) {
+            if (!spark && std::string_view(app) == "services")
+                continue;
             if (std::filesystem::path(argv[3]).filename() == "empty" &&
                 std::string_view(app) == "settings")
                 continue;
             CHECK(core.launch(std::string("system.") + app, "main") == Error::ok);
+            if (std::string_view(app) == "services" || std::string_view(app) == "boot") {
+                now += 240;
+                core.tick();
+                CHECK(core.lastLogicError() == Error::ok);
+            }
             const auto render = [&](std::string suffix) {
                 FlintRender::Scene scene;
                 if (core.scene(scene) != Error::ok || !scene.valid)
@@ -66,19 +211,17 @@ int main(int argc, char **argv) {
                         return false;
                     }
                 }
-                std::vector<uint16_t> pixels(scene.width * scene.height);
-                FlintRender::Canvas canvas(pixels.data(), scene.width, scene.height);
-                core.paint(scene, canvas);
-                std::ofstream image(std::filesystem::path(argv[3]) /
-                        (std::string(locale) + '-' + app + suffix + ".ppm"),
-                    std::ios::binary);
-                image << "P6\n280 240\n255\n";
-                for (auto pixel : pixels) {
-                    const char rgb[]{char(((pixel >> 11) & 31) * 255 / 31),
-                        char(((pixel >> 5) & 63) * 255 / 63), char((pixel & 31) * 255 / 31)};
-                    image.write(rgb, 3);
+                if (spark && std::string_view(app) == "launcher") {
+                    const std::string content(
+                        reinterpret_cast<const char *>(scene.data), scene.used);
+                    const bool russian = std::string_view(locale) == "ru";
+                    if (content.find(russian ? "Настройки" : "Settings") == std::string::npos ||
+                        content.find(russian ? "Службы" : "Services") == std::string::npos)
+                        return false;
                 }
-                return bool(image);
+                return preview(core, scene,
+                    std::filesystem::path(argv[3]) /
+                        (std::string(locale) + '-' + app + suffix + ".ppm"));
             };
             CHECK(render(""));
             if (std::string(app) == "clock") {
@@ -89,5 +232,7 @@ int main(int argc, char **argv) {
             }
         }
     }
+    if (argc == 5)
+        CHECK(checkMenu(core, now, argv[4], argv[3]) == 0);
     std::cout << "System UI: safe geometry, localized bindings and raster previews passed\n";
 }

@@ -230,6 +230,11 @@ Core::Caller Core::caller(HostBinding &host) {
     }
     return result;
 }
+bool Core::autostartConfigured() const {
+    return std::any_of(settings_.begin(), settings_.end(), [](const auto &setting) {
+        return setting.first.starts_with("bg.") && setting.second.ends_with(":1");
+    });
+}
 void Core::backgroundBegin() {
     if (!(platform_.capabilities & CapBackground) || !platform_.background.maxServices ||
         background_)
@@ -659,8 +664,10 @@ Error Core::ipcCall(HostBinding &host, const IpcRequest &request, IpcReply &repl
     return Error::ok;
 }
 bool Core::ipcEvent(HostBinding &host, IpcEvent &event) {
+    if (!background_ || (&host == &foregroundBinding_ && !background_->foreground.count))
+        return false;
     const auto execution = caller(host);
-    if (!background_ || host.closing || !execution.active || !execution.component ||
+    if (host.closing || !execution.active || !execution.component ||
         !(execution.component->capabilities & CapComponentIpc))
         return false;
     if (host.service && authorize(host, "app.background.execute") != Error::ok)
@@ -746,7 +753,7 @@ bool Core::backgroundTick(uint64_t at) {
         // Reuse this mandatory full scan on devices with a system UI.
         if (platform_.system_ui && launcherCatalog_ != packages_.revision())
             prepareLauncher(0, autostart);
-        else
+        else if (autostartConfigured())
             packages_.visit(autostart);
     }
     if (b.flush && !install_) {
@@ -909,16 +916,11 @@ void Core::describeService(const Installed &package, const ComponentInfo &compon
 Error Core::serviceRow(uint16_t index, ServiceInfo &out) {
     if (!(platform_.capabilities & CapBackground))
         return Error::not_supported;
-    size_t current = 0;
     bool found = false;
-    packages_.visit([&](const Installed &package) {
-        for (const auto &component : package.manifest.components)
-            if (component.type == Component::service && current++ == index) {
-                describeService(package, component, out);
-                found = true;
-                return false;
-            }
-        return true;
+    packages_.visitServices(index, [&](const Installed &package, const ComponentInfo &component) {
+        describeService(package, component, out);
+        found = true;
+        return false;
     });
     return found ? Error::ok : Error::source_unavailable;
 }
@@ -959,12 +961,10 @@ Error Core::handleBackground(Method method, Reader &input, Writer &output, const
         output.n(platform_.background.nativeCallsPerWindow);
         output.n(platform_.background.windowMs);
         output.n(b.low, 1);
-        size_t current = 0, count = 0;
+        size_t count = 0;
         bool more = false;
-        packages_.visit([&](const Installed &package) {
-            for (const auto &component : package.manifest.components) {
-                if (component.type != Component::service || current++ < offset)
-                    continue;
+        packages_.visitServices(
+            offset, [&](const Installed &package, const ComponentInfo &component) {
                 if (count == limit) {
                     more = offset + count <= UINT16_MAX;
                     return false;
@@ -990,9 +990,8 @@ Error Core::handleBackground(Method method, Reader &input, Writer &output, const
                 output.n(r.autostart, 1);
                 if (++count == limit && offset + count > UINT16_MAX)
                     return false;
-            }
-            return true;
-        });
+                return true;
+            });
         output.data[pageHeader] = uint8_t(count);
         output.data[pageHeader + 1] = uint8_t(more);
         return Error::ok;

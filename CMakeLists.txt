@@ -83,6 +83,10 @@ if(FLINT_PLATFORM_TESTS)
         target_link_libraries(presentation_tests PRIVATE flint_platform)
         add_executable(touch_tests tests/touch.cpp)
         target_link_libraries(touch_tests PRIVATE flint_platform)
+        add_executable(services_ui_tests tests/services_ui.cpp)
+        target_link_libraries(services_ui_tests PRIVATE flint_platform)
+        add_test(NAME services_ui COMMAND services_ui_tests
+            "${FLINT_FACTORY_DIR}/services.ignit" "${CMAKE_CURRENT_BINARY_DIR}/services-previews")
         add_test(NAME touch_navigation COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_touch.py $<TARGET_FILE:touch_tests>
             ${CMAKE_CURRENT_BINARY_DIR}/touch-previews)

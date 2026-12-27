@@ -1,68 +1,105 @@
-local function read(key,fallback)
- local value,err=ignite.read('system.settings.read',key)
- if err~=0 then return fallback end
- return value
+-- Theme tokens are resolved by Core at paint time.
+local background, text, accent = 0xfffd, 0xfffc, 0xfffe
+local surface, pressed, muted = 0xfffb, 0xfffa, 0xfff9
+
+local function read(key, fallback)
+    local value, err = ignite.read('system.settings.read', key)
+    if err ~= 0 then return fallback end
+    return value
 end
 local function label(key)
- local value,err=ignite.read('system.locale.read',key)
- return err==0 and value or key
+    local value, err = ignite.read('system.locale.read', key)
+    return err == 0 and value or key
 end
-local cards={ui.card0,ui.card1,ui.card2,ui.card3}
-local controls={ui.control0,ui.control1,ui.control2,ui.control3}
-local values={ui.value0,ui.value1,ui.value2,ui.value3}
-local pointer=nil
-local selected,start_x,start_y=-1,0,0
-local ble=false
-local on,off=label('on'),label('off')
-local function refresh()
- ble=read('ble_available',0)==1
- local radio=ble and read('ble_enabled','0')=='1'
- local reduced=read('reduce_motion','0')=='1'
- ignite.value('value0',ble and (radio and on or off) or label('ble_unavailable'))
- local offset=read('utc_offset_minutes',0)
- local sign=offset<0 and '-' or '+'
- if offset<0 then offset=-offset end
- local hours,minutes=offset//60,offset%60
- ignite.value('offset',sign..(hours<10 and '0' or '')..hours..':'..(minutes<10 and '0' or '')..minutes)
- ignite.value('value2',label('locale_label'))
- ignite.value('value3',reduced and on or off)
- ignite.set(controls[1],'color',radio and 0xfffe or 0xfffd)
- ignite.set(values[1],'color',not ble and 0xfff9 or radio and 0xfffd or 0xfffc)
- ignite.set(ui.title0,'color',ble and 0xfffc or 0xfff9)
- ignite.set(controls[1],'x',ble and 202 or 142);ignite.set(controls[1],'w',ble and 54 or 114)
- ignite.set(values[1],'x',ble and 229 or 199)
- ignite.set(controls[4],'color',reduced and 0xfffe or 0xfffd)
- ignite.set(values[4],'color',reduced and 0xfffd or 0xfffc)
+
+local on, off = label('on'), label('off')
+local pointer, selected, start_x, start_y
+local ble, offset
+
+local function toggle(track, thumb, value, key, enabled)
+    ignite.set(track, 'color', enabled and accent or background)
+    ignite.set(thumb, 'x', enabled and 226 or 174)
+    ignite.set(thumb, 'color', enabled and background or muted)
+    ignite.set(value, 'x', enabled and 172 or 192)
+    ignite.set(value, 'color', enabled and background or text)
+    ignite.value(key, enabled and on or off)
 end
-local function hit(x,y)
- if x<8 or x>272 then return -1 end
- if y>=0 and y<56 then return x<56 and 4 or -1 end
- if y<56 or y>=238 then return -1 end
- local row=(y-56)//46
- return row==0 and not ble and -1 or row
-end
+
 local function paint()
- for i=1,4 do ignite.set(cards[i],'color',selected==i-1 and 0xfffa or 0xfffb) end
+    ignite.set(ui.back_button, 'color', selected == 'back' and pressed or surface)
+    ignite.set(ui.radio_card, 'color', selected == 'ble_toggle' and pressed or surface)
+    ignite.set(ui.language_card, 'color', selected == 'language' and pressed or surface)
+    ignite.set(ui.motion_card, 'color', selected == 'motion' and pressed or surface)
+    local minus, plus = selected == 'offset_down', selected == 'offset_up'
+    ignite.set(ui.minus, 'color', minus and accent or background)
+    ignite.set(ui.plus, 'color', plus and accent or background)
+    ignite.set(ui.minus_mark, 'color', offset <= -720 and muted or minus and background or accent)
+    local plus_color = offset >= 840 and muted or plus and background or accent
+    ignite.set(ui.plus_mark, 'color', plus_color)
+    ignite.set(ui.plus_stem, 'color', plus_color)
 end
-refresh();ignite.schedule(0)
-return {
- update=function() refresh();ignite.schedule(0) end,
- event=function(kind,value,x,y,id)
-  if kind=='touch_down' and pointer==nil then
-   pointer=id;start_x=x;start_y=y;selected=hit(x,y);paint()
-  elseif kind=='touch_move' and pointer==id then
-   local dx,dy=x-start_x,y-start_y
-   if dx*dx+dy*dy>64 or hit(x,y)~=selected then selected=-1;paint() end
-  elseif kind=='touch_up' and pointer==id then
-   pointer=nil
-   local row=selected;selected=-1;paint()
-   local dx,dy=x-start_x,y-start_y
-   if row<0 or dx*dx+dy*dy>64 or hit(x,y)~=row then return end
-   if row==4 then ignite.action('role','clock');return end
-   local command=row==0 and 'ble_toggle' or row==1 and (x>=210 and 'offset_up' or x>=154 and 'offset_down' or '') or row==2 and 'language' or 'motion'
-   if command~='' then ignite.action('system',command);ignite.schedule(1) end
-  elseif kind=='touch_cancel' or kind=='focus_lost' or kind=='suspend' then
-   pointer=nil;selected=-1;paint()
-  end
- end
-}
+
+local function refresh()
+    ble = read('ble_available', 0) == 1
+    ignite.set(ui.radio_label, 'color', ble and text or muted)
+    ignite.set(ui.radio_track, 'visible', ble and 1 or 0)
+    ignite.set(ui.radio_thumb, 'visible', ble and 1 or 0)
+    ignite.set(ui.radio_value, 'visible', ble and 1 or 0)
+    ignite.set(ui.unavailable, 'visible', ble and 0 or 1)
+    if ble then
+        toggle(ui.radio_track, ui.radio_thumb, ui.radio_value, 'radio', read('ble_enabled', '0') == '1')
+    end
+    toggle(ui.motion_track, ui.motion_thumb, ui.motion_value, 'motion', read('reduce_motion', '0') == '1')
+    offset = read('utc_offset_minutes', 0)
+    local absolute = offset < 0 and -offset or offset
+    local hours, minutes = absolute // 60, absolute % 60
+    ignite.value('offset', (offset < 0 and '-' or '+') .. (hours < 10 and '0' or '') .. hours
+        .. ':' .. (minutes < 10 and '0' or '') .. minutes)
+    paint()
+    ignite.schedule(0)
+end
+
+local function hit(x, y)
+    if x < 0 or y < 0 then return nil end
+    if y < 56 then return x < 58 and 'back' or nil end
+    if x < 12 or x >= 268 then return nil end
+    if y < 100 then return ble and 'ble_toggle' or nil end
+    if y < 144 then
+        if x >= 153 and x < 203 and offset > -720 then return 'offset_down' end
+        if x >= 203 and x < 253 and offset < 840 then return 'offset_up' end
+        return nil
+    end
+    if y < 188 then return 'language' end
+    if y < 232 then return 'motion' end
+end
+
+local function event(kind, value, x, y, id)
+    if kind == 'touch_cancel' or kind == 'focus_lost' or kind == 'suspend' then
+        pointer, selected = nil, nil
+        paint()
+    elseif kind == 'touch_down' and pointer == nil then
+        pointer, start_x, start_y = id, x, y
+        selected = hit(x, y)
+        paint()
+    elseif (kind == 'touch_move' or kind == 'touch_up') and pointer == id then
+        local dx, dy = x - start_x, y - start_y
+        if selected and (dx * dx + dy * dy > 64 or hit(x, y) ~= selected) then
+            selected = nil
+            paint()
+        end
+        if kind == 'touch_up' then
+            local action = selected
+            pointer, selected = nil, nil
+            if not action then return end
+            paint()
+            if action == 'back' then
+                ignite.action('role', 'clock')
+            else
+                ignite.action('system', action)
+                ignite.schedule(1)
+            end
+        end
+    end
+end
+
+return {update = refresh, event = event}

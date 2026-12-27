@@ -147,6 +147,10 @@ def main():
         emit("a"); emit("a", 2); emit("b"); emit("busy-a", busy=True); emit("busy-b", busy=True)
         for i in range(10):
             emit(f"page-{i}", busy=True)
+        # The next firmware can reserve a previously installed service ID for a UI-only package.
+        reserved = {"id": "test.page-0", "name": "Reserved", "publisher": "tests",
+                    "version": 1, "components": [copy.deepcopy(ui)]}
+        (root / "reserved.ignit").write_bytes(compile_project(reserved, root))
         flush_ui = copy.deepcopy(ui)
         flush_ui["logic"]["path"] = "flush-ui.lua"
         flush_ui["ui"][1]["text"] = "status=${app.status};posts=${app.posts};ack=${app.ack};"

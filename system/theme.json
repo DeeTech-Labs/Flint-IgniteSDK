@@ -2,7 +2,7 @@
     "id": "system.theme",
     "name": "FlinT Midnight",
     "publisher": "deetech",
-    "version": 3,
+    "version": 4,
     "components": [
         {
             "id": "midnight",
@@ -13,7 +13,7 @@
                 "text": "f7bf",
                 "accent": "8f3d",
                 "appearance": "dark",
-                "icons": "normal",
+                "icons": "themed",
                 "surface": "2105",
                 "pressed": "39e9",
                 "muted": "a536"

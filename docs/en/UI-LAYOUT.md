@@ -2,6 +2,65 @@
 
 [Index](INDEX.md) · [Canonical Russian](../ru/UI-LAYOUT.md)
 
+## FlinT Spark system screens
+
+The **280×240** canvas covers a 32.63×27.97 mm active display area. Each
+visible corner has a radius of 5 mm, about **43 pixels**. Leave clearance
+around the curve. Check the painted pixels of text, icons and button
+backgrounds, including their pressed states.
+
+[Apps](../../system/launcher.json), [Settings](../../system/settings.json)
+and [Services](../../system/services.json) use a 56 px header. The circular
+Back button on the left is 38 px across with a 58×56 px touch target.
+Cards start 12 px from the edge. The palette uses `theme.surface` for cards,
+`theme.pressed` for press feedback, `theme.accent` for active controls and
+`theme.muted` for unavailable controls.
+
+- **Clock.** The [built-in watchface](../../system/clock.json) shows the date
+  above the time. The bar at the right edge marks where the launcher slides in.
+  Swipe left anywhere to open Apps. Reverse quickly to the
+  right before lifting your finger to cancel.
+- **Apps.** Scroll vertically and tap a tile to launch it. Two full rows of
+  two tiles fit below the header. Six recycled slots cover the parts of
+  three rows that can appear during scrolling. A lone final tile spans both
+  columns. Back returns to the clock.
+- **Settings.** Tap the Bluetooth, language or Reduce motion row to toggle
+  its value. A label replaces the Bluetooth switch when unavailable. The
+  − and + buttons adjust the UTC offset in 15-minute steps from −12:00 to
+  +14:00. The corresponding button becomes inactive at each limit. Lifting
+  your finger over the neighbouring button cancels the change. Back returns
+  to the clock.
+- **Reduce motion.** The panel and list still follow your finger. On release
+  the transition finishes immediately and scrolling stops without inertia.
+  The power-on screen shows the complete mark from the start.
+- **Services.** Tap a row to open [service controls](BACKGROUND-SERVICES.md).
+  Back returns to the list, then to Apps.
+- **System messages.** The action button sits at the bottom. You can cancel
+  reception or verification of a package. The button becomes inactive during
+  saving and removal. Compare the pairing code with Flare and confirm in
+  Flare. You can reject the request on the watch.
+
+### Host checks
+
+For an SDK build with Lua, run these checks from the repository root.
+Replace `build/docs-sdk` with your build directory.
+
+```sh
+ctest --test-dir build/docs-sdk -C Debug -R "^(touch_navigation|system_ui|services_ui)$" --output-on-failure
+```
+
+| Check | Scenarios | PPM directory in the build |
+| --- | --- | --- |
+| `touch_navigation` | Power-on, swipe, reversal, re-grab, scrolling, settings and reduced motion | `touch-previews/` |
+| `system_ui` | English and Russian screens, long names, empty grid, package operations, errors and pairing | `system-ui-previews/` |
+| `services_ui` | Service list and controls, cancelled touch, instance replacement and keyboard selection | `services-previews/` |
+
+The SDK rasterizer produces the previews. The `system_ui` and `services_ui`
+tests check painted frames against the [Spark corner mask](../../tests/spark_screen.h).
+Verify physical readability and touch response on the device.
+
+## Text placement
+
 Application authors own layout: reserve screen margins, translations, long values and
 non-overlapping regions. Rendering does not automatically repair layout, shrink fonts or scroll text.
 Ordinary `kind: "text"` retains free positioning: `y` is a baseline; `center` aligns around `x`.

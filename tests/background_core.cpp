@@ -133,6 +133,9 @@ int main(int argc, char **argv) {
     CHECK(argc == 3); Harness h(argv[1], argv[2]);
     // Compare page contents with their individual rows, independent of directory order.
     Harness catalog(h.root / "page-catalog", argv[2]);
+    catalog.platform.read_only_factory = catalog.platform.system_ui = true;
+    catalog.reboot();
+    CHECK(catalog.rows().empty()); // The first install must invalidate this empty count.
     for (unsigned i = 0; i < 10; ++i) {
         const auto name = "page-" + std::to_string(i);
         fs::copy_file(h.root / (name + ".ignit"), catalog.root / (name + ".ignit"));
@@ -155,6 +158,23 @@ int main(int argc, char **argv) {
         CHECK(expectedPage.contains(id));
         CHECK(info.executeGranted == expectedPage.at(id).executeGranted);
     }
+    // A complete service-free factory can skip package reads but must still hide
+    // a user service shadowed by a factory app. A factory service needs the normal scan.
+    const auto upgraded = catalog.root / "upgraded";
+    fs::create_directory(upgraded);
+    fs::copy_file(fs::path(argv[2]) / "clock.ignit", upgraded / "clock.ignit");
+    fs::copy_file(h.root / "reserved.ignit", upgraded / "app.ignit");
+    catalog.factory = upgraded.string();
+    catalog.reboot();
+    auto visible = catalog.rows(0, 8);
+    visible.merge(catalog.rows(8, 8));
+    CHECK(visible.size() == 9 && !visible.contains("test.page-0"));
+    catalog.core.reset();
+    fs::copy_file(h.root / "busy-a.ignit", upgraded / "service.ignit");
+    catalog.reboot();
+    visible = catalog.rows(0, 8);
+    visible.merge(catalog.rows(8, 8));
+    CHECK(visible.size() == 10 && visible.contains("test.busy-a"));
     const auto a = h.install("a"), b = h.install("b");
     const auto busyA = h.install("busy-a"), busyB = h.install("busy-b");
     CHECK(h.core->launch(a, "main") == Error::ok);
@@ -289,6 +309,11 @@ int main(int argc, char **argv) {
     // Loading may advance real time within the same Core pass, unlike a frozen simulator.
     h.monotonicStep = 1;
     h.reboot(); h.tick(4); CHECK(h.rows().at(a).state == ServiceState::running);
+    // A read-only system UI must still run the generation-checked autostart pass.
+    h.platform.read_only_factory = h.platform.system_ui = true;
+    h.reboot();
+    h.tick(4);
+    CHECK(h.rows().at(a).state == ServiceState::running);
     h.monotonicStep = 0;
     CHECK(h.core->launch(a, "main") == Error::ok); h.tick(3, 1000);
     const auto grants = fileBytes(store / "grants.bin"), epoch = fileBytes(store / "epoch");

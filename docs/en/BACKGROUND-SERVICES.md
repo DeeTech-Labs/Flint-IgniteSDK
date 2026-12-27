@@ -53,6 +53,28 @@ The thermometer-service example stores latest temperature/humidity/status and si
 
 ## Management and validation
 
+### On the watch
+
+Open Services in [Apps](UI-LAYOUT.md). Each page shows up to three rows.
+The arrows at the top right switch pages. Each service shows its state and
+the reason when available. The empty list suggests installing a service
+through Flare.
+
+Tap a row to open its controls. The top left button starts or stops the
+service. The top right button pauses or resumes it. The bottom left button
+shows the current autostart setting. Enabling autostart requires a separate
+permission. Revoke at the bottom right stops the service and removes permission
+to run it. For a stopped service without execution permission,
+the screen directs you to grant access in Flare.
+
+Press and release the same button. Sliding to another button, cancelling
+the touch or replacing the service instance cancels the press. For keyboard
+input, move focus between enabled controls and press and release to select.
+The [`services_ui` test](../../tests/services_ui.cpp) covers these scenarios in
+both languages with the [Services package](../../system/services.json).
+
+### Companion management
+
 Authenticated Companion `services` (30) returns paged policy/metadata without raw readings. `service_control` (31) performs explicit start/stop/pause/resume/autostart/revoke. Factory management uses `ignite.services.list(index)` and `control(action, package, component)`; list uses index 0..255; actions are 0=start, 1=stop, 2=pause, 3=resume, 4=autostart on, 5=off, 6=revoke execute. Controls require trusted focused input and `system.diagnostics`. An ordinary package cannot gain this privilege by its name.
 
 ### Companion wire 30/31

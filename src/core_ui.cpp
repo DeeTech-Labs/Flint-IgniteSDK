@@ -2,6 +2,11 @@
 #include <flint/core.h>
 #include <new>
 namespace flint {
+namespace {
+bool presentationButton(int x, int y) {
+    return x >= 16 && x < 264 && y >= 180 && y < 234;
+}
+} // namespace
 Error Core::postInput(InputEvent event) {
     if (!presentation_) {
         const bool clock = runtime_.component().role == Role::clock ||
@@ -18,18 +23,26 @@ Error Core::postInput(InputEvent event) {
         event.y < -320 || event.y > 640)
         return Error::invalid_argument;
     if (event.kind == InputKind::touch_cancel || event.kind == InputKind::focus_lost) {
+        if (presentationPointer_ >= 0)
+            operationDirty_ = true;
         presentationPointer_ = -1;
         return Error::ok;
     }
     if (event.kind == InputKind::touch_down && presentationPointer_ == -1) {
+        if (!presentationButton(event.x, event.y))
+            return Error::ok;
         presentationPointer_ = event.pointer;
+        operationDirty_ = true;
         presentationX_ = event.x;
         presentationY_ = event.y;
         return Error::ok;
     }
     if (event.kind == InputKind::touch_move && presentationPointer_ == event.pointer) {
-        if (std::abs(event.x - presentationX_) + std::abs(event.y - presentationY_) > 8)
-            presentationPointer_ = -2;
+        if (!presentationButton(event.x, event.y) ||
+            std::abs(event.x - presentationX_) + std::abs(event.y - presentationY_) > 8) {
+            presentationPointer_ = -1;
+            operationDirty_ = true;
+        }
         return Error::ok;
     }
     if (event.kind != InputKind::touch_up)
@@ -38,8 +51,10 @@ Error Core::postInput(InputEvent event) {
         return Error::ok;
     const bool tapped = presentationPointer_ == event.pointer &&
         std::abs(event.x - presentationX_) + std::abs(event.y - presentationY_) <= 8;
+    if (presentationPointer_ >= 0)
+        operationDirty_ = true;
     presentationPointer_ = -1;
-    if (!tapped || event.x < 16 || event.x > 264 || event.y < 188 || event.y > 238)
+    if (!tapped || !presentationButton(event.x, event.y))
         return Error::ok;
     if (!notice_ &&
         (operationPhase_ == OperationPhase::publishing ||
@@ -116,7 +131,9 @@ void Core::applyUiAction() {
         notice("action_error", "", "error_" + std::to_string(unsigned(error)));
 }
 std::string Core::uiText(std::string text, int width) {
-    bool shortened = false;
+    if (FlintRender::textWidth(0, reinterpret_cast<const uint8_t *>(text.data()), text.size()) <=
+        width)
+        return text;
     while (!text.empty() &&
         FlintRender::textWidth(0, reinterpret_cast<const uint8_t *>(text.data()), text.size()) >
             width - 16) {
@@ -124,10 +141,8 @@ std::string Core::uiText(std::string text, int width) {
         while (end && (uint8_t(text[end]) & 0xc0) == 0x80)
             --end;
         text.resize(end);
-        shortened = true;
     }
-    if (shortened)
-        text += "…";
+    text += "…";
     return text;
 }
 bool Core::presentation(std::string_view id, std::string_view component) {
@@ -279,17 +294,34 @@ Error Core::operationRender(FlintRender::Scene &scene) {
             : "";
     }
     auto error = presentation_->render(values, scene);
-    if (error == Error::ok && !notice_ &&
+    // The compact number font contains only digits and clock punctuation. Place the
+    // body-font percent sign next to the actual digits, including one-digit progress.
+    if (error == Error::ok && !notice_) {
+        for (unsigned i = 1; i < scene.count; ++i) {
+            const auto &number = scene.ops[i - 1];
+            auto &unit = scene.ops[i];
+            if (number.kind == FlintRender::Text && number.font == FlintRender::TimeCompact &&
+                (number.extra & FlintRender::TextCentered) &&
+                (number.extra & FlintRender::TextBox) && unit.kind == FlintRender::Text &&
+                unit.length == 1 && scene.data[unit.offset] == '%') {
+                const int width =
+                    FlintRender::textWidth(number.font, scene.data + number.offset, number.length);
+                unit.x = number.x + (number.w + width) / 2 + 4;
+            }
+        }
+    }
+    const bool disabled = !notice_ &&
         (operationPhase_ == OperationPhase::publishing ||
-            operationPhase_ == OperationPhase::removing)) {
+            operationPhase_ == OperationPhase::removing);
+    if (error == Error::ok && (disabled || presentationPointer_ >= 0)) {
         for (unsigned i = 0; i < scene.count; ++i) {
             auto &op = scene.ops[i];
-            if (op.kind == FlintRender::Rounded && op.x == 12 && op.y == 192 && op.w == 256 &&
-                op.h == 44)
-                op.color = 0xfffb; // The protected presentation's disabled action surface.
-            if (op.kind == FlintRender::Text &&
-                ((op.extra & FlintRender::TextBox) ? op.y >= 192 : op.y == 221))
-                op.color = 0xfff9;
+            if (op.y < 180)
+                continue;
+            if (op.kind == FlintRender::Rounded)
+                op.color = disabled ? 0xfffb : 0xfffa;
+            if (op.kind == FlintRender::Text)
+                op.color = disabled ? 0xfff9 : 0xfffc;
         }
     }
     // System presentation deliberately uses built-in fonts/primitives only, so paint can

@@ -2,7 +2,7 @@
     "id": "system.clock",
     "name": "Clock",
     "publisher": "deetech",
-    "version": 3,
+    "version": 4,
     "components": [
         {
             "id": "main",
@@ -11,26 +11,32 @@
             "ui": [
                 {
                     "kind": "rect",
+                    "x": 0,
+                    "y": 0,
                     "w": 280,
                     "h": 240,
                     "color": "theme.background"
                 },
                 {
                     "kind": "text",
-                    "x": 140,
-                    "y": 55,
-                    "center": true,
+                    "x": 21,
+                    "y": 37,
                     "text": "${time.date}",
-                    "color": "theme.muted"
+                    "color": "theme.accent",
+                    "font": 0,
+                    "center": true,
+                    "w": 238,
+                    "h": 21,
+                    "overflow": "ellipsis"
                 },
                 {
                     "kind": "text",
                     "x": 140,
-                    "y": 150,
-                    "center": true,
+                    "y": 152,
                     "text": "${time.read}",
+                    "color": "theme.text",
                     "font": 1,
-                    "color": "theme.text"
+                    "center": true
                 },
                 {
                     "kind": "rounded",
@@ -39,7 +45,7 @@
                     "w": 3,
                     "h": 50,
                     "extra": 1,
-                    "color": "theme.muted"
+                    "color": "theme.accent"
                 }
             ],
             "permissions": [

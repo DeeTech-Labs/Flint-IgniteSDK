@@ -18,8 +18,10 @@ Project `icons` optionally references resource IDs `main`, `mask`, `light`, `dar
 
 Theme `appearance=light|dark` defaults to light; `icons=normal|themed` defaults to normal. Normal selects light/dark if declared, otherwise main. Themed selects mask, otherwise main. Invalid/unavailable selected resources fall back to the standard tile. Mask tint is semantic `accent`; no color inversion occurs. Themes also expose surface/pressed/muted/background/text RGB565 colors.
 
-The launcher uses two 124-pixel columns on a 280×240 canvas. Each cell is 94
-pixels high with a 100-pixel pitch and a 48×48 icon above its UTF-8 label.
+The [Apps grid](UI-LAYOUT.md) uses two 124 px columns starting at x=12 and
+x=144 on a 280×240 canvas. The first row starts at y=56. Tiles are 82 px
+high with an 88 px row pitch. A lone final tile spans 256 px. Each tile
+centres a 48×48 icon above its UTF-8 label.
 Scene kind 7 is `CatalogIcon` (`catalog_icon`). Its `extra` is the catalog index
 plus one. Zero selects the standard tile. It requires unscoped `packages.list`
 and `CapInteractiveUi`. `ignite.set(ui.icon, 'catalog', index)` accepts 0…65534.
@@ -62,7 +64,10 @@ Neither decoded images nor complete packages persist in the cache.
   clip. Validation and drawing share one `FlimDecoder::open` call.
 - On a warm draw, `File::unchanged` checks file metadata. The SDK rereads the
   FLIM header, palette and visible pixel data. A hit avoids rehashing the package.
-- A runtime generation, `appearance` or `icons` mode change closes the files
+- When the same built-in launcher takes over its preview on an immutable
+  factory volume, it can keep the validated icon slots. The next draw still
+  checks theme, catalog revision and file metadata. Failed slots are retried.
+- Other runtime generation changes and changes to `appearance` or `icons` mode close the files
   while retaining the paths and IDs. A catalog revision change or
   `IconCache::clear` invalidates both levels. Core closes files before package
   mutations. Direct `PackageManager` callers must do the same.

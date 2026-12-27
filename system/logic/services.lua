@@ -1,137 +1,188 @@
-local rows, selected, page, more = {}, 1, 0, false
-local focus, pointer, pressed, pressed_action = 1, nil, -1, -1
-local origin_x, origin_y, pressed_package, pressed_component = 0, 0, '', ''
-local cards = {ui.card0, ui.card1, ui.card2}
-local names = {ui.name0, ui.name1, ui.name2}
-local states_ui = {ui.state0, ui.state1, ui.state2}
-local buttons = {ui.button0, ui.button1, ui.button2, ui.button3}
-local labels = {ui.action0, ui.action1, ui.action2, ui.action3}
-local states = {[0]='Stopped',[1]='Starting',[2]='Running',[3]='Paused',[4]='Faulted'}
-local reasons = {[0]='',[1]='User',[2]='Permission',[3]='Energy',[4]='Memory',[5]='Update',[6]='Error',[7]='Quota',[8]='Shutdown'}
-local function command(slot)
- local row = rows[selected]
- if not row then return -1 end
- if slot == 4 then
-  if row.state == 1 or row.state == 2 or row.state == 3 then return 1 end
-  return row.execute_granted and 0 or -1
- elseif slot == 5 then return row.state == 2 and 2 or row.state == 3 and 3 or -1
- elseif slot == 6 then return row.execute_granted and (row.autostart and 5 or 4) or -1
- elseif slot == 7 then return row.execute_granted and 6 or -1 end
- return -1
+local function label(key)
+    local text, err = ignite.read('system.locale.read', key)
+    return err == 0 and text or key
 end
-local function paint()
- for i=1,3 do
-  ignite.set(cards[i], 'color', selected==i and 0xfffe or focus==i and 0xfffa or 0xfffb)
- end
- local row=rows[selected]
- for i=1,4 do
-  local action=command(i+3)
-  local enabled=action>=0
-  ignite.set(buttons[i], 'visible', enabled and 1 or 0)
-  ignite.set(labels[i], 'visible', enabled and 1 or 0)
-  ignite.set(buttons[i], 'color', (pressed==i+3 or focus==i+3) and 0xfffa or 0xfffb)
-  local text=i==1 and (action==1 and 'Stop' or 'Start') or i==2 and (action==3 and 'Resume' or 'Pause') or i==3 and (row and row.autostart and 'Auto on' or 'Auto off') or 'Revoke'
-  ignite.value('action'..(i-1),text)
- end
- ignite.set(ui.prev, 'visible', page>0 and 1 or 0)
- ignite.set(ui.next, 'visible', more and 1 or 0)
- ignite.set(ui.prev, 'color', focus==8 and 0xfffe or 0xfffc)
- ignite.set(ui.next, 'color', focus==9 and 0xfffe or 0xfffc)
- ignite.set(ui.back, 'color', focus==10 and 0xfffe or 0xfffc)
-end
-local function load_page()
- local result={}
- local failure=0
- for i=1,4 do
-  local row,err=ignite.services.list(page*3+i-1)
-  if i<=3 then result[i]=row end
-  if i==4 then more=row~=nil end
-  if i==1 then failure=err end
- end
- return result,failure
-end
-local function refresh()
- if not ignite.services then
-  rows={};more=false;for i=1,3 do ignite.set(cards[i],'visible',0);ignite.set(names[i],'visible',0);ignite.set(states_ui[i],'visible',0) end;ignite.value('notice','Unavailable');paint();return
- end
- local previous=rows[selected]
- local result,err=load_page()
- if page>0 and not result[1] then page=0;result,err=load_page() end
- rows=result
- selected=rows[1] and 1 or 0
- if previous then
-  for i=1,3 do
-   local row=rows[i]
-   if row and row.package==previous.package and row.component==previous.component then selected=i end
-  end
- end
- for i=1,3 do
-  local row=rows[i]
-  ignite.set(cards[i], 'visible', row and 1 or 0)
-  ignite.set(names[i], 'visible', row and 1 or 0)
-  ignite.set(states_ui[i], 'visible', row and 1 or 0)
-  ignite.value('name'..(i-1),row and row.label or '')
-  local reason=row and reasons[row.reason] or ''
-  ignite.value('state'..(i-1),row and ((states[row.state] or '?')..(reason~='' and ' / '..reason or '')) or '')
- end
- ignite.value('page',page+1)
- ignite.value('notice',rows[1] and '' or err==4 and 'Unavailable on this model' or 'No installed services')
- paint()
-end
-local function hit(x,y)
- if y<40 then
-  if x<40 then return 10 end
-  if x>=196 and x<236 and page>0 then return 8 end
-  if x>=236 and more then return 9 end
- elseif y>=43 and y<179 and x>=8 and x<272 then
-  local index=(y-43)//46+1
-  return (y-43)%46<44 and rows[index] and index or -1
- elseif y>=183 and y<211 and x>=8 and x<276 then
-  local slot=(x-8)//67+4
-  return command(slot)>=0 and slot or -1
- end
- return -1
-end
-local function capture(slot)
- pressed=slot;pressed_action=command(slot)
- local row=rows[selected]
- pressed_package=row and row.package or '';pressed_component=row and row.component or ''
- paint()
-end
-local function activate(slot)
- if slot>=1 and slot<=3 and rows[slot] then selected=slot;focus=slot;paint();return end
- if slot==8 and page>0 then page=page-1;refresh();return end
- if slot==9 and more then page=page+1;refresh();return end
- if slot==10 then ignite.action('role','launcher');return end
- local row=rows[selected]
- local action=command(slot)
- if action<0 or action~=pressed_action or not row or row.package~=pressed_package or row.component~=pressed_component then return end
- local err=ignite.services.control(action,row.package,row.component)
- refresh()
- if err~=0 then ignite.value('notice',err==5 and 'Permission denied' or err==4 and 'Unavailable' or 'Action failed: '..err) end
-end
-refresh();ignite.schedule(1000)
-return {
- update=function() refresh();ignite.schedule(1000) end,
- event=function(kind,value,x,y,id)
-  if kind=='touch_down' and pointer==nil then
-   pointer=id;origin_x=x;origin_y=y;capture(hit(x,y))
-  elseif kind=='touch_move' and pointer==id then
-   local dx,dy=x-origin_x,y-origin_y
-   if dx*dx+dy*dy>64 or hit(x,y)~=pressed then pressed=-1;paint() end
-  elseif kind=='touch_up' and pointer==id then
-   pointer=nil
-   local slot=pressed;local dx,dy=x-origin_x,y-origin_y
-   if slot>=0 and dx*dx+dy*dy<=64 and hit(x,y)==slot then activate(slot) end
-   pressed=-1;paint()
-  elseif kind=='rotate' then
-   focus=focus+value;if focus<1 then focus=1 elseif focus>10 then focus=10 end;paint()
-  elseif kind=='press' then
-   if value==2 then focus=focus%10+1;pressed=-1;paint() else capture(focus) end
-  elseif kind=='release' and value~=2 then
-   local slot=pressed;if slot>=0 then activate(slot) end;pressed=-1;paint()
-  elseif kind=='touch_cancel' or kind=='focus_lost' or kind=='suspend' then
-   pointer=nil;pressed=-1;paint()
-  end
- end
+-- State 0..4, reason 1..8 and command 0..6, then the permission hint.
+local words = label('language_code') == 'ru' and {
+    'Стоп','Запуск','Работает','Пауза','Сбой',
+    'Вручную','Доступ','Питание','Ресурсы','Обновление','Ошибка','Лимит','Выключение',
+    'Пуск','Стоп','Пауза','Продолж.','Авто выкл','Авто вкл','Отозвать',
+    'Дайте доступ в Flare'
+} or {
+    'Stopped','Starting','Running','Paused','Faulted',
+    'User','Permission','Energy','Resources','Update','Error','Quota','Shutdown',
+    'Start','Stop','Pause','Resume','Auto off','Auto on','Revoke',
+    'Grant access in Flare'
 }
+local set, value = ignite.set, ignite.value
+-- Slots 1..3 open rows, 4..7 issue commands, 8..10 navigate.
+-- A card comprises surface/name/state/arrow. Each button is a surface and a label.
+-- Name only the anchors to limit the generated ui table in the foreground VM.
+local card, button = ui.card0, ui.button0
+local nodes = {card, card+4, card+8, button, button+2, button+4, button+6,
+    ui.prev_button, ui.prev_button+2, ui.back_button}
+local slots, page, focus, detail = {[10]=true}, 0, 1, nil
+local pointer, x0, y0, held, captured, keyboard
+local function show(node, flag)
+    set(node, 'visible', flag and 1 or 0)
+end
+-- Palette tokens: accent, background, text, surface, pressed, muted (0xfffe..0xfff9).
+local function paint()
+    for i = 1, 10 do
+        local active = held == i or keyboard and focus == i
+        local on = i == 4 and slots[i] == 0 or i == 6 and slots[i] == 5
+        set(nodes[i], 'color', active and 0xfffa or on and 0xfffe or 0xfffb)
+        if i >= 4 and i <= 7 then
+            set(nodes[i]+1, 'color', not slots[i] and 0xfff9 or on and not active and 0xfffd or 0xfffc)
+        end
+    end
+end
+
+local function get(i)
+    local index = page * 3 + i - 1
+    if index <= 255 then return ignite.services.list(index) end
+end
+local function refresh(notice)
+    local first, err = get(1)
+    -- List calls become valid after Runtime activates this component.
+    ignite.schedule(err == 13 and 1 or 1000)
+    if page > 0 and not first then page = 0; first, err = get(1) end
+    local row = first
+    if detail then
+        if detail.index > 1 then row = get(detail.index) end
+        if row and row.package == detail.package and row.component == detail.component then
+            if detail.generation ~= row.generation or detail.instance_id ~= row.instance_id
+                or detail.state ~= row.state or detail.autostart ~= row.autostart then held = nil end
+            row.index = detail.index
+            detail = row
+        else
+            detail, held, row = nil, nil, first
+        end
+    end
+    local empty = not first and err ~= 13
+    set(ui.card0, 'x', empty and 112 or 12)
+    set(ui.card0, 'y', empty and 68 or 56)
+    set(ui.card0, 'w', empty and 56 or 256)
+    set(ui.card0, 'h', empty and 56 or 54)
+    for i = 1, 3 do
+        local node = nodes[i]
+        slots[i] = not detail and row
+        show(node, row or empty and i == 1)
+        show(node+1, row)
+        show(node+2, row)
+        show(node+3, slots[i])
+        if row then
+            if not detail then row.index = i end
+            local reason = row.reason ~= 0 and words[row.reason+5]
+            value('name'..(i-1), row.label)
+            value('state'..(i-1), notice or words[row.state+1] .. (reason and ' / ' .. reason or ''))
+            set(node+2, 'color', (notice or row.state == 2) and 0xfffe or 0xfff9)
+        end
+        row = slots[i] and get(i+1)
+    end
+    slots[8], slots[9] = not detail and page > 0, not not row
+    for i = 8, 9 do show(nodes[i], slots[i]); show(nodes[i]+1, slots[i]) end
+    show(ui.page, slots[8] or slots[9])
+    value('page', page+1)
+    local state, allowed = detail and detail.state, detail and detail.execute_granted
+    slots[4] = state and state >= 1 and state <= 3 and 1 or allowed and 0
+    slots[5] = state == 2 and 2 or state == 3 and 3
+    slots[6] = allowed and (detail.autostart and 5 or 4)
+    slots[7] = allowed and 6
+    for i = 4, 7 do
+        show(nodes[i], slots[4])
+        show(nodes[i]+1, slots[4])
+        value('action'..(i-4), words[(slots[i] or (i-4)*2)+14])
+    end
+    local hint = empty or detail and not slots[4]
+    show(ui.symbol, empty)
+    show(ui.empty, hint)
+    show(ui.empty+1, hint and err ~= 4)
+    if hint then
+        local denied = detail or err == 5
+        value('empty', label(denied and 'error_5' or err == 4 and 'error_4' or 'no_services'))
+        value('hint', denied and words[21] or label('service_hint'))
+    end
+    if not slots[focus] or not keyboard and focus == 10 then
+        focus = slots[4] and 4 or slots[1] and 1 or 10
+    end
+    paint()
+end
+local function hit(x, y)
+    if y < 0 or x < 0 then return end
+    if y < 56 then
+        if x < 58 then return 10 end
+        if not detail and x >= 178 and x < 266 then return x < 222 and 8 or 9 end
+    elseif x >= 12 and x < 268 then
+        if not detail and y < 230 then return (y-56)//58 + 1 end
+        if detail and y >= 122 and y < 226 and (x < 137 or x >= 143) and (y < 172 or y >= 176) then
+            return (y < 172 and 4 or 6) + (x >= 143 and 1 or 0)
+        end
+    end
+end
+local function event(kind, v, x, y, id)
+    local slot
+    if kind == 'touch_cancel' or kind == 'focus_lost' or kind == 'suspend' or kind == 'catalog_changed' then
+        pointer, held, captured = nil, nil, nil
+        if kind == 'catalog_changed' then refresh() else paint() end
+        return
+    elseif kind == 'touch_down' and not pointer then
+        pointer, x0, y0, keyboard = id, x, y, false
+        slot = hit(x, y)
+    elseif pointer then
+        if pointer ~= id then return end
+        local dx, dy = x-x0, y-y0
+        slot = dx*dx+dy*dy <= 64 and hit(x, y)
+        if kind == 'touch_move' then
+            if held and held ~= slot then held = nil; paint() end
+            return
+        end
+        if kind ~= 'touch_up' then return end
+        pointer = nil
+    elseif kind == 'rotate' or kind == 'press' and v == 2 then
+        keyboard, held = true, nil
+        local step = v < 0 and -1 or 1
+        if kind == 'press' then v = 1 end
+        for i = 1, 10 do
+            if v == 0 then break end
+            focus = (focus-1+step)%10+1
+            if slots[focus] then v = v-step end
+        end
+        paint()
+        return
+    elseif v ~= 2 and (kind == 'press' or kind == 'release') then
+        keyboard, slot = true, focus
+    else return end
+    if kind == 'touch_down' or kind == 'press' then
+        held = slots[slot] and slot
+        captured = detail or slots[slot]
+        paint()
+        return
+    end
+    local target, old = held, captured
+    held, captured = nil, nil
+    if not target or target ~= slot or not slots[target] then paint(); return end
+    if target == 10 then
+        if not detail then ignite.action('role', 'launcher'); return end
+        focus, detail = detail.index, nil
+    elseif target >= 8 then
+        page, focus = page + (target == 8 and -1 or 1), 1
+    else
+        -- Re-read on release. An intervening refresh or identity change cancels the gesture.
+        local row = get(old.index)
+        if row and row.package == old.package and row.component == old.component and
+            row.generation == old.generation and row.instance_id == old.instance_id and
+            row.state == old.state and row.autostart == old.autostart and
+            row.execute_granted == old.execute_granted then
+            if target <= 3 then
+                detail, focus = old, 4
+            else
+                local e = ignite.services.control(slots[target], row.package, row.component)
+                refresh(e ~= 0 and label('error_'..e))
+                return
+            end
+        end
+    end
+    refresh()
+end
+return {update = function() refresh() end, event = event}

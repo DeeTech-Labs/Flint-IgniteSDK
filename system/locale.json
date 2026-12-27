@@ -2,7 +2,7 @@
     "id": "system.locale",
     "name": "English",
     "publisher": "deetech",
-    "version": 3,
+    "version": 4,
     "components": [
         {
             "id": "en",
@@ -62,13 +62,17 @@
                 "offset": "UTC, minutes",
                 "open_apps": "Apps",
                 "cancel": "Cancel",
-                "done": "Done",
+                "done": "Close",
                 "to_clock": "Clock",
                 "action_error": "Action failed",
                 "empty_apps": "No apps yet",
                 "install_flare": "Install from Flare",
                 "removing": "Removing data",
-                "wait": "Please wait"
+                "wait": "Please wait",
+                "services": "Services",
+                "no_services": "No services",
+                "service_hint": "Install one via Flare",
+                "language_code": "en"
             },
             "permissions": [],
             "budget": {
