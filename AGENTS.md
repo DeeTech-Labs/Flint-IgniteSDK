@@ -682,8 +682,8 @@ IgniteSDK must remain practical for ESP32-S3.
 
 The Spark reference configuration documented by the OS consumer includes:
 
-- 4 MiB Flash.
-- 2 MiB PSRAM.
+- 16 MiB Flash (the current partition map uses the first 4 MiB).
+- 8 MiB octal PSRAM.
 
 These are consumer hardware characteristics, not SDK build requirements or measurements performed by an agent. Verify the selected OS board profile and configuration; do not assume these values apply to every device.
 

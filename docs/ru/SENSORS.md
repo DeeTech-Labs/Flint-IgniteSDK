@@ -40,7 +40,11 @@ Mask bits0..5 соответствуют порядку каналов выше.
 
 Доступ проверяется при read, создании refresh/subscription и delivery, через общий authorize по установленному principal. Persistent permissions: sensors.motion, sensors.ambient_light, sensors.temperature, sensors.pressure, sensors.humidity. Declaration не grant. Маска BME280 фильтрует данные и не разрешает соседние каналы. Отзыв удаляет demand/неотправленные callbacks; уже доставленные значения отозвать невозможно. Suspend/stop/crash/update/uninstall отменяют demand. Ошибка durable revoke возвращает io_error и блокирует текущий доступ в RAM; после reboot старый durable grant может вернуться, поэтому UI не подтверждает сохранение при ошибке.
 
-Нет сконфигурированного источника — not_supported. Сконфигурирован, но не работает/ещё нет данных — source_unavailable плюс status. Поддерживаемая операция без declaration/grant — permission_denied. Наличие Source в catalog не означает готовность. device.future.toml и комментарии не включают модули.
+Нет сконфигурированного источника — not_supported. Сконфигурирован, но не работает/ещё нет данных — source_unavailable плюс status. Поддерживаемая операция без declaration/grant — permission_denied. Наличие Source в catalog не означает готовность.
+
+В базовом профиле FlinT Spark датчик QMI8658 измеряет ускорение и угловую скорость.
+Для измерения температуры, влажности, давления и освещённости нужны внешние
+датчики, настроенные в прошивке.
 
 ## Системные функции
 

@@ -35,6 +35,7 @@ The format follows Keep a Changelog.
 - Regression coverage for malformed images, clipping, theme/cache invalidation, large catalogs, touch and generation isolation.
 
 ### Changed
+- Report `flint_spark` as the FlinT Spark profile in `hello`, `info` and `system.info`. Update Flare and the firmware together so their profile checks agree. FLCP v1, contract `0x20261115` and the package format are unchanged.
 - Verify Ignite packages with fewer storage reads and hash full SHA-256 blocks directly, without increasing the per-pass read budget or changing the package format.
 - Draw rounded UI panels as clipped row spans instead of testing every pixel, preserving the RGB565 output in both byte orders.
 - Add canonical RU/EN audience routes, first-app/service walkthroughs, implemented Lua/registry references, contributor checks and source-verified user/recovery guides.

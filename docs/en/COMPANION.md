@@ -1,5 +1,15 @@
 # Companion Demand v1
 
+## Flare compatibility
+
+FlinT Spark reports `flint_spark` in the `hello` and `info` replies and via
+`system.info`. Flare checks the profile ID during the handshake in addition to
+the protocol and contract versions. Update Flare and the firmware together
+using the same SDK revision. The ID change alone does not require rebuilding
+compatible `.ignit` packages.
+
+## Negotiation
+
 Negotiate capability `256` through the existing `hello`. FLCP v1, existing method
 IDs and `ContractRevision` stay unchanged; package compatibility is unaffected.
 Ignore unknown optional capabilities. All integers are little-endian.
@@ -60,4 +70,4 @@ an inactive provider cannot retain the source indefinitely.
 
 ## BLE policy contract
 
-Capability `CapBlePolicy` (1024) enables the `ble_enabled` key in `settings_get/settings_set`: string `1` enables BLE availability and `0` disables it. An absent value defaults to `1` so migration preserves wireless access. This is a separate persistent policy, independent of Companion consent. The SDK validates the value and hardware admissibility, persists settings atomically, then submits the intent to the adapter. Adapter diagnostics expose actual state and startup errors; accepting a setting does not mean hardware transition completion. Disabling invalidates BLE sessions and queues while retaining bond keys. The current profile has no buttons/touch: re-enabling after `0` requires USB. FLCP and package ContractRevision remain unchanged.
+Capability `CapBlePolicy` (1024) enables the `ble_enabled` key in `settings_get/settings_set`: string `1` enables BLE availability and `0` disables it. An absent value defaults to `1` so migration preserves wireless access. This is a separate persistent policy, independent of Companion consent. The SDK validates the value and hardware admissibility, persists settings atomically, then submits the intent to the adapter. Adapter diagnostics expose actual state and startup errors; accepting a setting does not mean hardware transition completion. Disabling invalidates BLE sessions and queues while retaining bond keys. To re-enable BLE, connect Flare over USB and set `ble_enabled` to `1`. FLCP and package ContractRevision remain unchanged.

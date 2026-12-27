@@ -34,7 +34,7 @@ debug/native pointers are not exposed by the sandbox.
 | --- | --- |
 | `time.read` | UTC epoch seconds; UI/service, not a deadline clock |
 | `time.monotonic` | monotonic milliseconds; UI/service |
-| `system.info` | profile; UI |
+| `system.info` | UI only. Omit the key or use `profile` for the profile ID (`flint_spark` on FlinT Spark). Use `build_id` for the firmware build ID. |
 | `system.power.status` | backend keys voltage_mv, age_ms, measured_at_ms, status; UI |
 | `system.locale.read`, `system.theme.read` | string selected by key; UI |
 | `system.settings.read` | string/integer; utc_offset_minutes and ble_available are integer; UI |

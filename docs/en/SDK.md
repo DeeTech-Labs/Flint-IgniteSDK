@@ -73,10 +73,10 @@ configuration. Spark firmware enables the same source/limits via
 firmware reserves a 32 KiB main-task stack. C++ bridge headers include `<climits>`
 to preserve the C/C++ integer ABI on ESP-IDF's toolchain.
 
-Historical Spark reports cover scene animation, app switches, execution/allocation
-limits and factory recovery only for their stated revisions, not this new sensor/service image. Keep raw device
-reports outside the repository; record concise validation results in pull requests.
-Revalidate on-device when changing the engine, limits or native bindings.
+When changing the engine, limits or native bindings, test scene animation,
+repeated app switches, execution and allocation limits, and recovery of the
+factory clock on FlinT Spark. Keep raw device reports outside the repository
+and summarize results in the pull request.
 
 Authenticated Companion method 21 (`diagnostics`) returns integer-valued strings:
 VM used/peak bytes, last logic error, and device-provided memory/stack/timing fields.
