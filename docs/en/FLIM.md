@@ -67,7 +67,10 @@ Neither decoded images nor complete packages persist in the cache.
 - When the same built-in launcher takes over its preview on an immutable
   factory volume, it can keep the validated icon slots. The next draw still
   checks theme, catalog revision and file metadata. Failed slots are retried.
-- Other runtime generation changes and changes to `appearance` or `icons` mode close the files
+- Across other runtime changes, Core keeps only valid slots from a factory
+  declared immutable by `Platform::read_only_factory`. User packages, failed
+  entries and mutable factory files reopen on demand. File metadata is still
+  checked on every hit. Changing `appearance` or `icons` closes all slots
   while retaining the paths and IDs. A catalog revision change or
   `IconCache::clear` invalidates both levels. Core closes files before package
   mutations. Direct `PackageManager` callers must do the same.
@@ -78,13 +81,14 @@ Neither decoded images nor complete packages persist in the cache.
 [FlimDecoder](../../src/flim.cpp) uses up to 960 bytes for one row and 768 for
 the palette within the existing 4096-byte `ResourceManager` glyph buffer.
 `IconCache::draw` also uses a 576-byte stack buffer for consecutive rows.
-For 48×48 icons it fits 24 A4, 12 INDEX8 or 4 RGB565+A8 rows. Warm reads stop at
-the bottom of the visible part of the icon. If the requested bytes span less
-than a full row, the SDK reads just that range one row at a time, rounding A4
-to byte boundaries. The decoder closes its borrowed source before the read
-context expires.
+For 48×48 icons it fits 24 A4, 12 INDEX8 or 4 RGB565+A8 rows. When clipping
+horizontally, the SDK reads each group in one block from the first required
+byte to the last. Reading the gaps between visible spans trades extra bytes for
+fewer file reads on narrow strips. A4 spans round out to whole bytes.
+Warm reads stop on the last visible row. The decoder closes its borrowed source
+before the read context expires.
 
-| 48×48 format | FLIM bytes including header | Reads per full warm draw |
+| 48×48 format | FLIM bytes including header | Warm reads for all 48 rows, including partial rows |
 | --- | ---: | ---: |
 | A4 | 1168 | 3 |
 | INDEX8 | 2320 + 3×N, up to 3088 | 6 |

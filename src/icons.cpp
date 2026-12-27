@@ -1,21 +1,24 @@
 #include <flint/icons.h>
 namespace flint {
 namespace {
-// Batch adjacent whole rows without retaining pixels between draw calls or
-// reading outside the requested clip. The decoder owns the row and palette.
+// Batch adjacent rows, including the gaps between horizontally clipped spans.
+// The decoder owns the row and palette. No pixels survive the draw call.
 struct IconRows {
     const Package::View &view;
     std::array<uint8_t, IconSize * 3 * 4> bytes; // 4 RGB565+A8, 12 INDEX8 or 24 A4 rows
     uint32_t stride{}, limit{}, begin{}, end{};
     explicit IconRows(const Package::View &source) : view(source) {}
     bool read(uint32_t offset, std::span<uint8_t> output) {
-        if (!stride || output.size() != stride || output.size() > bytes.size())
+        if (!stride || output.size() > stride || output.size() > bytes.size())
             return view.read(offset, output) == Error::ok;
         if (offset > limit || output.size() > limit - offset)
             return false;
         if (offset < begin || offset + output.size() > end) {
             begin = offset;
             end = begin + std::min<uint32_t>(limit - begin, bytes.size());
+            // Stop at the last complete span, never fetching the next row's prefix.
+            if (output.size() < stride)
+                end -= (end - begin - output.size()) % stride;
             if (view.read(begin, std::span(bytes).first(end - begin)) != Error::ok)
                 return false;
         }
@@ -36,16 +39,22 @@ void drawDefaultIcon(FlintRender::Canvas &canvas, const FlintRender::Op &op) {
         for (int x = 0; x < 2; ++x)
             canvas.fill(op.x + 10 + x * 16, op.y + 10 + y * 16, 12, 12, ink, 2);
 }
-void IconCache::clearSlots() {
-    ++generation_;
+void IconCache::clearSlots(bool keepFactory) {
+    bool invalidate = !keepFactory;
     for (auto &slot : slots_) {
+        if (keepFactory && (slot.index == UINT32_MAX || (slot.factory && slot.valid)))
+            continue;
+        invalidate = true;
         slot.package.close();
         slot.file.close();
         slot.view = {};
         slot.index = UINT32_MAX;
         slot.valid = false;
     }
-    next_ = 0;
+    if (invalidate) {
+        ++generation_;
+        next_ = 0;
+    }
 }
 void IconCache::clear() {
     clearSlots();
@@ -61,6 +70,7 @@ void IconCache::remember(uint64_t revision, uint32_t index, const Installed &ins
     location.path = installed.path;
     location.icons = installed.manifest.icons;
     location.index = index;
+    location.factory = installed.factory;
 }
 const IconCache::Location &IconCache::resolve(PackageManager &packages, uint32_t index) {
     auto &location = locations_[index % locations_.size()];
@@ -96,8 +106,10 @@ void IconCache::synchronize(uint64_t revision, uint64_t owner, bool themed, bool
     if (revision_ != revision) {
         clear();
         revision_ = revision;
-    } else if (mode_ != mode || owner_ != owner)
+    } else if (mode_ != mode)
         clearSlots();
+    else if (owner_ != owner)
+        clearSlots(readOnlyFactory_);
     mode_ = mode;
     owner_ = owner;
 }
@@ -121,6 +133,14 @@ bool IconCache::draw(PackageManager &packages, FlimDecoder &decoder, FlintRender
     if (found)
         ready = found->valid && found->file.unchanged();
     else {
+        // A runtime change may leave holes between validated factory entries.
+        for (unsigned i = 0; i < slots_.size(); ++i) {
+            const auto candidate = (next_ + i) % slots_.size();
+            if (slots_[candidate].index == UINT32_MAX) {
+                next_ = candidate;
+                break;
+            }
+        }
         found = &slots_[next_];
         next_ = (next_ + 1) % slots_.size();
         found->package.close();
@@ -129,6 +149,7 @@ bool IconCache::draw(PackageManager &packages, FlimDecoder &decoder, FlintRender
         found->index = index;
         found->valid = false;
         const auto &location = resolve(packages, index);
+        found->factory = location.factory;
         const auto id = selectIcon(location.icons, themed, dark);
         mask = themed && location.icons.mask;
         ready = id && found->file.open(location.path, false) &&
