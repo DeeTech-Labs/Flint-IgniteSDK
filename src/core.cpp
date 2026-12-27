@@ -555,9 +555,17 @@ Error Core::activateRole(Role role, std::string_view selection) {
             triedComponent = component.id;
             if (providerValues)
                 result = loadValues(package, component, *providerValues);
-            else
+            else {
+                // The idle preview compiled this exact factory component. Always revalidate
+                // the package and create a fresh VM with the foreground host.
+                const bool prepared = role == Role::launcher && component.id == "main" &&
+                    component.type == Component::app && provider.manifest.id == "system.launcher" &&
+                    launcherPreview_ && launcherPreview_->code &&
+                    launcherPreview_->target.digest == package.digest();
                 result = runtime_.launchValidated(file, package, std::move(provider.manifest),
-                    triedComponent, platform_.memory, platform_.capabilities);
+                    triedComponent, platform_.memory, platform_.capabilities,
+                    prepared ? &launcherPreview_->code : nullptr);
+            }
             if (result == Error::ok) {
                 if (providerValues)
                     invalidateLauncherPreview();
@@ -1063,7 +1071,8 @@ bool Core::prewarmLauncherPreview(bool (*inputPending)()) {
     edge_.reset(new (std::nothrow) EdgeNavigation);
     if (!edge_)
         return true;
-    launchPreview(launcher, file, package);
+    Runtime::LauncherCode code;
+    launchPreview(launcher, file, package, &code);
     auto &edge = *edge_;
     if (edge.preview && edge.preview->render(bindings_, edge.target.scene) == Error::ok) {
         // Only self-contained operations can outlive the temporary preview runtime.
@@ -1072,7 +1081,8 @@ bool Core::prewarmLauncherPreview(bool (*inputPending)()) {
                 return op.kind == FlintRender::ResourceImage ||
                     (op.kind == FlintRender::Text && op.font >= 4);
             }))
-            launcherPreview_.reset(new (std::nothrow) LauncherPreview(edge.target));
+            launcherPreview_.reset(
+                new (std::nothrow) PreparedLauncher{edge.target, std::move(code)});
     }
     edge_.reset();
     return true;

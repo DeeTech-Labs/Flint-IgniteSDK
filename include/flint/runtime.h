@@ -74,8 +74,10 @@ class Runtime {
     Error ipcCall(const IpcRequest &, IpcReply &);
     Error serviceCall(const ServiceRequest &, ServiceInfo &);
     std::array<uint16_t, FlintRender::MaxData> bindingEnds_{};
+    using LauncherCode = std::unique_ptr<LuaApp::Chunk>;
     Error launchValidated(File &file, Package &package, Manifest manifest,
-        std::string_view component, MemoryBudget available, uint64_t capabilities);
+        std::string_view component, MemoryBudget available, uint64_t capabilities,
+        LauncherCode *launcherCode = nullptr);
     Error launchPrepared(PreparedInstall &prepared, std::string_view component,
         MemoryBudget available, uint64_t capabilities);
 

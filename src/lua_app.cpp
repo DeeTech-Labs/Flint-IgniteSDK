@@ -1023,7 +1023,7 @@ Error LuaApp::loadService(
     return loadImpl(source, memory, instructions, nullptr, host);
 }
 Error LuaApp::loadImpl(std::string_view source, uint32_t memory, uint32_t instructions,
-    FlintRender::Scene *scene, AppHost host) {
+    FlintRender::Scene *scene, AppHost host, std::unique_ptr<Chunk> *chunk) {
     stop();
     lastUsage_ = {};
     diagnostic_ = {};
@@ -1059,8 +1059,33 @@ Error LuaApp::loadImpl(std::string_view source, uint32_t memory, uint32_t instru
     lua_sethook(state, Impl::hook, LUA_MASKCOUNT, 1);
     lua_pushcfunction(state, Impl::environment);
     int status = lua_pcall(state, 0, 0, 0);
-    if (status == LUA_OK)
+    if (status == LUA_OK && chunk && *chunk) {
+        status = luaL_loadbufferx(state, (*chunk)->bytes, (*chunk)->size, "ignite", "b");
+        if (status != LUA_OK) {
+            // Nothing from the chunk has run. Retry once with clean allocator state and text.
+            chunk->reset();
+            app.reset();
+            return loadImpl(source, memory, instructions, scene, host);
+        }
+    } else if (status == LUA_OK) {
         status = luaL_loadbufferx(state, source.data(), source.size(), "ignite", "t");
+        // Only the idle preview supplies an empty slot. Keep debug data for diagnostics.
+        if (status == LUA_OK && chunk) {
+            const auto write = [](lua_State *, const void *data, size_t size, void *context) {
+                auto &out = *static_cast<Chunk *>(context);
+                if (!size)
+                    return 0;
+                if (size > sizeof(out.bytes) - out.size)
+                    return 1;
+                std::memcpy(out.bytes + out.size, data, size);
+                out.size += size;
+                return 0;
+            };
+            chunk->reset(new (std::nothrow) Chunk);
+            if (*chunk && lua_dump(state, write, chunk->get(), 0) != 0)
+                chunk->reset();
+        }
+    }
     if (status == LUA_OK)
         status = lua_pcall(state, 0, 1, 0);
     impl_ = std::move(app);
@@ -1089,6 +1114,7 @@ Error LuaApp::loadImpl(std::string_view source, uint32_t memory, uint32_t instru
     (void)instructions;
     (void)scene;
     (void)host;
+    (void)chunk;
     return Error::not_supported;
 #endif
 }

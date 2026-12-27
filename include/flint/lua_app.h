@@ -16,12 +16,18 @@ struct LuaValue {
 class LuaApp {
     friend class Runtime;
     friend class ServiceRuntime;
+    // Only populated by lua_dump in this process. Never supplied by a package.
+    struct Chunk {
+        char bytes[8 * 1024];
+        size_t size{};
+    };
     struct Impl;
     std::unique_ptr<Impl> impl_;
     LuaDiagnostic diagnostic_{};
     Error finish(int status, std::string_view phase);
     void resumeClock(uint64_t now);
-    Error loadImpl(std::string_view, uint32_t, uint32_t, FlintRender::Scene *, AppHost);
+    Error loadImpl(std::string_view, uint32_t, uint32_t, FlintRender::Scene *, AppHost,
+        std::unique_ptr<Chunk> *chunk = nullptr);
     DispatchUsage lastUsage_{};
 
 public:

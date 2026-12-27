@@ -39,6 +39,7 @@ The format follows Keep a Changelog.
 - Regression coverage for malformed images, clipping, theme/cache invalidation, large catalogs, touch and generation isolation.
 
 ### Changed
+- Shorten the slide from Clock to Apps and request frames every 18 ms during settling. Reuse up to 8 KiB of locally compiled launcher code from the idle preview and buffer factory reads. Each opening still validates the package and starts a fresh Lua VM.
 - Let the built-in clock prepare an Apps preview during idle time. Reuse the initial scene across swipes, refresh translated tile labels during a drag and keep the active translation if saving a new selection fails.
 - Let device adapters validate the first two built-in Apps icons during idle time after the clock appears. The first swipe reuses the existing icon cache.
 - Batch reads of partially visible launcher icons and reuse validated icons from immutable factory packages across app switches. Theme and catalog changes still invalidate the cache.

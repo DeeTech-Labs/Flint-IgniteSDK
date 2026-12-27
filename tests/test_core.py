@@ -12,6 +12,44 @@ from compile_ignite import compile_project
 from build_system import main as unused
 
 
+def refresh_digest(package):
+    package[32:64] = bytes(32)
+    package[32:64] = hashlib.sha256(package).digest()
+
+
+def launcher_variants(root):
+    launcher = json.loads((ROOT / "system/launcher.json").read_text(encoding="utf-8"))
+    app = launcher["components"][0]
+    app["ui"] = [{"kind": "rect", "w": 280, "h": 240},
+                 {"kind": "text", "text": "${app.row0}"}]
+    app["logic"] = {"language": "lua", "path": "counter.lua"}
+    # Global state detects VM reuse, and the counter detects a reused closure.
+    counter = """
+opens = (opens or 0) + 1
+local n = 0
+local function draw() ignite.value('row0', '%s' .. opens .. ':' .. n) end
+return {update=draw, event=function(k) if k=='press' then n=n+1; draw() end end}
+"""
+    for name in ("A", "B", "large"):
+        # Distinct string constants alone exceed the 8 KiB dump limit.
+        prefix = ""
+        if name == "large":
+            constants = ",".join(repr(c * 1700) for c in "abcde")
+            prefix = "local data={" + constants + "}\n"
+        (root / "counter.lua").write_text(prefix + counter % name, encoding="utf-8")
+        package = compile_project(launcher, root)
+        (root / f"launcher-{name}.ignit").write_bytes(package)
+        if name == "A":
+            # A correctly hashed package must still reject a binary Lua section.
+            binary = bytearray(package)
+            count = struct.unpack_from("<I", binary, 20)[0]
+            entries = struct.iter_unpack("<IHHIIII", binary[64:64 + count * 24])
+            start = next(entry[3] for entry in entries if entry[1] == 5)
+            binary[start:start + 4] = b"\x1bLua"
+            refresh_digest(binary)
+            (root / "launcher-binary.ignit").write_bytes(binary)
+
+
 def main():
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
@@ -33,9 +71,9 @@ def main():
         ui_offset = struct.unpack_from("<I", malformed, 96)[0]
         struct.pack_into(">H", malformed, ui_offset + 4, 320)
         struct.pack_into(">H", malformed, ui_offset + 16, 320)
-        malformed[32:64] = bytes(32)
-        malformed[32:64] = hashlib.sha256(malformed).digest()
+        refresh_digest(malformed)
         (root / "bad-canvas.ignit").write_bytes(malformed)
+        launcher_variants(root)
         project["version"] = 2
         (root / "v2.ignit").write_bytes(compile_project(project, root))
         project["id"] = "system.clock"

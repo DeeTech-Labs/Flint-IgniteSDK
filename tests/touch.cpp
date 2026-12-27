@@ -415,8 +415,11 @@ int main(int argc, char **argv) {
     CHECK(touch(InputKind::touch_down, 268, 120));
     CHECK(touch(InputKind::touch_move, 180, 120));
     CHECK(touch(InputKind::touch_up, 180, 120));
-    frames(1);
-    CHECK(firstIconX() > aligned);
+    const auto releasedX = firstIconX();
+    CHECK(core.nextWake() == now + 18);
+    now += 18;
+    CHECK(core.tick());
+    CHECK(firstIconX() > aligned && firstIconX() < releasedX);
     CHECK(touch(InputKind::touch_down, 80, 120));
     CHECK(touch(InputKind::touch_move, 240, 120));
     CHECK(touch(InputKind::touch_up, 240, 120));
@@ -426,7 +429,11 @@ int main(int argc, char **argv) {
     CHECK(touch(InputKind::touch_down, 268, 120));
     CHECK(touch(InputKind::touch_move, 80, 120));
     CHECK(touch(InputKind::touch_up, 80, 120));
-    frames(12);
+    for (int frame = 0; frame < 15 && core.runtime().manifest().id == "system.clock"; ++frame) {
+        now += 18;
+        core.tick();
+    }
+    CHECK(core.runtime().manifest().id == "system.launcher");
     // Filesystem enumeration order is unspecified; find Settings in the actual catalog.
     unsigned catalogIndex = 0, settingsIndex = UINT32_MAX;
     core.packages().visit([&](const Installed &installed) {

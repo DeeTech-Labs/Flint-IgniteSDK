@@ -184,11 +184,16 @@ class Core {
         std::array<uint8_t, 32> digest{};
         uint64_t catalog{};
     };
-    std::unique_ptr<LauncherPreview> launcherPreview_;
+    struct PreparedLauncher {
+        LauncherPreview target;
+        Runtime::LauncherCode code;
+    };
+    std::unique_ptr<PreparedLauncher> launcherPreview_;
     uint64_t previewAttempt_{UINT64_MAX};
     bool launcherIdle() const;
     void invalidateLauncherPreview();
-    void launchPreview(Installed &launcher, File &file, Package &package);
+    void launchPreview(Installed &launcher, File &file, Package &package,
+        Runtime::LauncherCode *prepare = nullptr);
     void loadPreview();
     struct EdgeNavigation {
         HostBinding host;
