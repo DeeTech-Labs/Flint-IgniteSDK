@@ -23,30 +23,30 @@ Error Core::edgeInput(InputEvent event) {
     auto start = event;
     if (!edge_ && !runtime_.scripted()) {
         // A static face has no conflicting controls. Wait for intent before loading Apps.
-        if (clockContact_ && clockContact_->generation != event.generation)
-            clockContact_.reset();
+        if (navigationContact_ && navigationContact_->owner != runtime_.consumerGeneration())
+            navigationContact_.reset();
         if (event.kind == InputKind::touch_cancel || event.kind == InputKind::focus_lost) {
-            clockContact_.reset();
+            navigationContact_.reset();
             return Error::ok;
         }
-        if (event.kind == InputKind::touch_down && !clockContact_) {
-            event.at = at;
-            clockContact_ = event;
+        if (event.kind == InputKind::touch_down && !navigationContact_) {
+            navigationContact_ = NavigationContact{
+                runtime_.consumerGeneration(), at, event.value, event.x, event.y, event.pointer};
             return Error::ok;
         }
-        if (!clockContact_ || clockContact_->pointer != event.pointer ||
+        if (!navigationContact_ || navigationContact_->pointer != event.pointer ||
             event.kind == InputKind::touch_down)
             return Error::ok;
         constexpr int threshold = 12;
-        const int left = clockContact_->x - event.x;
-        const int vertical = std::abs(event.y - clockContact_->y);
+        const int left = navigationContact_->x - event.x;
+        const int vertical = std::abs(event.y - navigationContact_->y);
         if (left < threshold || left <= vertical) {
             if (event.kind == InputKind::touch_up || vertical >= threshold || left <= -threshold)
-                clockContact_.reset();
+                navigationContact_.reset();
             return Error::ok;
         }
-        start = *clockContact_;
-        clockContact_.reset();
+        start = navigationContact_->down(event.generation);
+        navigationContact_.reset();
         if (at < start.at)
             return Error::invalid_argument;
     }
@@ -60,10 +60,14 @@ Error Core::edgeInput(InputEvent event) {
             edge_->at = edge_->sampleAt = start.at;
         }
         edge_->generation = runtime_.generation();
+        // Keep gesture recognition, but skip loading and moving the preview in this mode.
+        const auto motion = settings_.find("reduce_motion");
+        edge_->instant = motion != settings_.end() && motion->second == "1";
         Installed launcher;
         File file;
         Package package;
-        if (packages_.locate("system.launcher", launcher, file, package) == Error::ok &&
+        if (!edge_->instant &&
+            packages_.locate("system.launcher", launcher, file, package) == Error::ok &&
             launcher.factory) {
             edge_->preview.availableMemory(platform_.available_memory);
             edge_->host = {this, {2, runtime_.consumerGeneration() + 1}, 0, false, false, true};
@@ -151,11 +155,10 @@ bool Core::edgeTick() {
     auto &edge = *edge_;
     const auto at = platform_.monotonic();
     if (edge.settling && at >= edge.nextFrame) {
-        const auto motion = settings_.find("reduce_motion");
-        const bool reduced = motion != settings_.end() && motion->second == "1";
         const auto elapsed = at >= edge.started ? at - edge.started : 0;
-        auto remaining =
-            at >= edge.integratedAt ? std::min<uint64_t>(at - edge.integratedAt, 96) : 0;
+        auto remaining = !edge.instant && at >= edge.integratedAt
+            ? std::min<uint64_t>(at - edge.integratedAt, 96)
+            : 0;
         edge.integratedAt = at;
         // Catch up after a slow paint without a large, unstable integration step.
         // Critical spring with a 0.3 s response. At most 12 substeps per frame.
@@ -176,7 +179,7 @@ bool Core::edgeTick() {
         edge.dirty = true;
         edge.nextFrame = at <= UINT64_MAX - 24 ? at + 24 : UINT64_MAX;
         const bool settled = std::abs(edge.position - int64_t(edge.targetX) * 1000) < 1000;
-        if (reduced || settled || elapsed >= 1000) {
+        if (edge.instant || settled || elapsed >= 1000) {
             const bool commit = edge.commit;
             const bool previewed = edge.targetRendered && platform_.read_only_factory;
             const auto previous = edge.generation;
@@ -192,13 +195,15 @@ bool Core::edgeTick() {
             return true;
         }
     }
-    const bool dirty = edge.dirty;
+    const bool dirty = !edge.instant && edge.dirty;
     edge.dirty = false;
     return dirty;
 }
 Error Core::edgeRender(FlintRender::Scene &scene) {
     auto &edge = *edge_;
     const auto &values = bindings();
+    if (edge.instant)
+        return runtime_.render(values, scene);
     auto error = runtime_.render(values, edge.source);
     if (error != Error::ok)
         return error;
@@ -237,5 +242,95 @@ Error Core::edgeRender(FlintRender::Scene &scene) {
             return Error::quota_exceeded;
     }
     return Error::ok;
+}
+Error Core::homeInput(InputEvent event) {
+    if (event.generation != runtime_.generation())
+        return Error::stale_handle;
+    const auto owner = runtime_.consumerGeneration();
+    if (navigationContact_ && navigationContact_->owner != owner)
+        navigationContact_.reset();
+    if (event.kind == InputKind::focus_lost) {
+        navigationContact_.reset();
+        return runtime_.postInput(event);
+    }
+    // Once the app owns the contact, a second pointer cannot take over navigation.
+    if (navigationContact_ && navigationContact_->forwarded) {
+        if (navigationContact_->pointer == event.pointer &&
+            (event.kind == InputKind::touch_cancel || event.kind == InputKind::touch_up))
+            navigationContact_.reset();
+        return runtime_.postInput(event);
+    }
+    if (event.pointer > 15 || event.x < -320 || event.x > 640 || event.y < -320 || event.y > 640 ||
+        event.at > uint64_t(INT64_MAX))
+        return Error::invalid_argument;
+    if (!navigationContact_) {
+        const auto &id = runtime_.manifest().id;
+        if (event.kind != InputKind::touch_down || !(platform_.capabilities & CapTouchEvents) ||
+            runtime_.state() != State::active || id == "system.boot" || id == "system.status" ||
+            id == "system.operations")
+            return runtime_.postInput(event);
+        // Input may be batched. Runtime only applies queued focus changes on its next tick.
+        bool focused = runtime_.focused_;
+        for (size_t i = runtime_.inputSize_; i; --i) {
+            const auto &input =
+                runtime_.inputs_[(runtime_.inputHead_ + i - 1) % runtime_.inputs_.size()];
+            if (input.kind == InputKind::focus_lost || input.kind == InputKind::focus_gained) {
+                focused = input.kind == InputKind::focus_gained;
+                break;
+            }
+        }
+        if (!focused)
+            return runtime_.postInput(event);
+        const bool inBand = event.y >= 240 - 28 && event.y < 240 && event.x >= 0 && event.x < 280;
+        if (!inBand) {
+            const auto error = runtime_.postInput(event);
+            if (error != Error::ok)
+                return error;
+        }
+        navigationContact_ =
+            NavigationContact{owner, event.at, event.value, event.x, event.y, event.pointer};
+        navigationContact_->forwarded = !inBand;
+        return Error::ok;
+    }
+    auto contact = *navigationContact_;
+    if (contact.pointer != event.pointer || event.kind == InputKind::touch_down)
+        return Error::ok;
+    if (event.kind == InputKind::touch_cancel) {
+        navigationContact_.reset();
+        return Error::ok;
+    }
+    if (event.at && event.at < contact.at)
+        return Error::invalid_argument;
+    const int up = contact.y - event.y, across = std::abs(contact.x - event.x);
+    const bool tap = !contact.moved && across + std::abs(up) <= 8;
+    if (event.kind == InputKind::touch_move && (tap || contact.moved || up > across)) {
+        navigationContact_->moved = !tap;
+        return Error::ok;
+    }
+    navigationContact_.reset();
+    if (event.kind == InputKind::touch_up && !tap) {
+        // Commit by displacement on release, even if no intermediate move was delivered.
+        if (up >= 48 && up * 2 >= across * 3) {
+            if (!pendingUiAction_.empty())
+                return Error::invalid_state;
+            pendingUiAction_ = "role";
+            pendingUiValue_ = "clock";
+            pendingUiGeneration_ = event.generation;
+        }
+        return Error::ok;
+    }
+    // Replay a tap or hand a sideways/downward drag to the app. Never queue half a tap.
+    if (!runtime_.scripted() || !(runtime_.component().capabilities & CapTouchEvents))
+        return Error::ok;
+    if (runtime_.inputs_.size() - runtime_.inputSize_ < 2)
+        return Error::quota_exceeded;
+    const auto error = runtime_.postInput(contact.down(event.generation));
+    if (error != Error::ok)
+        return error;
+    if (event.kind == InputKind::touch_move) {
+        contact.forwarded = true;
+        navigationContact_ = contact;
+    }
+    return runtime_.postInput(event);
 }
 } // namespace flint

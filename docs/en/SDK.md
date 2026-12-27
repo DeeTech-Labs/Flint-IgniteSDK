@@ -180,6 +180,8 @@ Diagnostics distinguish `runtime_resident_bytes` (fixed Runtime, including Resou
 
 ## Touch and interactive system screens
 
+On Spark, Core reserves the bottom 28 px of an app for Home. Start there and release at least 48 px higher, with upward travel at least 1.5 times the horizontal displacement. This returns to the selected watchface, even from an app without touch handlers. A tap in this band can deliver down and up in the same tick. Start a scroll above the band. Watchfaces, boot and protected system prompts retain their own input handling.
+
 Touch packages declare `app_api: 1`, `CapTouchEvents=2048` and `CapInteractiveUi=4096` alongside Lua/Declarative/AppApi (6337 combined). These are Runtime API capabilities, not a claim that the device has a physical touch sensor. Input requires `input.focused`, navigation `ui.navigation`, and catalogue access `packages.list`.
 
 `InputEvent` retains its leading `kind/value/generation` fields and adds logical `x/y`, `pointer` (0..15) and monotonic-ms `at`. New kinds are `touch_down`, `touch_move`, `touch_up`, `touch_cancel`. Coordinates are bounded to −320..640 for movement outside the viewport; stale generations are rejected. Consecutive moves for one pointer are coalesced, without replacing down/up/cancel. `event(kind, value, x, y, pointer, at)` avoids allocating a Lua table for each sample; older handlers ignore the extra arguments. Adapters use the Core clock and wake its owner after queuing input. No physical touch driver is added.
@@ -187,11 +189,11 @@ Touch packages declare `app_api: 1`, `CapTouchEvents=2048` and `CapInteractiveUi
 - `ignite.read('packages.list', 'count')` returns the tile count and error; `revision` detects catalogue changes.
 - `ignite.catalog(index)` returns `name, target, error`, with zero-based indices matching catalogue icons. Names fit grid metrics; targets are validated `package/component` strings.
 - `ignite.action('role', 'clock'|'launcher'|'settings')` and `ignite.action('launch', target)` return an error and queue navigation after Lua returns. A focused release/up callback is required; load/update/timer calls return `user_interaction_required`. Deferred actions are generation-bound.
-- `ignite.action('system', command)` additionally requires a factory package with the active Settings role. Commands are `ble_toggle`, `offset_up`, `offset_down`, `language`, `motion`. Claiming Settings metadata does not grant a user package this authority.
+- `ignite.action('system', command)` additionally requires a factory package with the active Settings role. Commands are `ble_toggle`, `offset_up`, `offset_down`, `language`, `seconds`, `motion`. Claiming Settings metadata does not grant a user package this authority.
 
 Host compilation supports `components[].logic.includes`: at most eight relative UTF-8 Lua sources within the project root, concatenated before `components[].logic.path`. The original 16 KiB source bound includes generated UI IDs. Runtime gains neither `require` nor filesystem access. Base Lua screens declare 48 KiB internal memory and 4096 instructions; platform limits are unchanged.
 
-Persistent `reduce_motion` accepts `0/1` through standard `settings_get/settings_set`. It disables automatic inertia and introductory movement while preserving direct finger tracking. Flare Preview and physical controllers need corresponding event adapters; SDK host tests inject events directly through Core.
+Persistent `show_seconds` and `reduce_motion` accept `0` or `1` via `settings_get/settings_set`. Both default to `0`. Seconds apply to the built-in clock. Reduced motion opens Apps on release without a sliding panel, disables scroll inertia and overscroll, and shows the boot mark immediately. Flare Preview and physical controllers need corresponding event adapters; SDK host tests inject events directly through Core.
 
 ## Application icons
 

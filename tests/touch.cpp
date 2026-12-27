@@ -51,8 +51,13 @@ int main(int argc, char **argv) {
     CHECK(argc == 4);
     uint64_t now = 1000;
     bool radio = true;
+    Platform::PairingPrompt pairing;
     Platform p;
     p.monotonic = [&] { return now; };
+    p.pairing_prompt = [&] { return pairing; };
+    p.microseconds = [&] { return now * 1000; };
+    p.background.maxServices = 1;
+    p.background.memoryBytes = 48 * 1024;
     p.power_on = true;
     p.system_ui = true;
     p.capabilities |= CapBlePolicy;
@@ -91,6 +96,12 @@ int main(int argc, char **argv) {
             core.tick();
         }
     };
+    CHECK(core.launch("system.launcher", "main") == Error::ok);
+    CHECK(touch(InputKind::touch_down, 140, 223));
+    CHECK(touch(InputKind::touch_move, 135, 161));
+    CHECK(core.runtime().manifest().id == "system.launcher");
+    CHECK(touch(InputKind::touch_up, 135, 158));
+    CHECK(core.runtime().manifest().id == "system.clock");
     CHECK(touch(InputKind::touch_down, 268, 120));
     CHECK(touch(InputKind::touch_move, 190, 120));
     CHECK(image(core, output / "edge-01.ppm"));
@@ -220,6 +231,18 @@ int main(int argc, char **argv) {
     frames(1);
     CHECK(text(core).find("+03:15") != std::string::npos);
     CHECK(image(core, output / "settings-all-controls.ppm"));
+    CHECK(text(core).find("Seconds") != std::string::npos);
+    CHECK(touch(InputKind::touch_down, 230, 164));
+    CHECK(touch(InputKind::touch_up, 230, 164));
+    frames(1);
+    CHECK(touch(InputKind::touch_down, 234, 26));
+    CHECK(touch(InputKind::touch_up, 234, 26));
+    frames(1);
+    CHECK(text(core).find("Секунды") != std::string::npos);
+    CHECK(touch(InputKind::touch_down, 234, 26));
+    CHECK(touch(InputKind::touch_up, 234, 26));
+    frames(1);
+    CHECK(text(core).find("Seconds") != std::string::npos);
     CHECK(touch(InputKind::touch_down, 230, 216));
     CHECK(touch(InputKind::touch_up, 230, 216));
     frames(1);
@@ -228,20 +251,34 @@ int main(int argc, char **argv) {
     Reader r{settings.payload};
     CHECK(r.n(2) == 0);
     const auto count = r.n(2);
-    bool reduced = false;
+    bool reduced = false, seconds = false;
     for (unsigned i = 0; i < count; ++i) {
         const auto k = r.text(64), v = r.text(192);
         if (k == "reduce_motion")
             reduced = v == "1";
+        if (k == "show_seconds")
+            seconds = v == "1";
     }
-    CHECK(reduced && r.done());
+    CHECK(reduced && seconds && r.done());
+    CHECK(image(core, output / "settings-seconds.ppm"));
     CHECK(touch(InputKind::touch_down, 24, 24));
     CHECK(touch(InputKind::touch_up, 24, 24));
+    const auto still = text(core);
     CHECK(touch(InputKind::touch_down, 268, 120));
     CHECK(touch(InputKind::touch_move, 80, 120));
+    CHECK(text(core) == still); // No partially visible panel during the swipe.
     CHECK(touch(InputKind::touch_up, 80, 120));
     CHECK(core.runtime().manifest().id ==
         "system.launcher"); // Reduced motion commits immediately on release.
+    CHECK(touch(InputKind::touch_down, 125, 175));
+    CHECK(touch(InputKind::touch_move, 125, 89));
+    CHECK(touch(InputKind::touch_up, 125, 89));
+    const auto released = text(core);
+    frames(8);
+    CHECK(text(core) == released);
+    CHECK(touch(InputKind::touch_down, 125, 98));
+    CHECK(touch(InputKind::touch_move, 125, 205));
+    CHECK(touch(InputKind::touch_up, 125, 205));
     CHECK(touch(InputKind::touch_down, 24, 24));
     CHECK(touch(InputKind::touch_up, 24, 24));
     CHECK(core.runtime().manifest().id == "system.clock");
@@ -271,6 +308,12 @@ int main(int argc, char **argv) {
     CHECK(core.runtime().manifest().id == "system.clock");
     CHECK(text(core) == clockText);
 
+    // The normal mode still tracks the finger and refreshes its preview.
+    Writer motion;
+    motion.text("reduce_motion");
+    motion.text("0");
+    const auto restored = core.handle({Method::settings_set, 1, false, motion.data}, session);
+    CHECK(Reader{restored.payload}.n(2) == 0);
     // The first move can already cross the commit distance. No edge hit is required.
     CHECK(touch(InputKind::touch_down, 140, 120));
     CHECK(touch(InputKind::touch_move, 65, 122));
@@ -285,6 +328,7 @@ int main(int argc, char **argv) {
     CHECK(text(core).find("Приложения") != std::string::npos);
     now += 100; // Settle velocity so only the original down-to-up distance counts.
     CHECK(touch(InputKind::touch_up, 65, 122));
+    frames(18);
     CHECK(core.runtime().manifest().id == "system.launcher");
     CHECK(touch(InputKind::touch_down, 24, 24));
     CHECK(touch(InputKind::touch_up, 24, 24));
@@ -302,6 +346,101 @@ int main(int argc, char **argv) {
     CHECK(text(core).find("Action:5") != std::string::npos &&
         !radio); // Factory role spoofing is denied.
 
+    // Home is a system gesture, even for an untrusted app or one with no input API.
+    CHECK(touch(InputKind::touch_down, 140, 212, 3));
+    CHECK(touch(InputKind::touch_move, 142, 140, 3));
+    CHECK(core.runtime().manifest().id == id);
+    CHECK(touch(InputKind::touch_up, 142, 140, 3));
+    CHECK(core.runtime().manifest().id == "system.clock");
+    const auto clockGeneration = core.runtime().generation();
+    CHECK(touch(InputKind::touch_down, 140, 223));
+    CHECK(touch(InputKind::touch_up, 140, 120));
+    CHECK(core.runtime().generation() == clockGeneration);
+
+    // No move samples or frame ticks are required between down and release.
+    for (const auto app : {"test.tile-00", "system.services", "system.settings"}) {
+        CHECK(core.launch(app, "main") == Error::ok);
+        core.tick();
+        const auto gen = core.runtime().generation();
+        CHECK(core.postInput({InputKind::touch_down, 0, gen, 140, 212, 2, now}) == Error::ok);
+        now += 220;
+        CHECK(core.postInput({InputKind::touch_up, 0, gen, 149, 164, 2, now}) == Error::ok);
+        CHECK(core.nextWake() <= now);
+        core.tick();
+        CHECK(core.runtime().manifest().id == "system.clock");
+    }
+    CHECK(core.launch("system.settings", "main") == Error::ok);
+    core.tick();
+    const auto original = text(core);
+    const auto gen = core.runtime().generation();
+    // Focus changes and a full stroke can arrive in the same input batch.
+    CHECK(core.postInput({InputKind::focus_lost, 0, gen}) == Error::ok);
+    CHECK(core.postInput({InputKind::touch_down, 0, gen, 230, 216}) == Error::ok);
+    CHECK(core.postInput({InputKind::touch_up, 0, gen, 230, 112}) == Error::ok);
+    core.tick();
+    CHECK(core.runtime().generation() == gen);
+    CHECK(touch(InputKind::focus_gained, 0, 0));
+    CHECK(touch(InputKind::touch_down, 230, 216));
+    CHECK(core.runtime().suspend() == Error::ok);
+    CHECK(core.runtime().resume() == Error::ok);
+    CHECK(touch(InputKind::touch_up, 230, 112));
+    CHECK(core.runtime().generation() == gen);
+    CHECK(touch(InputKind::touch_down, 230, 216));
+    CHECK(touch(InputKind::touch_move, 230, 132));
+    CHECK(touch(InputKind::touch_up, 230, 216));
+    frames(1);
+    CHECK(text(core) == original); // A reversed swipe cannot toggle Reduce motion.
+    CHECK(touch(InputKind::touch_down, 230, 216));
+    CHECK(touch(InputKind::touch_up, 230, 169)); // 47 px.
+    CHECK(touch(InputKind::touch_down, 230, 211));
+    CHECK(touch(InputKind::touch_up, 230, 100)); // Outside the 28 px band.
+    CHECK(touch(InputKind::touch_down, 230, 216));
+    CHECK(touch(InputKind::touch_up, 162, 156)); // Not predominantly vertical.
+    CHECK(touch(InputKind::touch_down, 230, 216));
+    CHECK(touch(InputKind::touch_move, 185, 207));
+    CHECK(touch(InputKind::touch_up, 230, 120)); // A horizontal drag already belongs to the app.
+    CHECK(text(core) == original);
+
+    CHECK(touch(InputKind::touch_down, 230, 216, 2));
+    CHECK(touch(InputKind::touch_up, 230, 112, 1));
+    CHECK(touch(InputKind::touch_cancel, 230, 112, 2));
+    CHECK(touch(InputKind::touch_up, 230, 112, 2));
+    CHECK(touch(InputKind::touch_down, 170, 143));
+    CHECK(touch(InputKind::touch_down, 230, 216, 2));
+    CHECK(touch(InputKind::touch_up, 230, 112, 2));
+    CHECK(touch(InputKind::touch_cancel, 170, 143));
+    CHECK(core.runtime().generation() == gen);
+    CHECK(touch(InputKind::touch_down, 230, 216));
+    CHECK(touch(InputKind::focus_lost, 0, 0));
+    CHECK(touch(InputKind::focus_gained, 0, 0));
+    CHECK(touch(InputKind::touch_up, 230, 112));
+    CHECK(text(core) == original);
+
+    // A modal takes ownership, including any gesture already in flight.
+    CHECK(touch(InputKind::touch_down, 230, 216));
+    pairing.code = 123456;
+    core.tick();
+    CHECK(touch(InputKind::touch_up, 230, 112));
+    CHECK(touch(InputKind::touch_down, 140, 214));
+    CHECK(touch(InputKind::touch_up, 140, 112));
+    CHECK(core.runtime().manifest().id == "system.settings" && text(core) != original);
+    pairing.code = -1;
+    frames(2);
+    CHECK(text(core) == original);
+
+    // If only one slot remains, replay must not leave a lone down in the Lua queue.
+    for (int i = 0; i < 15; ++i)
+        CHECK(core.postInput({InputKind::focus_gained, 0, gen}) == Error::ok);
+    CHECK(core.postInput({InputKind::touch_down, 0, gen, 230, 216}) == Error::ok);
+    CHECK(core.postInput({InputKind::touch_up, 0, gen, 230, 216}) == Error::quota_exceeded);
+    CHECK(core.postInput({InputKind::focus_gained, 0, gen}) == Error::ok);
+    core.tick();
+    CHECK(touch(InputKind::touch_down, 230, 216));
+    CHECK(core.launch("system.launcher", "main") == Error::ok);
+    CHECK(core.postInput({InputKind::touch_up, 0, gen, 230, 112}) == Error::stale_handle);
+    CHECK(touch(InputKind::touch_up, 230, 112));
+    CHECK(core.runtime().manifest().id == "system.launcher");
+
     // A user-installed package follows every factory tile, outside the initial window.
     // Its claimed role cannot inherit a localized factory label or survive removal.
     CHECK(core.launch("system.launcher", "main") == Error::ok);
@@ -312,6 +451,6 @@ int main(int argc, char **argv) {
     CHECK(core.packages().remove(id) == Error::ok);
     core.tick();
     CHECK(text(core).find("Hostile") == std::string::npos);
-    std::cout << "Animated boot, edge tracking/cancellation/reversal, touch tiles, inertial "
-                 "scrolling, settings and reduced motion passed\n";
+    std::cout << "Animated boot, edge tracking/cancellation/reversal, home swipe, touch tiles, "
+                 "inertial scrolling, settings and reduced motion passed\n";
 }

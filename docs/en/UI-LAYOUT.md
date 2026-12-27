@@ -20,18 +20,19 @@ Cards start 12 px from the edge. The palette uses `theme.surface` for cards,
   above the time. The bar at the right edge marks where the launcher slides in.
   Swipe left anywhere to open Apps. Reverse quickly to the
   right before lifting your finger to cancel.
-- **Apps.** Scroll vertically and tap a tile to launch it. Two full rows of
-  two tiles fit below the header. Six recycled slots cover the parts of
-  three rows that can appear during scrolling. A lone final tile spans both
-  columns. Back returns to the clock.
-- **Settings.** Tap the Bluetooth, language or Reduce motion row to toggle
-  its value. A label replaces the Bluetooth switch when unavailable. The
-  − and + buttons adjust the UTC offset in 15-minute steps from −12:00 to
-  +14:00. The corresponding button becomes inactive at each limit. Lifting
-  your finger over the neighbouring button cancels the change. Back returns
-  to the clock.
-- **Reduce motion.** The panel and list still follow your finger. On release
-  the transition finishes immediately and scrolling stops without inertia.
+- **Home.** Swipe up from the bottom edge of an app to return to the selected
+  watchface. Start higher to scroll a list. This gesture cannot dismiss
+  system confirmation prompts.
+- **Apps.** The built-in clock is already on the home screen. One or two apps
+  each get a full-width tile. Three or more use two columns with a lone final
+  tile spanning both. Scroll up to see the fifth and subsequent apps.
+- **Settings.** Tap the globe and language code to switch between English and
+  Russian. Seconds enables a seconds display on the built-in clock. Bluetooth
+  can be toggled when available. The − and + buttons adjust the UTC offset
+  in 15-minute steps from −12:00 to +14:00. Each button becomes inactive at
+  its limit. Lifting your finger over the other button cancels the change.
+- **Reduce motion.** The clock stays still until you release your finger,
+  then Apps opens immediately. Lists scroll without inertia or overscroll.
   The power-on screen shows the complete mark from the start.
 - **Services.** Tap a row to open [service controls](BACKGROUND-SERVICES.md).
   Back returns to the list, then to Apps.

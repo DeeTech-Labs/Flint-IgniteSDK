@@ -6,7 +6,7 @@ local function clamp(x,a,b) return x<a and a or x>b and b or x end
 local p,v,target,limit=0,0,0,0
 local count=0
 local finger,x0,y0,origin,last_y,last_at,motion_at
-local pressed=-1
+local pressed,reduced=-1,false
 local draw,activate
 
 local function seek(y)
@@ -22,7 +22,10 @@ end
 local function hit(x,y)
     if y<56 then return x<58 and -2 or -1 end
     if y>=56+viewport or x<8 or x>=272 then return -1 end
-    local left=(p//1000+y-56)//pitch*2
+    local row=(p//1000+y-56)//pitch
+    if row<0 then return -1 end
+    if count<=2 then return row<count and row or -1 end
+    local left=row*2
     return (x<140 or left+1==count) and left or left+1
 end
 
@@ -33,6 +36,7 @@ local function touch(kind,x,y,id,at)
         finger,x0,y0,origin=id,x,y,p
         last_y,last_at,motion_at=y,at,at
         pressed=hit(x,y)
+        reduced=ignite.read('system.settings.read','reduce_motion')=='1'
         v=0
         ignite.schedule(0)
         draw()
@@ -40,9 +44,10 @@ local function touch(kind,x,y,id,at)
         local tap=pressed~=-1 and abs(y-y0)+abs(x-x0)<=8 and hit(x,y)==pressed
         if kind=='touch_move' and not tap then
             pressed=-1
-            if y0>=56 then
+            if y0>=56 and limit>0 then
                 p=origin-(y-y0)*1000
-                if p<0 then p=p//5 elseif p>limit then p=limit+(p-limit)//5 end
+                if reduced then p=clamp(p,0,limit)
+                elseif p<0 then p=p//5 elseif p>limit then p=limit+(p-limit)//5 end
                 if at>last_at and y~=last_y then
                     v=(v+clamp((last_y-y)*1000000//(at-last_at),-1800000,1800000))//2
                     motion_at=at
@@ -57,7 +62,7 @@ local function touch(kind,x,y,id,at)
             if tap then
                 draw()
                 if index==-2 then ignite.action('role','clock') else activate(index) end
-            elseif ignite.read('system.settings.read','reduce_motion')=='1' then
+            elseif reduced or limit==0 then
                 seek(p)
             else
                 if at-motion_at>80 then v=0 end

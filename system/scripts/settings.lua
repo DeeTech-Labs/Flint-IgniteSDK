@@ -13,6 +13,9 @@ local function label(key)
 end
 
 local on, off = label('on'), label('off')
+local russian = label('language_code') == 'ru'
+ignite.value('language', russian and 'RU' or 'EN')
+ignite.value('seconds_label', russian and 'Секунды' or 'Seconds')
 local pointer, selected, start_x, start_y
 local ble, offset
 
@@ -29,6 +32,7 @@ local function paint()
     ignite.set(ui.back_button, 'color', selected == 'back' and pressed or surface)
     ignite.set(ui.radio_card, 'color', selected == 'ble_toggle' and pressed or surface)
     ignite.set(ui.language_card, 'color', selected == 'language' and pressed or surface)
+    ignite.set(ui.seconds_card, 'color', selected == 'seconds' and pressed or surface)
     ignite.set(ui.motion_card, 'color', selected == 'motion' and pressed or surface)
     local minus, plus = selected == 'offset_down', selected == 'offset_up'
     ignite.set(ui.minus, 'color', minus and accent or background)
@@ -49,6 +53,7 @@ local function refresh()
     if ble then
         toggle(ui.radio_track, ui.radio_thumb, ui.radio_value, 'radio', read('ble_enabled', '0') == '1')
     end
+    toggle(ui.seconds_track, ui.seconds_thumb, ui.seconds_value, 'seconds', read('show_seconds', '0') == '1')
     toggle(ui.motion_track, ui.motion_thumb, ui.motion_value, 'motion', read('reduce_motion', '0') == '1')
     offset = read('utc_offset_minutes', 0)
     local absolute = offset < 0 and -offset or offset
@@ -61,7 +66,11 @@ end
 
 local function hit(x, y)
     if x < 0 or y < 0 then return nil end
-    if y < 56 then return x < 58 and 'back' or nil end
+    if y < 56 then
+        if x < 58 then return 'back' end
+        if x >= 188 and x < 272 then return 'language' end
+        return nil
+    end
     if x < 12 or x >= 268 then return nil end
     if y < 100 then return ble and 'ble_toggle' or nil end
     if y < 144 then
@@ -69,7 +78,7 @@ local function hit(x, y)
         if x >= 203 and x < 253 and offset < 840 then return 'offset_up' end
         return nil
     end
-    if y < 188 then return 'language' end
+    if y < 188 then return 'seconds' end
     if y < 232 then return 'motion' end
 end
 

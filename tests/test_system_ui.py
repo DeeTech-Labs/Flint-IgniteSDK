@@ -14,11 +14,11 @@ with tempfile.TemporaryDirectory() as directory:
     for source in (ROOT / 'system').glob('*.json'):
         (factory / (source.stem + '.ignit')).write_bytes(compile_project(
             json.loads(source.read_text(encoding='utf-8')), source.parent))
-    # Install two real examples as user apps. These short titles and bundled icons
-    # belong only to the test catalog, not the Spark factory image.
+    # Two example apps and an installed watchface exercise the user catalog.
+    # The short titles and bundled icons are test fixtures only.
     for example, title, icon in (
             ('pc-monitor', 'Монитор', ROOT / 'examples/icons/main.png'),
-            ('counter', 'Счётчик', ROOT / 'system/assets/clock.png')):
+            ('counter', 'Счётчик', ROOT / 'system/assets/services.png')):
         fixture = root / example
         shutil.copytree(ROOT / 'examples' / example, fixture)
         shutil.copyfile(icon, fixture / 'menu.png')
@@ -29,6 +29,15 @@ with tempfile.TemporaryDirectory() as directory:
                                  'representation': 'INDEX8'}]
         project['components'][0]['capabilities'] |= 2
         (root / f'{example}.ignit').write_bytes(compile_project(project, fixture))
+    face = json.loads((ROOT / 'system/clock.json').read_text(encoding='utf-8'))
+    face.update(id='test.watchface', name='Циферблат', publisher='tests')
+    ui = face['components'][0]['ui']
+    # User watchfaces use the public time binding independently of the factory seconds option.
+    ui[:] = [node for node in ui if node.get('text') != '${clock.seconds}']
+    for node in ui:
+        if node.get('text') == '${clock.minutes}':
+            node['text'] = '${time.read}'
+    (root / 'watchface.ignit').write_bytes(compile_project(face, ROOT / 'system'))
     subprocess.run([sys.argv[1], str(root / 'store'), str(factory), sys.argv[2],
                     str(root)], check=True)
 
@@ -107,15 +116,16 @@ with tempfile.TemporaryDirectory() as directory:
     subprocess.run([sys.argv[1], str(root / 'stress-store'), str(factory),
                     str(Path(sys.argv[2]) / 'stress')], check=True)
 
-    # Launcher is excluded from its own catalogue; a widget clock and no Settings yield zero apps.
+    # A stock clock remains available as the home screen even when the menu is empty.
     empty = root / 'empty-factory'
     empty.mkdir()
     for source in (ROOT / 'system').glob('*.json'):
-        if source.stem == 'settings':
+        if source.stem in ('settings', 'services'):
             continue
         project = json.loads(source.read_text(encoding='utf-8'))
-        if source.stem == 'clock':
-            project['components'][0]['type'] = 'widget'
         (empty / (source.stem + '.ignit')).write_bytes(compile_project(project, source.parent))
     subprocess.run([sys.argv[1], str(root / 'empty-store'), str(empty),
                     str(Path(sys.argv[2]) / 'empty')], check=True)
+    shutil.copyfile(factory / 'settings.ignit', empty / 'settings.ignit')
+    subprocess.run([sys.argv[1], str(root / 'single-store'), str(empty),
+                    str(Path(sys.argv[2]) / 'single')], check=True)

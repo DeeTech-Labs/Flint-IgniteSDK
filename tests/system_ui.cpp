@@ -1,5 +1,6 @@
 #include "spark_screen.h"
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <flint/core.h>
 #include <fstream>
@@ -35,32 +36,47 @@ static int menuFrame(Core &core, int count, int first, const std::filesystem::pa
     FlintRender::Scene scene;
     CHECK(core.scene(scene) == Error::ok && scene.valid);
     int cards = 0, icons = 0, labels = 0, scrollbars = 0;
+    const int columns = count <= 2 ? 1 : 2;
+    const auto wide = [&](int i) { return columns == 1 || (count % 2 && first + i == count - 1); };
+    bool countShown = false, headerShown = false, backShown = false;
     for (unsigned i = 0; i < scene.count; ++i) {
         const auto &op = scene.ops[i];
         if (op.kind == FlintRender::Rounded && op.w == 3)
             ++scrollbars;
+        if (op.kind == FlintRender::Rounded && op.h == 38)
+            backShown = op.x == 14 && op.y == 10 && op.w == 38;
+        if (op.kind == FlintRender::Text && op.y < 56 && op.length) {
+            const auto bounds = FlintRender::bounds(scene, op);
+            CHECK(bounds.y >= 0 && bounds.y + bounds.h <= 56);
+            const std::string_view text(
+                reinterpret_cast<const char *>(scene.data + op.offset), op.length);
+            if (text == std::to_string(count))
+                countShown = bounds.x >= 210 && bounds.x + bounds.w <= 260;
+            else
+                headerShown = bounds.x >= 56 && bounds.x + bounds.w <= 210;
+        }
         if (op.kind == FlintRender::Rounded && op.h == 82) {
-            const bool wide = count % 2 && first + cards == count - 1;
-            CHECK(op.x == 12 + 132 * (cards % 2) && op.y == 56 + 88 * (cards / 2));
-            CHECK(op.w == (wide ? 256 : 124));
+            CHECK(op.x == 12 + 132 * (cards % columns) && op.y == 56 + 88 * (cards / columns));
+            CHECK(op.w == (wide(cards) ? 256 : 124));
             ++cards;
         }
         if (op.kind == FlintRender::CatalogIcon) {
-            const bool wide = count % 2 && first + icons == count - 1;
             CHECK(op.extra == first + icons + 1);
-            CHECK(op.x == (wide ? 116 : 50 + 132 * (icons % 2)));
-            CHECK(op.y == 61 + 88 * (icons / 2) && op.w == 48 && op.h == 48);
+            CHECK(op.x == (wide(icons) ? 116 : 50 + 132 * (icons % columns)));
+            CHECK(op.y == 61 + 88 * (icons / columns) && op.w == 48 && op.h == 48);
             ++icons;
         }
         if (op.kind == FlintRender::Text && op.y >= 56) {
             const auto bounds = FlintRender::bounds(scene, op);
-            const bool wide = count % 2 && first + labels == count - 1;
-            const int x = 12 + 132 * (labels % 2), y = 56 + 88 * (labels / 2);
-            CHECK(op.length && bounds.x >= x && bounds.x + bounds.w <= x + (wide ? 256 : 124));
+            const int x = 12 + 132 * (labels % columns), y = 56 + 88 * (labels / columns);
+            const int width = wide(labels) ? 256 : 124;
+            CHECK(op.length && bounds.x >= x && bounds.x + bounds.w <= x + width);
+            CHECK(std::abs(bounds.x * 2 + bounds.w - (x * 2 + width)) <= 2);
             CHECK(bounds.y >= y + 53 && bounds.y + bounds.h <= y + 82);
             ++labels;
         }
     }
+    CHECK(backShown && headerShown && countShown);
     CHECK(cards == std::min(count - first, 4) && icons == cards && labels == cards);
     CHECK(scrollbars == (count > 4 ? 2 : 0));
     CHECK(preview(core, scene, path));
@@ -77,11 +93,13 @@ static int checkMenu(Core &core, uint64_t &now, const std::filesystem::path &exa
         return result == Error::ok && core.lastLogicError() == Error::ok;
     };
     CHECK(core.launch("system.launcher", "main") == Error::ok);
-    for (int count : {3, 4, 5}) {
+    constexpr const char *fixtures[] = {"pc-monitor.ignit", "counter.ignit", "watchface.ignit"};
+    const int firstCount = examples.empty() ? 1 : 2, lastCount = examples.empty() ? 1 : 5;
+    for (int count = firstCount; count <= lastCount; ++count) {
         if (count == 4)
             CHECK(input(InputKind::focus_lost));
-        if (count > 3) {
-            const auto source = examples / (count == 4 ? "pc-monitor.ignit" : "counter.ignit");
+        if (count > 2) {
+            const auto source = examples / fixtures[count - 3];
             std::filesystem::copy_file(source, core.packages().staging());
             std::string id;
             CHECK(core.packages().commit(core.packages().staging(), id) == Error::ok);
@@ -95,10 +113,17 @@ static int checkMenu(Core &core, uint64_t &now, const std::filesystem::path &exa
             return true;
         });
         CHECK(int(apps.size()) == count);
-        if (count == 3) {
+        CHECK(std::find(apps.begin(), apps.end(), "system.clock") == apps.end());
+        if (count == 5)
+            CHECK(std::find(apps.begin(), apps.end(), "test.watchface") != apps.end());
+        if (count == 1) {
+            CHECK(input(InputKind::touch_down, 220, 185));
+            CHECK(input(InputKind::touch_up, 220, 185));
+            CHECK(core.runtime().manifest().id == "system.launcher");
+        } else if (count == 2) {
             // The first down can precede Core's initial catalog notification.
-            CHECK(input(InputKind::touch_down, 70, 92));
-            CHECK(input(InputKind::touch_up, 70, 92));
+            CHECK(input(InputKind::touch_down, 220, 92));
+            CHECK(input(InputKind::touch_up, 220, 92));
             CHECK(core.runtime().manifest().id == apps.front());
             CHECK(core.launch("system.launcher", "main") == Error::ok);
         }
@@ -109,6 +134,13 @@ static int checkMenu(Core &core, uint64_t &now, const std::filesystem::path &exa
             CHECK(input(InputKind::focus_gained));
         const auto name = "ru-apps-" + std::to_string(count);
         CHECK(menuFrame(core, count, 0, output / (name + ".ppm")) == 0);
+        if (count == 3) {
+            // The right half of the first row now opens the second tile.
+            CHECK(input(InputKind::touch_down, 220, 92));
+            CHECK(input(InputKind::touch_up, 220, 92));
+            CHECK(core.runtime().manifest().id == apps[1]);
+            CHECK(core.launch("system.launcher", "main") == Error::ok);
+        }
         CHECK(input(InputKind::touch_down, 220, 185));
         CHECK(input(InputKind::touch_move, 220, 97));
         CHECK(input(InputKind::touch_up, 220, 97));
@@ -119,14 +151,15 @@ static int checkMenu(Core &core, uint64_t &now, const std::filesystem::path &exa
         }
         const int first = count == 5 ? 2 : 0;
         CHECK(menuFrame(core, count, first, output / (name + "-swipe.ppm")) == 0);
+        const int lastY = count == 1 ? 97 : 185;
         // A slip outside the tap tolerance must stay cancelled even after returning.
-        CHECK(input(InputKind::touch_down, 220, 185));
-        CHECK(input(InputKind::touch_move, 200, 185));
-        CHECK(input(InputKind::touch_up, 220, 185));
+        CHECK(input(InputKind::touch_down, 220, lastY));
+        CHECK(input(InputKind::touch_move, 200, lastY));
+        CHECK(input(InputKind::touch_up, 220, lastY));
         CHECK(core.runtime().manifest().id == "system.launcher");
-        // For odd counts the last card covers both columns.
-        CHECK(input(InputKind::touch_down, 220, 185));
-        CHECK(input(InputKind::touch_up, 220, 185));
+        // The last card covers both columns for small menus and odd counts.
+        CHECK(input(InputKind::touch_down, 220, lastY));
+        CHECK(input(InputKind::touch_up, 220, lastY));
         CHECK(core.runtime().manifest().id == apps.back());
         CHECK(core.launch("system.launcher", "main") == Error::ok);
         for (int i = 1; i < count; ++i)
@@ -188,9 +221,9 @@ int main(int argc, char **argv) {
                     std::string_view(app) == "launcher") {
                     const std::string content(
                         reinterpret_cast<const char *>(scene.data), scene.used);
-                    if (content.find(std::string_view(locale) == "ru"
-                                ? "Пока пусто"
-                                : "No apps yet") == std::string::npos)
+                    const auto hint =
+                        std::string_view(locale) == "ru" ? "Пока пусто" : "No apps yet";
+                    if (content.find(hint) == std::string::npos)
                         return false;
                 }
                 for (unsigned i = 0; i < scene.count; ++i) {
@@ -215,7 +248,8 @@ int main(int argc, char **argv) {
                     const std::string content(
                         reinterpret_cast<const char *>(scene.data), scene.used);
                     const bool russian = std::string_view(locale) == "ru";
-                    if (content.find(russian ? "Настройки" : "Settings") == std::string::npos ||
+                    if (content.find(russian ? "Часы" : "Clock") != std::string::npos ||
+                        content.find(russian ? "Настройки" : "Settings") == std::string::npos ||
                         content.find(russian ? "Службы" : "Services") == std::string::npos)
                         return false;
                 }
@@ -229,10 +263,20 @@ int main(int argc, char **argv) {
                 epoch.n(1793740000, 8);
                 CHECK(request(Method::time_set, epoch) == Error::ok);
                 CHECK(render("-synced"));
+                Writer enable, disable;
+                enable.text("show_seconds");
+                enable.text("1");
+                CHECK(request(Method::settings_set, enable) == Error::ok);
+                CHECK(render("-seconds"));
+                disable.text("show_seconds");
+                disable.text("0");
+                CHECK(request(Method::settings_set, disable) == Error::ok);
             }
         }
     }
     if (argc == 5)
         CHECK(checkMenu(core, now, argv[4], argv[3]) == 0);
+    else if (std::filesystem::path(argv[3]).filename() == "single")
+        CHECK(checkMenu(core, now, {}, std::filesystem::path(argv[3]).parent_path()) == 0);
     std::cout << "System UI: safe geometry, localized bindings and raster previews passed\n";
 }

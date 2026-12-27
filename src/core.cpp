@@ -244,7 +244,7 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
                 runtime_.component().role != Role::settings)
                 return Error::permission_denied;
             if (value != "ble_toggle" && value != "offset_up" && value != "offset_down" &&
-                value != "language" && value != "motion")
+                value != "language" && value != "motion" && value != "seconds")
                 return Error::invalid_argument;
         } else if (key == "role") {
             if (value != "clock" && value != "launcher" && value != "settings")
@@ -323,9 +323,20 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
     const auto found = values->find(key);
     return found == values->end() ? Error::source_unavailable : reply.assign(found->second);
 }
+static bool isSystemClock(const Runtime &runtime) {
+    return runtime.component().type == Component::watchface &&
+        runtime.manifest().id == "system.clock" && runtime.component().id == "main";
+}
+bool Core::clockShowsSeconds() const {
+    if (presentation_ || runtime_.state() != State::active || !isSystemClock(runtime_))
+        return false;
+    const auto it = settings_.find("show_seconds");
+    return it != settings_.end() && it->second == "1";
+}
 uint64_t Core::nextWake() const {
     const auto at = platform_.monotonic();
-    if (install_ || operationDirty_ || (edge_ && edge_->dirty) || !events_.empty())
+    if (!pendingUiAction_.empty() || install_ || operationDirty_ || (edge_ && edge_->dirty) ||
+        !events_.empty())
         return at;
     auto next = std::min({runtime_.nextWake(), sensors_.nextWake(foregroundBinding_.key),
         backgroundNextWake(), systemNext_, nextEpochSave_, startupUntil_, operationUntil_});
@@ -340,9 +351,11 @@ uint64_t Core::nextWake() const {
     if (boundProvider_ && boundAt_ <= UINT64_MAX - CompanionTtlMs)
         next = std::min(next, boundAt_ + CompanionTtlMs);
     if (epoch_ && at >= base_) {
-        const auto minuteDelay = (60 - now() % 60) * 1000 - (at - base_) % 1000;
-        if (minuteDelay <= UINT64_MAX - at)
-            next = std::min(next, at + minuteDelay);
+        const auto elapsed = at - base_;
+        const auto period = clockShowsSeconds() ? 1u : 60u;
+        const auto delay = (period - (epoch_ + elapsed / 1000) % period) * 1000 - elapsed % 1000;
+        if (delay <= UINT64_MAX - at)
+            next = std::min(next, at + delay);
     }
     if (companion_.valid && companion_.at <= UINT64_MAX - 10000)
         next = std::min(next, companion_.at + 10000);
@@ -427,6 +440,8 @@ Error Core::begin() {
     }
     if (!settings_.contains("reduce_motion"))
         settings_["reduce_motion"] = "0";
+    if (!settings_.contains("show_seconds"))
+        settings_["show_seconds"] = "0";
     if ((platform_.capabilities & CapBlePolicy) && platform_.ble_check && platform_.ble_apply) {
         if (settings_["ble_enabled"] != "0")
             settings_["ble_enabled"] = "1";
@@ -858,10 +873,10 @@ bool Core::tick() {
         logicDirty = true;
     }
     backgroundTick(platform_.monotonic());
-    const auto minute = now() / 60;
-    if (minute != renderedMinute_) {
-        renderedMinute_ = minute;
-        events_.post({1, minute, runtime_.generation()});
+    const auto time = now() / (clockShowsSeconds() ? 1 : 60);
+    if (time != renderedTime_) {
+        renderedTime_ = time;
+        events_.post({1, time, runtime_.generation()});
     }
     if (companion_.valid &&
         (companion_.consumerGeneration != runtime_.consumerGeneration() ||
@@ -881,14 +896,24 @@ bool Core::tick() {
     return dirty;
 }
 const Values &Core::bindings() {
-    const auto minute = now() / 60;
+    const auto epoch = now();
+    const auto minute = epoch / 60;
     const bool metrics = companion_.valid &&
         companion_.consumerGeneration == runtime_.consumerGeneration() &&
         platform_.monotonic() - companion_.at < 10000 &&
         canReceiveMetrics(companion_.providerSession);
     if (!bindingsDirty_ && bindingsRuntime_ == runtime_.generation() && bindingsMinute_ == minute &&
-        bindingsCatalog_ == packages_.revision() && bindingsMetrics_ == metrics)
+        bindingsCatalog_ == packages_.revision() && bindingsMetrics_ == metrics) {
+        // Keep all minute-scoped bindings, including the locale, across second ticks.
+        if (epoch && clockShowsSeconds()) {
+            auto seconds = bindings_.find("clock.seconds");
+            if (seconds != bindings_.end() && seconds->second.size() == 8) {
+                seconds->second[6] = char('0' + epoch % 60 / 10);
+                seconds->second[7] = char('0' + epoch % 10);
+            }
+        }
         return bindings_;
+    }
     if (edge_)
         edge_->targetRendered = false;
     bindingsDirty_ = false;
@@ -904,7 +929,6 @@ const Values &Core::bindings() {
             [&](const Declaration &d) { return d.permission == permission; });
     };
     if (declares("time.read")) {
-        const auto epoch = now();
         if (epoch) {
             int offset = 0;
             const auto setting = settings_.find("utc_offset");
@@ -929,6 +953,16 @@ const Values &Core::bindings() {
             values.emplace("time.date", localized == locale_.end()
                     ? std::string_view("Sync time in Flare")
                     : std::string_view(localized->second));
+        }
+        if (isSystemClock(runtime_)) {
+            // The existing time.read binding remains HH:MM for every consumer.
+            const bool seconds = clockShowsSeconds();
+            const auto &time = values.at("time.read");
+            values.emplace("clock.minutes", seconds ? "" : time);
+            char full[9]{};
+            if (seconds)
+                std::snprintf(full, sizeof(full), "%.5s:%02u", time.c_str(), unsigned(epoch % 60));
+            values.emplace("clock.seconds", seconds && !epoch ? "--:--:--" : full);
         }
     }
     if (declares("system.info"))
@@ -1708,7 +1742,7 @@ Frame Core::handle(const Frame &request, Session &session) {
                 error = systemSetting(key, value);
                 break;
             }
-            if (key == "reduce_motion") {
+            if (key == "reduce_motion" || key == "show_seconds") {
                 if (value != "0" && value != "1") {
                     fail(Error::invalid_argument);
                     break;
