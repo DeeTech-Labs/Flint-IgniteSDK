@@ -179,7 +179,7 @@ class Core {
         int64_t position{280000}, springVelocity{};
         int pointer{-1}, startX{}, origin{280}, offset{280}, from{280}, targetX{280}, lastX{},
             velocity{};
-        bool ready{}, settling{}, commit{}, dirty{};
+        bool ready{}, targetRendered{}, settling{}, commit{}, dirty{};
     };
     std::unique_ptr<EdgeNavigation> edge_;
     std::optional<InputEvent> clockContact_;
@@ -225,8 +225,17 @@ class Core {
     Principal metricPrincipal_{};
     uint64_t metricRuntime_{~uint64_t(0)}, metricCatalog_{~uint64_t(0)};
     bool metricIdentityValid_{}, metricFactory_{};
+    struct LauncherRow {
+        std::string name, target;
+        Role label{};
+    };
+    // Six visible cells plus one row of lookahead. No manifests or launch authority.
+    std::array<LauncherRow, 8> launcherRows_;
+    uint32_t launcherFirst_{}, launcherCount_{};
     std::string launcher_;
     uint64_t launcherCatalog_{~uint64_t(0)};
+    void prepareLauncher(
+        uint32_t first, const std::function<void(const Installed &)> &onPackage = {});
     bool canReceiveMetrics(uint64_t providerSession = 0);
     Error receiveMetrics(Reader &input, const Session &session);
     Values bindings_;

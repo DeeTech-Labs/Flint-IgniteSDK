@@ -61,7 +61,10 @@ Error Core::edgeInput(InputEvent event) {
         }
         edge_->generation = runtime_.generation();
         Installed launcher;
-        if (packages_.locate("system.launcher", launcher) == Error::ok && launcher.factory) {
+        File file;
+        Package package;
+        if (packages_.locate("system.launcher", launcher, file, package) == Error::ok &&
+            launcher.factory) {
             edge_->preview.availableMemory(platform_.available_memory);
             edge_->host = {this, {2, runtime_.consumerGeneration() + 1}, 0, false, false, true};
             edge_->preview.host({&edge_->host,
@@ -78,8 +81,9 @@ Error Core::edgeInput(InputEvent event) {
                     return static_cast<HostBinding *>(context)->core->platform_.monotonic();
                 },
                 true});
-            edge_->ready = edge_->preview.launch(launcher, "main", platform_.memory,
-                               platform_.capabilities) == Error::ok;
+            edge_->ready =
+                edge_->preview.launchValidated(file, package, std::move(launcher.manifest), "main",
+                    platform_.memory, platform_.capabilities) == Error::ok;
         }
     }
     auto &edge = *edge_;
@@ -186,10 +190,14 @@ bool Core::edgeTick() {
 }
 Error Core::edgeRender(FlintRender::Scene &scene) {
     auto &edge = *edge_;
-    auto error = runtime_.render(bindings(), edge.source);
+    const auto &values = bindings();
+    auto error = runtime_.render(values, edge.source);
     if (error != Error::ok)
         return error;
-    if (!edge.ready || edge.preview.render(bindings(), edge.target) != Error::ok) {
+    // The preview never ticks. Only a change to its bindings requires another render.
+    if (edge.ready && !edge.targetRendered)
+        edge.targetRendered = edge.preview.render(values, edge.target) == Error::ok;
+    if (!edge.targetRendered) {
         edge.target = {};
         FlintRender::rect(edge.target, 0, 0, 280, 240, 0xfffd);
         const auto title = locale_.find("launcher");

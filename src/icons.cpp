@@ -1,5 +1,34 @@
 #include <flint/icons.h>
 namespace flint {
+namespace {
+// Batch adjacent whole rows without retaining pixels between draw calls or
+// reading outside the requested clip. The decoder owns the row and palette.
+struct IconRows {
+    const Package::View &view;
+    std::array<uint8_t, IconSize * 3 * 4> bytes; // 4 RGB565+A8, 12 INDEX8 or 24 A4 rows
+    uint32_t stride{}, limit{}, begin{}, end{};
+    explicit IconRows(const Package::View &source) : view(source) {}
+    bool read(uint32_t offset, std::span<uint8_t> output) {
+        if (!stride || output.size() != stride || output.size() > bytes.size())
+            return view.read(offset, output) == Error::ok;
+        if (offset > limit || output.size() > limit - offset)
+            return false;
+        if (offset < begin || offset + output.size() > end) {
+            begin = offset;
+            end = begin + std::min<uint32_t>(limit - begin, bytes.size());
+            if (view.read(begin, std::span(bytes).first(end - begin)) != Error::ok)
+                return false;
+        }
+        std::copy_n(bytes.data() + (offset - begin), output.size(), output.data());
+        return true;
+    }
+    Source source() {
+        return {this, view.info().size, [](void *context, uint32_t offset, std::span<uint8_t> out) {
+                    return static_cast<IconRows *>(context)->read(offset, out);
+                }};
+    }
+};
+} // namespace
 void drawDefaultIcon(FlintRender::Canvas &canvas, const FlintRender::Op &op) {
     canvas.fill(op.x, op.y, op.w, op.h, op.color);
     const uint16_t ink = ((op.color >> 5) & 63) > 32 ? 0 : 0xffff;
@@ -7,7 +36,7 @@ void drawDefaultIcon(FlintRender::Canvas &canvas, const FlintRender::Op &op) {
         for (int x = 0; x < 2; ++x)
             canvas.fill(op.x + 10 + x * 16, op.y + 10 + y * 16, 12, 12, ink, 2);
 }
-void IconCache::clear() {
+void IconCache::clearSlots() {
     ++generation_;
     for (auto &slot : slots_) {
         slot.package.close();
@@ -17,20 +46,61 @@ void IconCache::clear() {
         slot.valid = false;
     }
     next_ = 0;
+}
+void IconCache::clear() {
+    clearSlots();
+    locations_ = {};
     revision_ = UINT64_MAX;
+}
+void IconCache::remember(uint64_t revision, uint32_t index, const Installed &installed) {
+    if (revision_ != revision) {
+        clear();
+        revision_ = revision;
+    }
+    auto &location = locations_[index % locations_.size()];
+    location.path = installed.path;
+    location.icons = installed.manifest.icons;
+    location.index = index;
+}
+const IconCache::Location &IconCache::resolve(PackageManager &packages, uint32_t index) {
+    auto &location = locations_[index % locations_.size()];
+    if (location.index != index) {
+        // A direct renderer or a cold catalog may not have populated this window.
+        // Resolve adjacent cells in the same visit, opening icon files only on draw.
+        location = {};
+        uint32_t current = 0;
+        packages.visit([&](const Installed &installed) {
+            for (const auto &component : installed.manifest.components) {
+                if (!launcherApp(installed, component))
+                    continue;
+                if (current >= index)
+                    remember(packages.revision(), current, installed);
+                if (++current == index + locations_.size())
+                    return false;
+            }
+            return true;
+        });
+    }
+    return location;
 }
 void IconCache::synchronize(uint64_t revision, uint64_t owner, bool themed, bool dark) {
     const unsigned mode = unsigned(themed) | (unsigned(dark) << 1);
-    if (revision_ != revision || mode_ != mode || owner_ != owner) {
+    if (revision_ != revision) {
         clear();
         revision_ = revision;
-        mode_ = mode;
-        owner_ = owner;
-    }
+    } else if (mode_ != mode || owner_ != owner)
+        clearSlots();
+    mode_ = mode;
+    owner_ = owner;
 }
 bool IconCache::draw(PackageManager &packages, FlimDecoder &decoder, FlintRender::Canvas &canvas,
     const FlintRender::Op &op, uint64_t owner, bool themed, bool dark) {
     synchronize(packages.revision(), owner, themed, dark);
+    if (!op.extra) {
+        decoder.close();
+        drawDefaultIcon(canvas, op);
+        return false;
+    }
     const uint32_t index = uint32_t(op.extra) - 1;
     Slot *found = nullptr;
     for (auto &slot : slots_)
@@ -38,7 +108,11 @@ bool IconCache::draw(PackageManager &packages, FlimDecoder &decoder, FlintRender
             found = &slot;
             break;
         }
-    if (!found) {
+    bool mask = false;
+    bool ready;
+    if (found)
+        ready = found->valid && found->file.unchanged();
+    else {
         found = &slots_[next_];
         next_ = (next_ + 1) % slots_.size();
         found->package.close();
@@ -46,37 +120,31 @@ bool IconCache::draw(PackageManager &packages, FlimDecoder &decoder, FlintRender
         found->view = {};
         found->index = index;
         found->valid = false;
-        uint32_t current = 0;
-        packages.visit([&](const Installed &installed) {
-            for (const auto &component : installed.manifest.components) {
-                if (!launcherApp(installed, component))
-                    continue;
-                if (current++ != index)
-                    continue;
-                const auto id = selectIcon(installed.manifest.icons, themed, dark);
-                if (!id || !found->file.open(installed.path, false) ||
-                    found->package.open(found->file.source()) != Error::ok ||
-                    found->package.view(id, found->view) != Error::ok ||
-                    found->view.info().type != Section::resource ||
-                    decoder.open(imageSource(found->view)) != Error::ok)
-                    return false;
-                const auto &info = decoder.info();
-                const bool mask = themed && installed.manifest.icons.mask;
-                found->valid = info.width == IconSize && info.height == IconSize &&
+        const auto &location = resolve(packages, index);
+        const auto id = selectIcon(location.icons, themed, dark);
+        mask = themed && location.icons.mask;
+        ready = id && found->file.open(location.path, false) &&
+            found->package.open(found->file.source()) == Error::ok &&
+            found->package.view(id, found->view) == Error::ok &&
+            found->view.info().type == Section::resource;
+    }
+    IconRows rows(found->view);
+    bool drawn = false;
+    if (ready && decoder.open(rows.source()) == Error::ok) {
+        const auto &info = decoder.info();
+        if (info.width == IconSize && info.height == IconSize) {
+            rows.stride = info.stride;
+            rows.limit = found->view.info().size;
+            if (!found->valid)
+                found->valid =
                     (mask ? info.format == ImageFormat::a4 : info.format != ImageFormat::a4) &&
                     decoder.validate() == Error::ok && found->file.unchanged();
-                return false;
-            }
-            return true;
-        });
-        if (!found->valid) {
-            found->package.close();
-            found->file.close();
+            const int bottom = std::min(canvas.height, canvas.clip.y + canvas.clip.h);
+            const auto count = std::clamp(bottom - op.y, 0, int(IconSize));
+            rows.limit = info.dataOffset + count * info.stride;
+            drawn = found->valid && decoder.draw(canvas, op) == Error::ok;
         }
     }
-    const bool drawn = found->valid && found->file.unchanged() &&
-        decoder.open(imageSource(found->view)) == Error::ok &&
-        decoder.draw(canvas, op) == Error::ok;
     decoder.close();
     if (drawn)
         return false;

@@ -76,15 +76,65 @@ Core::Core(std::string root, std::string factory, Platform platform)
     runtime_.resources().profilingClock(platform_.microseconds);
     runtime_.availableMemory(platform_.available_memory);
 }
+void Core::prepareLauncher(
+    uint32_t first, const std::function<void(const Installed &)> &onPackage) {
+    const auto revision = packages_.revision();
+    const bool rebuild = onPackage || launcherCatalog_ != revision;
+    if (rebuild)
+        launcher_.clear();
+    else if (first > launcherFirst_ && first - launcherFirst_ == launcherRows_.size())
+        first -= 4; // Keep the previous two rows visible when scrolling one row forward.
+    launcherFirst_ = first;
+    for (auto &item : launcherRows_)
+        item.target.clear();
+    uint32_t index{};
+    bool summaryFull{};
+    packages_.visit([&](const Installed &installed) {
+        if (onPackage)
+            onPackage(installed);
+        const auto &manifest = installed.manifest;
+        for (const auto &component : manifest.components) {
+            // The legacy text binding also lists the launcher itself.
+            if (rebuild && !summaryFull &&
+                (component.type == Component::app || component.type == Component::watchface) &&
+                manifest.id != "system.boot" && manifest.id != "system.operations" &&
+                manifest.id != "system.status") {
+                summaryFull = launcher_.size() + manifest.name.size() >= 170;
+                if (!summaryFull)
+                    launcher_ += manifest.name + "  ";
+            }
+            if (!launcherApp(installed, component))
+                continue;
+            if (index >= first && index - first < launcherRows_.size()) {
+                auto &item = launcherRows_[index - first];
+                item.name = manifest.name;
+                item.target = manifest.id + "/" + component.id;
+                item.label = installed.factory ? component.role : Role::none;
+                icons_.remember(revision, index, installed);
+            }
+            ++index;
+            if (!rebuild && index >= first && index - first == launcherRows_.size())
+                return false;
+        }
+        return true;
+    });
+    if (rebuild) {
+        launcherCount_ = index;
+        launcherCatalog_ = revision;
+    }
+}
 Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
     std::string_view value, AppReply &reply) {
     // Runtime has checked the canonical declaration; this bridge never accepts app-supplied
     // identity.
-    const auto execution = caller(host);
-    if (!execution.manifest || host.closing)
+    // The foreground manifest is already owned by Runtime. Principal resolution is
+    // needed by authorize(), not for reading labels or catalog rows during launch.
+    const auto *source =
+        &host == &foregroundBinding_ ? &runtime_.manifest() : caller(host).manifest;
+    if (!source || host.closing)
         return Error::invalid_state;
-    const auto &manifest = *execution.manifest;
-    if (execution.service) {
+    const auto &manifest = *source;
+    if (host.service) {
         if (service != AppService::time && service != AppService::monotonic &&
             service != AppService::beep && service != AppService::timer)
             return Error::not_supported;
@@ -141,46 +191,39 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
             if (parsed.ec != std::errc{} || parsed.ptr != indexText.data() + indexText.size())
                 return Error::invalid_argument;
         }
-        uint32_t index = 0;
-        std::string result;
-        packages_.visit([&](const Installed &installed) {
-            for (const auto &component : installed.manifest.components) {
-                if (!launcherApp(installed, component))
-                    continue;
-                if (!countOnly && index == wanted) {
-                    result = target ? installed.manifest.id + "/" + component.id
-                                    : uiText(installed.manifest.name, 116);
-                    if (!target && installed.factory) {
-                        const auto label = locale_.find(component.role == Role::clock ? "clock"
-                                : component.role == Role::settings                    ? "settings"
-                                                                                      : "");
-                        if (label != locale_.end())
-                            result = label->second;
-                    }
-                    if (!target)
-                        result = uiText(std::move(result), 116);
-                    if (row) {
-                        const auto targetId = installed.manifest.id + "/" + component.id;
-                        const auto limit = MaxAppString - targetId.size() - 4;
-                        if (result.size() > limit) {
-                            auto end = limit;
-                            while (end && (uint8_t(result[end]) & 0xc0) == 0x80)
-                                --end;
-                            result.resize(end);
-                            result += "…";
-                        }
-                        result += "\n" + targetId;
-                    }
-                    return false;
-                }
-                ++index;
-            }
-            return true;
-        });
+        if (launcherCatalog_ != packages_.revision() ||
+            (!countOnly && wanted < launcherCount_ &&
+                (wanted < launcherFirst_ || wanted - launcherFirst_ >= launcherRows_.size())))
+            prepareLauncher(wanted);
         if (countOnly) {
             reply.numeric = true;
-            reply.number = index;
+            reply.number = launcherCount_;
             return Error::ok;
+        }
+        if (wanted >= launcherCount_)
+            return Error::source_unavailable;
+        const auto &item = launcherRows_[wanted - launcherFirst_];
+        if (item.target.empty())
+            return Error::source_unavailable;
+        if (target)
+            return reply.assign(item.target);
+        std::string result = item.name;
+        if (item.label == Role::clock || item.label == Role::settings) {
+            const auto label = locale_.find(item.label == Role::clock ? "clock" : "settings");
+            if (label != locale_.end())
+                result = label->second;
+        }
+        result = uiText(std::move(result), 116);
+        if (row) {
+            const auto limit = MaxAppString - item.target.size() - 4;
+            if (result.size() > limit) {
+                auto end = limit;
+                while (end && (uint8_t(result[end]) & 0xc0) == 0x80)
+                    --end;
+                result.resize(end);
+                result += "…";
+            }
+            result += "\n" + item.target;
         }
         return result.empty() ? Error::source_unavailable : reply.assign(result);
     }
@@ -447,7 +490,7 @@ Error Core::activateRole(Role role, std::string_view selection) {
             selected = i->second;
     }
     Error result = Error::source_unavailable;
-    for (unsigned pass = 0; pass < (selection.empty() ? 2u : 1u); ++pass) {
+    for (unsigned pass = selected.empty() ? 1u : 0u; pass < (selection.empty() ? 2u : 1u); ++pass) {
         packages_.visit([&](const Installed &installed) {
             for (const auto &component : installed.manifest.components) {
                 const auto full = installed.manifest.id + "/" + component.id;
@@ -804,6 +847,8 @@ const Values &Core::bindings() {
     if (!bindingsDirty_ && bindingsRuntime_ == runtime_.generation() && bindingsMinute_ == minute &&
         bindingsCatalog_ == packages_.revision() && bindingsMetrics_ == metrics)
         return bindings_;
+    if (edge_)
+        edge_->targetRendered = false;
     bindingsDirty_ = false;
     bindingsRuntime_ = runtime_.generation();
     bindingsMinute_ = minute;
@@ -853,24 +898,8 @@ const Values &Core::bindings() {
         for (const auto &[key, value] : settings_)
             values.emplace("settings:" + key, value);
     const bool needsPackages = declares("packages.list");
-    if (needsPackages && launcherCatalog_ != packages_.revision()) {
-        launcher_.clear();
-        packages_.visit([&](const Installed &installed) {
-            for (const auto &component : installed.manifest.components) {
-                if ((component.type == Component::app || component.type == Component::watchface) &&
-                    installed.manifest.id != "system.boot" &&
-                    installed.manifest.id != "system.operations" &&
-                    installed.manifest.id != "system.status") {
-                    if (launcher_.size() + installed.manifest.name.size() >= 170) {
-                        return false;
-                    }
-                    launcher_ += installed.manifest.name + "  ";
-                }
-            }
-            return true;
-        });
-        launcherCatalog_ = packages_.revision();
-    }
+    if (needsPackages && launcherCatalog_ != packages_.revision())
+        prepareLauncher(0);
     if (needsPackages)
         values.emplace("packages.list", launcher_);
     if (metrics && declares("companion.pc.metrics")) {
