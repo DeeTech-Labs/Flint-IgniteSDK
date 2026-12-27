@@ -5,6 +5,51 @@ namespace flint {
 namespace {
 constexpr int TapSlop = 8; // Same Manhattan distance as the built-in list controls.
 }
+void Core::launchPreview(Installed &launcher, File &file, Package &package) {
+    edge_->preview.reset(new (std::nothrow) Runtime);
+    if (!edge_->preview)
+        return;
+    edge_->preview->availableMemory(platform_.available_memory);
+    edge_->host = {this, {2, runtime_.consumerGeneration() + 1}, 0, false, false, true};
+    edge_->preview->host({&edge_->host,
+        [](void *context, AppService service, std::string_view key, std::string_view value,
+            AppReply &reply) {
+            if (service != AppService::packages && service != AppService::locale &&
+                service != AppService::theme && service != AppService::settings &&
+                service != AppService::timer)
+                return Error::not_supported;
+            auto &host = *static_cast<HostBinding *>(context);
+            return host.core->appCall(host, service, key, value, reply);
+        },
+        [](void *context) {
+            return static_cast<HostBinding *>(context)->core->platform_.monotonic();
+        },
+        true});
+    if (edge_->preview->launchValidated(file, package, std::move(launcher.manifest), "main",
+            platform_.memory, platform_.capabilities) != Error::ok) {
+        edge_->preview.reset();
+        return;
+    }
+    edge_->target.digest = edge_->preview->package_.digest();
+    edge_->target.catalog = packages_.revision();
+}
+void Core::loadPreview() {
+    edge_->target.catalog = packages_.revision();
+    // The snapshot only supplies drawing commands. finishEdge still selects and validates
+    // the actual launcher and checks its digest before transferring a tap.
+    if (launcherPreview_ && launcherPreview_->catalog == packages_.revision() && !launcherFirst_ &&
+        packages_.catalogIndexed() && isSystemClock()) {
+        edge_->target = *launcherPreview_;
+        edge_->targetRendered = true;
+        return;
+    }
+    Installed launcher;
+    File file;
+    Package package;
+    if (packages_.locate("system.launcher", launcher, file, package) == Error::ok &&
+        launcher.factory)
+        launchPreview(launcher, file, package);
+}
 Error Core::edgeInput(InputEvent event) {
     // Scripted faces own their controls outside the reserved right edge.
     if (!edge_ && runtime_.scripted() && (event.kind != InputKind::touch_down || event.x < 244))
@@ -68,32 +113,8 @@ Error Core::edgeInput(InputEvent event) {
         // Keep gesture recognition, but skip loading and moving the preview in this mode.
         const auto motion = settings_.find("reduce_motion");
         edge_->instant = motion != settings_.end() && motion->second == "1";
-        Installed launcher;
-        File file;
-        Package package;
-        if (!edge_->instant &&
-            packages_.locate("system.launcher", launcher, file, package) == Error::ok &&
-            launcher.factory) {
-            edge_->preview.availableMemory(platform_.available_memory);
-            edge_->host = {this, {2, runtime_.consumerGeneration() + 1}, 0, false, false, true};
-            edge_->preview.host({&edge_->host,
-                [](void *context, AppService service, std::string_view key, std::string_view value,
-                    AppReply &reply) {
-                    if (service != AppService::packages && service != AppService::locale &&
-                        service != AppService::theme && service != AppService::settings &&
-                        service != AppService::timer)
-                        return Error::not_supported;
-                    auto &host = *static_cast<HostBinding *>(context);
-                    return host.core->appCall(host, service, key, value, reply);
-                },
-                [](void *context) {
-                    return static_cast<HostBinding *>(context)->core->platform_.monotonic();
-                },
-                true});
-            edge_->ready =
-                edge_->preview.launchValidated(file, package, std::move(launcher.manifest), "main",
-                    platform_.memory, platform_.capabilities) == Error::ok;
-        }
+        if (!edge_->instant)
+            loadPreview();
     }
     auto &edge = *edge_;
     if (event.kind == InputKind::touch_cancel || event.kind == InputKind::focus_lost) {
@@ -195,8 +216,9 @@ void Core::finishEdge(uint64_t at) {
         return;
     }
     const auto previous = edge.generation;
-    const bool previewed = edge.targetRendered && edge.previewCatalog == packages_.revision();
-    const auto digest = edge.preview.package_.digest();
+    const bool previewed = edge.targetRendered && edge.previewCatalog == packages_.revision() &&
+        edge.target.catalog == packages_.revision();
+    const auto digest = edge.target.digest;
     const bool aligned = edge.shownOffset == 0;
     const auto origin = edge.origin;
     const auto tap = edge.tap;
@@ -291,21 +313,27 @@ Error Core::edgeRender(FlintRender::Scene &scene) {
     auto error = runtime_.render(values, edge.source);
     if (error != Error::ok)
         return error;
-    // The preview never ticks. Only a change to its bindings requires another render.
-    if (edge.ready && !edge.targetRendered)
-        edge.targetRendered = edge.preview.render(values, edge.target) == Error::ok;
+    if (edge.target.catalog != packages_.revision()) {
+        // Refresh labels after locale or catalog changes, keeping the original tap generation.
+        edge.tap.reset();
+        edge.preview.reset();
+        edge.targetRendered = false;
+        loadPreview();
+    }
+    auto &target = edge.target.scene;
+    if (edge.preview && !edge.targetRendered)
+        edge.targetRendered = edge.preview->render(values, target) == Error::ok;
     if (!edge.targetRendered) {
-        edge.target = {};
-        FlintRender::rect(edge.target, 0, 0, 280, 240, 0xfffd);
+        target = {};
+        FlintRender::rect(target, 0, 0, 280, 240, 0xfffd);
         const auto title = locale_.find("launcher");
-        FlintRender::text(edge.target, 140, 40,
-            title == locale_.end() ? "Apps" : title->second.c_str(), 0xfffc, FlintRender::Body,
-            true);
+        FlintRender::text(target, 140, 40, title == locale_.end() ? "Apps" : title->second.c_str(),
+            0xfffc, FlintRender::Body, true);
     }
     scene = {};
-    scene.resourceRevision = std::max(edge.source.resourceRevision, edge.target.resourceRevision);
-    bool sourceFits = edge.source.count + edge.target.count <= FlintRender::MaxOps &&
-        edge.source.used + edge.target.used <= FlintRender::MaxData;
+    scene.resourceRevision = std::max(edge.source.resourceRevision, target.resourceRevision);
+    bool sourceFits = edge.source.count + target.count <= FlintRender::MaxOps &&
+        edge.source.used + target.used <= FlintRender::MaxData;
     for (unsigned i = 1; i < edge.source.count; ++i) {
         const auto x = int(edge.source.ops[i].x) + edge.offset - 280;
         sourceFits &= x >= -320 && x <= 640;
@@ -319,10 +347,10 @@ Error Core::edgeRender(FlintRender::Scene &scene) {
         if (!scene.add(op, edge.source.data + op.offset, op.length))
             return Error::quota_exceeded;
     }
-    for (unsigned i = 0; i < edge.target.count; ++i) {
-        auto op = edge.target.ops[i];
+    for (unsigned i = 0; i < target.count; ++i) {
+        auto op = target.ops[i];
         op.x += edge.offset;
-        if (!scene.add(op, edge.target.data + op.offset, op.length))
+        if (!scene.add(op, target.data + op.offset, op.length))
             return Error::quota_exceeded;
     }
     edge.shownOffset = edge.offset;

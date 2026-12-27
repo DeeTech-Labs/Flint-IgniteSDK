@@ -169,6 +169,7 @@ class Core {
     std::string lastLogicPackage_, lastLogicComponent_;
     uint64_t privateWriteAt_{};
     bool privateWritten_{};
+    bool isSystemClock() const;
     bool clockShowsSeconds() const;
     uint64_t renderedTime_{~uint64_t(0)};
     uint64_t startupGeneration_{}, startupUntil_{UINT64_MAX};
@@ -178,15 +179,27 @@ class Core {
     struct PreviewTap {
         InputEvent down, move, up;
     };
+    struct LauncherPreview {
+        FlintRender::Scene scene;
+        std::array<uint8_t, 32> digest{};
+        uint64_t catalog{};
+    };
+    std::unique_ptr<LauncherPreview> launcherPreview_;
+    uint64_t previewAttempt_{UINT64_MAX};
+    bool launcherIdle() const;
+    void invalidateLauncherPreview();
+    void launchPreview(Installed &launcher, File &file, Package &package);
+    void loadPreview();
     struct EdgeNavigation {
-        Runtime preview;
         HostBinding host;
-        FlintRender::Scene source, target;
+        std::unique_ptr<Runtime> preview;
+        FlintRender::Scene source;
+        LauncherPreview target;
         uint64_t generation{}, at{}, sampleAt{}, started{}, nextFrame{}, integratedAt{};
         int64_t position{280000}, springVelocity{};
         int pointer{-1}, startX{}, origin{280}, offset{280}, from{280}, targetX{280}, lastX{},
             velocity{};
-        bool ready{}, targetRendered{}, settling{}, commit{}, dirty{}, instant{};
+        bool targetRendered{}, settling{}, commit{}, dirty{}, instant{};
         uint64_t previewCatalog{}, owner{};
         int shownOffset{280};
         std::optional<PreviewTap> tap;
@@ -270,6 +283,7 @@ class Core {
         bindingsCatalog_{~uint64_t(0)};
     bool bindingsDirty_{true}, bindingsMetrics_{};
     uint8_t nextLauncherIcon_{};
+    bool previewRetry_{};
     Timing requestTiming_, logicTiming_, sceneTiming_, paintTiming_;
     uint64_t requests_{}, requestErrors_{}, metricRequests_{};
     std::unique_ptr<PreparedInstall> install_;
@@ -299,6 +313,9 @@ public:
     // Owner thread, between frames only. True consumes one of at most two startup attempts,
     // even on a miss. Recheck input and deadlines before doing more work.
     bool prewarmLauncherIcon();
+    // Owner thread only. True means idle work was attempted. The optional non-reentrant
+    // probe can defer Lua startup if input arrived during package validation.
+    bool prewarmLauncherPreview(bool (*inputPending)() = nullptr);
     void disconnect(Session &session);
     bool takeCompanionEvent(const Session &session, Frame &event);
     uint64_t companionNextWake(const Session &session);
