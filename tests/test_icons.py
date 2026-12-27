@@ -80,6 +80,14 @@ def integration(executable):
             project['resources'].append({'id':100+index,'path':f'{100+index}.flim'})
         project['components'].append(dict(project['components'][0], id='second'))
         (root/'variants.ignit').write_bytes(compile_project(project,root))
+        # Keep the icon identical on both sides of the idle prewarm size limit.
+        padded = dict(project, resources=project['resources'] + [{'id': 104, 'path': 'pad.bin'}])
+        padding = root / 'pad.bin'
+        padding.write_bytes(b'x')
+        fixed = len(compile_project(padded, root)) - 1
+        for name, size in [('limit.ignit', 16384), ('over.ignit', 16385)]:
+            padding.write_bytes(bytes(size - fixed))
+            (root / name).write_bytes(compile_project(padded, root))
         project['components'].pop()
         project['icons']={'main':100};(root/'main.ignit').write_bytes(compile_project(project,root))
         project['version']=2;project['icons']={'main':103}

@@ -1,3 +1,4 @@
+#include <chrono>
 #include <filesystem>
 #include <flint/icons.h>
 #include <fstream>
@@ -125,6 +126,7 @@ int main(int argc, char **argv) {
         };
         cache.clear();
         cache.remember(revision, 0, factory);
+        CHECK(!cache.prewarm(revision, decoder, 0, owner, false, false));
         CHECK(paint() == 0x07e0);
         hidePath(cache, 0, factory);
         ++owner;
@@ -158,6 +160,72 @@ int main(int argc, char **argv) {
         CHECK(draw(1, true) == 0xffff);
         ++owner;
         CHECK(draw(1, true) == 0x001f); // The next runtime retries failed factory entries.
+
+        const auto warm = [&](uint32_t index, bool themed = false, bool dark = false) {
+            return immutable.prewarm(revision, decoder, index, owner, themed, dark);
+        };
+        immutable.clear();
+        immutable.remember(revision, 0, factory);
+        immutable.remember(revision, 1, user);
+        CHECK(!warm(1) && !warm(2) && !warm(UINT32_MAX));
+        CHECK(!immutable.prewarm(revision + 1, decoder, 0, owner, false, false));
+        CHECK(warm(0) && decoder.info().width == 0);
+        hidePath(immutable, 0, factory);
+        CHECK(warm(0)); // Already validated, no reopen.
+        ++owner;
+        CHECK(draw(0) == 0x07e0);
+        immutable.remember(revision, 0, factory);
+        CHECK(warm(0, false, true) && draw(0, true) == 0x001f);
+#ifndef _WIN32
+        CHECK(warm(0));
+        const auto before = immutable.generation();
+        const auto stamp = std::filesystem::last_write_time(factory.path);
+        std::filesystem::last_write_time(factory.path, stamp + std::chrono::hours(1));
+        CHECK(draw(0) == op.color && immutable.generation() != before);
+        std::filesystem::last_write_time(factory.path, stamp);
+#endif
+        CHECK(warm(0, true));
+        hidePath(immutable, 0, factory);
+        pixels.fill(0x1234);
+        immutable.draw(packages, decoder, canvas, op, owner, true, false);
+        CHECK(canvas.get(12, 12) == op.color); // A4 tint, not the fallback tile.
+
+        // A failed speculative read must leave the regular draw free to retry.
+        immutable.clear();
+        hidePath(immutable, 0, factory);
+        CHECK(!warm(0));
+        immutable.remember(revision, 0, factory);
+        CHECK(draw(0) == 0x07e0);
+        for (const auto name :
+            {"integrity.ignit", "truncated.ignit", "bad-index.ignit", "bad-type.ignit"}) {
+            auto invalid = factory;
+            invalid.path = (root / name).string();
+            invalid.manifest.icons = {103};
+            immutable.remember(revision, 1, invalid);
+            CHECK(!warm(1) && decoder.info().width == 0);
+        }
+        immutable.remember(revision, 1, factory);
+        CHECK(draw(1) == 0x07e0);
+
+        auto padded = factory;
+        padded.path = (root / "limit.ignit").string();
+        immutable.remember(revision, 2, padded);
+        CHECK(std::filesystem::file_size(padded.path) == 16384 && warm(2));
+        padded.path = (root / "over.ignit").string();
+        immutable.remember(revision, 3, padded);
+        CHECK(std::filesystem::file_size(padded.path) == 16385 && !warm(3));
+        CHECK(draw(3) == 0x07e0); // The size cap applies only to speculative work.
+
+        immutable.clear();
+        for (unsigned i = 0; i < 6; ++i) {
+            immutable.remember(revision, i, factory);
+            CHECK(warm(i));
+            hidePath(immutable, i, factory);
+        }
+        immutable.remember(revision, 6, factory);
+        CHECK(!warm(6));
+        for (unsigned i = 0; i < 6; ++i)
+            CHECK(draw(i) == 0x07e0); // A full cache cannot lose a slot to prewarming.
     }
     CHECK(install("main.ignit") == Error::ok);
     CHECK(paint() == 0xf800 && paint(true, true) == 0xf800 && paint(false, true) == 0xf800);

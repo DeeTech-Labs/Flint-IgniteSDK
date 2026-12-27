@@ -269,6 +269,7 @@ class Core {
     uint64_t bindingsRuntime_{~uint64_t(0)}, bindingsMinute_{~uint64_t(0)},
         bindingsCatalog_{~uint64_t(0)};
     bool bindingsDirty_{true}, bindingsMetrics_{};
+    uint8_t nextLauncherIcon_{};
     Timing requestTiming_, logicTiming_, sceneTiming_, paintTiming_;
     uint64_t requests_{}, requestErrors_{}, metricRequests_{};
     std::unique_ptr<PreparedInstall> install_;
@@ -295,6 +296,9 @@ public:
     Error launch(std::string_view id, std::string_view component);
     Error scene(FlintRender::Scene &scene);
     void paint(const FlintRender::Scene &scene, FlintRender::Canvas &canvas);
+    // Owner thread, between frames only. True consumes one of at most two startup attempts,
+    // even on a miss. Recheck input and deadlines before doing more work.
+    bool prewarmLauncherIcon();
     void disconnect(Session &session);
     bool takeCompanionEvent(const Session &session, Frame &event);
     uint64_t companionNextWake(const Session &session);
