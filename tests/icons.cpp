@@ -37,18 +37,52 @@ int main(int argc, char **argv) {
     op.w = op.h = 48;
     op.extra = 1;
     op.color = 0xffff;
+    uint64_t owner = 1;
     const auto paint = [&](bool themed = false, bool dark = false) {
-        pixels.fill(0x07e0);
-        cache.draw(packages, decoder, canvas, op, 1, themed, dark);
+        pixels.fill(0x1234);
+        cache.draw(packages, decoder, canvas, op, owner, themed, dark);
         return canvas.get(0, 0);
     };
     CHECK(install("variants.ignit") == Error::ok);
-    CHECK(paint() == 0x07e0);            // light variant
-    CHECK(paint(false, true) == 0x001f); // dark variant; no stale decoded/palette cache
+    packages.visit([&](const Installed &installed) {
+        cache.remember(packages.revision(), 0, installed);
+        return false;
+    });
+    // Hide the catalog reference, leaving the package readable. Neither first draw
+    // nor preview -> launcher or theme changes should need another catalog scan.
+    const auto ref = root / "store" / "test.icons.ref";
+    const auto offline = root / "store" / "test.icons.offline";
+    std::filesystem::rename(ref, offline);
+    CHECK(paint() == 0x07e0 && pixels.back() == 0x07e0);
+    ++owner;
+    CHECK(paint() == 0x07e0);
+    CHECK(paint(false, true) == 0x001f && pixels.back() == 0x001f);
+    canvas.clip = {0, 3, 48, 42};
+    CHECK(paint(false, true) == 0x1234);
+    for (int y = 0; y < 48; ++y) {
+        const auto expected = y < 3 || y >= 45 ? 0x1234 : y % 5 == 1 ? 0xf800 : 0x001f;
+        CHECK(canvas.get(0, y) == expected);
+    }
+    canvas.clip = {3, 4, 40, 41};
+    CHECK(paint(false, true) == 0x1234 && canvas.get(42, 44) == 0x001f &&
+        canvas.get(43, 44) == 0x1234 && canvas.get(42, 45) == 0x1234);
+    canvas.clip = {0, 0, 48, 48};
     CHECK(paint(true, true) == 0xffff && paint(true, false) == 0xffff); // semantic mask tint
+    CHECK(canvas.get(12, 12) == 0xffff); // fallback would draw contrasting ink
     op.color = 0;
-    CHECK(paint(true, false) == 0);
+    CHECK(paint(true, false) == 0 && pixels.back() == 0 && canvas.get(12, 12) == 0);
     op.color = 0xffff;
+    cache.clear();
+    CHECK(paint() == 0xffff);
+    std::filesystem::rename(offline, ref);
+    // Without a priming visit the first miss resolves adjacent cells in one scan.
+    cache.clear();
+    CHECK(paint() == 0x07e0);
+    std::filesystem::rename(ref, offline);
+    op.extra = 2;
+    CHECK(paint() == 0x07e0);
+    op.extra = 1;
+    std::filesystem::rename(offline, ref);
     CHECK(install("main.ignit") == Error::ok);
     CHECK(paint() == 0xf800 && paint(true, true) == 0xf800 && paint(false, true) == 0xf800);
     // Update without manually clearing: revision must invalidate a warm entry.

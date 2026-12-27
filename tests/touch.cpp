@@ -242,6 +242,14 @@ int main(int argc, char **argv) {
     CHECK(touch(InputKind::touch_down, 140, 120));
     CHECK(touch(InputKind::touch_move, 65, 122));
     CHECK(core.runtime().manifest().id == "system.clock");
+    // The same preview follows changes to the active locale during the drag.
+    CHECK(text(core).find("Apps") != std::string::npos);
+    Writer locale;
+    locale.n(unsigned(Role::locale), 1);
+    locale.text("system.locale-ru/ru");
+    const auto changed = core.handle({Method::role_set, 1, false, locale.data}, session);
+    CHECK(Reader{changed.payload}.n(2) == 0);
+    CHECK(text(core).find("Приложения") != std::string::npos);
     now += 100; // Settle velocity so only the original down-to-up distance counts.
     CHECK(touch(InputKind::touch_up, 65, 122));
     CHECK(core.runtime().manifest().id == "system.launcher");
@@ -260,6 +268,17 @@ int main(int argc, char **argv) {
     CHECK(touch(InputKind::touch_up, 100, 100));
     CHECK(text(core).find("Action:5") != std::string::npos &&
         !radio); // Factory role spoofing is denied.
+
+    // A user-installed package follows every factory tile, outside the initial window.
+    // Its claimed role cannot inherit a localized factory label or survive removal.
+    CHECK(core.launch("system.launcher", "main") == Error::ok);
+    core.tick();
+    CHECK(core.postInput({InputKind::rotate, 100, core.runtime().generation()}) == Error::ok);
+    core.tick();
+    CHECK(text(core).find("Hostile") != std::string::npos);
+    CHECK(core.packages().remove(id) == Error::ok);
+    core.tick();
+    CHECK(text(core).find("Hostile") == std::string::npos);
     std::cout << "Animated boot, edge tracking/cancellation/reversal, touch tiles, inertial "
                  "scrolling, settings and reduced motion passed\n";
 }

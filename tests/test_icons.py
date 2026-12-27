@@ -70,10 +70,17 @@ def integration(executable):
         project={'id': 'test.icons', 'publisher': 'tests', 'name': 'Icons', 'version': 1, 'icons': {'main': 100, 'mask': 101, 'light': 102, 'dark': 103}, 'components': [{'id': 'main', 'type': 'app', 'ui': [{'kind': 'rect', 'w': 280, 'h': 240}], 'permissions': ['ui.render'], 'budget': {'internal': 24576, 'external': 0, 'instructions': 4096}, 'capabilities': 1}], 'resources': []}
         for index,(color,fmt) in enumerate((((255,0,0,255),'INDEX8'),((255,255,255,255),'A4'),
                                          ((0,255,0,255),'INDEX8'),((0,0,255,255),'RGB565+A8'))):
-            data,_=encode(Image.new('RGBA',(48,48),color),fmt,'alpha' if fmt=='A4' else None)
+            image = Image.new('RGBA', (48, 48), color)
+            if fmt == 'RGB565+A8':
+                # Deliberately misalign the stripe period with the four-row read buffer.
+                for y in range(1, 48, 5):
+                    image.putpixel((0, y), (255, 0, 0, 255))
+            data,_=encode(image,fmt,'alpha' if fmt=='A4' else None)
             (root/f'{100+index}.flim').write_bytes(data)
             project['resources'].append({'id':100+index,'path':f'{100+index}.flim'})
+        project['components'].append(dict(project['components'][0], id='second'))
         (root/'variants.ignit').write_bytes(compile_project(project,root))
+        project['components'].pop()
         project['icons']={'main':100};(root/'main.ignit').write_bytes(compile_project(project,root))
         project['version']=2;project['icons']={'main':103}
         updated=compile_project(project,root);(root/'updated.ignit').write_bytes(updated)

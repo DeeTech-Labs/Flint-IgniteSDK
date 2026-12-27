@@ -728,7 +728,7 @@ bool Core::backgroundTick(uint64_t at) {
     if (b.autostartPending) {
         b.autostartPending = false;
         // Autostart is never a dependency of begin/recovery. Admission failures remain metadata.
-        packages_.visit([&](const Installed &p) {
+        const auto autostart = [&](const Installed &p) {
             for (const auto &c : p.manifest.components)
                 if (c.type == Component::service) {
                     const auto gen = installedGeneration(p);
@@ -742,7 +742,12 @@ bool Core::backgroundTick(uint64_t at) {
                     }
                 }
             return true;
-        });
+        };
+        // Reuse this mandatory full scan on devices with a system UI.
+        if (platform_.system_ui && launcherCatalog_ != packages_.revision())
+            prepareLauncher(0, autostart);
+        else
+            packages_.visit(autostart);
     }
     if (b.flush && !install_) {
         auto pending = std::move(b.flush);

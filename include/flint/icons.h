@@ -10,6 +10,11 @@ inline bool launcherApp(const Installed &installed, const ComponentInfo &compone
 }
 // Six visible/recycled launcher cells. No decoded images or whole packages are cached.
 class IconCache {
+    struct Location {
+        std::string path;
+        IconResources icons;
+        uint32_t index{UINT32_MAX};
+    };
     struct Slot {
         File file;
         Package package;
@@ -18,11 +23,16 @@ class IconCache {
         bool valid{};
     };
     std::array<Slot, 6> slots_;
+    std::array<Location, 8> locations_;
     uint64_t revision_{UINT64_MAX}, owner_{}, generation_{};
     unsigned mode_{}, next_{};
+    void clearSlots();
+    const Location &resolve(PackageManager &packages, uint32_t index);
 
 public:
     void clear();
+    // Zero-based launcherApp index from a visit of this catalog revision.
+    void remember(uint64_t revision, uint32_t index, const Installed &installed);
     void synchronize(uint64_t revision, uint64_t owner, bool themed, bool dark);
     uint64_t generation() const {
         return generation_;
