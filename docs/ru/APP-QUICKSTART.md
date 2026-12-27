@@ -90,9 +90,9 @@ Autostart требует отдельного grant **и** включения pr
 
 Подключитесь через Flare, дождитесь совместимого handshake. В Ignite Hub выберите
 скомпилированный `.ignit`, дождитесь завершения установки, затем выдайте только нужные
-права. Запустите UI; службу запускайте отдельно. На активном Spark без датчиков
-пример обязан показывать `not supported`: запрос не включает закомментированные
-модули и не меняет TOML. [Пошаговые пользовательские действия](https://github.com/DeeTech-Labs/Flint-Flare/blob/main/docs/ru/USER-GUIDE.md).
+права. Запустите UI и службу отдельно. В базовом профиле FlinT Spark термометр
+показывает `not supported`. Ему нужен один источник температуры и влажности,
+например внешний BME280, настроенный в прошивке. [Пошаговые пользовательские действия](https://github.com/DeeTech-Labs/Flint-Flare/blob/main/docs/ru/USER-GUIDE.md).
 
 Если validator сообщает `incompatible_contract`, пересоберите пакет SDK той же
 ревизии, что firmware/factory. При `permission_denied` проверьте declaration нужного

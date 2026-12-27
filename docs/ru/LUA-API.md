@@ -49,7 +49,7 @@ Service не получает Scene, focus и UI API. Lua sandbox не откр�
 | --- | --- | --- |
 | `time.read` | `time.read` | UTC epoch seconds, не clock для deadlines; UI/service |
 | `time.monotonic` | `time.monotonic` | monotonic milliseconds; UI/service |
-| `system.info` | `system.info` | профиль; UI |
+| `system.info` | `system.info` | Только UI. Без ключа или с ключом `profile` возвращает ID профиля (`flint_spark` на FlinT Spark), с ключом `build_id` — ID сборки прошивки. |
 | `system.power.status` | `system.power.status` | key `voltage_mv`, `age_ms`, `measured_at_ms`, `status` при наличии backend; UI |
 | `system.locale.read` | `system.locale.read` | строка locale по key; UI |
 | `system.theme.read` | `system.theme.read` | строка theme по key; UI |

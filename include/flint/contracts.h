@@ -16,7 +16,7 @@ inline constexpr uint64_t CapSessionClose = 512;
 inline constexpr uint64_t CapBlePolicy = 1024;
 inline constexpr uint32_t CompanionSampleIntervalMs = 2000, CompanionTtlMs = 10000;
 enum class CompanionDemand : uint8_t { no_consumer, permission_denied, active };
-inline constexpr std::string_view DeviceProfile = "flint_spark_s3_supermini";
+inline constexpr std::string_view DeviceProfile = "flint_spark";
 enum class Error : uint16_t {
     ok,
     invalid_argument,

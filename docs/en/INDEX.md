@@ -23,7 +23,7 @@ Explanations: [architecture/formats](ARCHITECTURE.md), [Companion Demand](COMPAN
 [platform extension](PLATFORM-GUIDE.md), [licensing](LICENSING.md), [FLIM measurements](FLIM-BENCHMARK.md).
 
 Contract `0x20261115` requires FLM3 manifests and FLIM v2; nominal API/package/Companion
-version 1 alone is insufficient. Rebuild old packages; incompatible installed data
-is retained. Historical validation does not validate current firmware. Host tests
-do not measure current, DMA, physical stack, Flash power-loss durability or USB/BLE
-latency. `device.future.toml` is inactive and its wiring is not hardware acceptance.
+version 1 alone is insufficient. Rebuild packages targeting earlier contracts.
+Incompatible installed data is retained. See the [FlinT Spark](https://github.com/DeeTech-Labs/FlinT-OS/blob/main/docs/en/hardware/spark.md) profile and
+[Flare compatibility](COMPANION.md). Check current draw, DMA, stack usage,
+flash durability under power loss and USB/BLE latency on the device.

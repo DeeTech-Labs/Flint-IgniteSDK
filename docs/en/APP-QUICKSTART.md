@@ -86,8 +86,9 @@ once per minute. See the [service contract](BACKGROUND-SERVICES.md).
 
 Connect Flare, wait for a compatible handshake, select the `.ignit` in Ignite Hub,
 wait for installation completion and explicitly grant required access. Launch UI
-and service separately. Active Spark without configured sensors returns `not supported`;
-requests never enable commented modules. [Device operations](https://github.com/DeeTech-Labs/Flint-Flare/blob/main/docs/en/USER-GUIDE.md).
+and service separately. On the default FlinT Spark profile the thermometer shows
+`not supported`. It needs a single source for both temperature and humidity,
+such as an external BME280 configured in the firmware. [Device operations](https://github.com/DeeTech-Labs/Flint-Flare/blob/main/docs/en/USER-GUIDE.md).
 For `incompatible_contract` rebuild with matching SDK/firmware/factory. For permission
 errors check the calling component declaration and confirmed grant. For
 `resource_exhausted` check admission/budget; do not erase user data to bypass errors.

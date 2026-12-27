@@ -93,9 +93,13 @@ Use four spaces, no tabs, in maintained source. `.editorconfig` and `.clang-form
 ## Explicit remaining limits
 
 Lua 5.4.9 is the only application scripting engine. Its bounded prototype runs on
-host builds, the shared simulator and Spark firmware (physical validation is revision-specific). Isolated background services run in the same Core owner loop under a bounded model pool; see [lifecycle, IPC, quotas and migration](BACKGROUND-SERVICES.md). Registry entries for future permissions do not imply implemented APIs.
+host builds, the shared simulator and FlinT Spark firmware. Isolated background services run in the same Core owner loop under a bounded model pool; see [lifecycle, IPC, quotas and migration](BACKGROUND-SERVICES.md). Registry entries for future permissions do not imply implemented APIs.
 
-The development unit was identified as 4 MiB Flash and 2 MiB PSRAM. Firmware owns the partition layout with two application slots, a factory volume and writable storage. PSRAM is optional; the renderer prefers it when available and stages DMA rows in internal memory. Real memory headroom, wiring, BLE behavior, flash/power-loss behavior and battery life still require device validation. No battery-life or on-device reliability claim follows from host tests.
+[FlinT Spark](https://github.com/DeeTech-Labs/FlinT-OS/blob/main/docs/en/hardware/spark.md) uses an ESP32-S3 with 16 MiB of flash and 8 MiB of octal PSRAM.
+The firmware partition table uses the first 4 MiB for boot and system data,
+two application slots, a factory volume and writable storage. The renderer prefers
+PSRAM for the framebuffer and stages DMA rows in internal memory. Verify memory
+headroom, BLE, power-loss recovery and battery life on the device.
 
 Design sources: [full discussion](https://chatgpt.com/share/6aea633e-6744-83eb-8ef1-564b610456bb), [final summary](https://chatgpt.com/share/6aeb20f7-8fbc-83ed-8fde-b505b0d2baf9). The current Lua-only implementation supersedes earlier execution proposals.
 

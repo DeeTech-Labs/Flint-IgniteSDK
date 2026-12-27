@@ -118,16 +118,23 @@ int main(int argc, char **argv) {
         return error;
     };
     CHECK(request(Method::info) == Error::incompatible_contract);
-    auto hello = [&](uint32_t revision) {
+    auto hello = [&](uint32_t revision, Bytes *result = nullptr) {
         Writer w;
         w.n(1, 2);
         w.n(revision);
         w.text("tests");
         w.n(CapPackages, 8);
-        return request(Method::hello, w.data);
+        return request(Method::hello, w.data, result);
     };
     CHECK(hello(0) == Error::incompatible_contract);
-    CHECK(hello(ContractRevision) == Error::ok);
+    // Flare checks the public model ID during the handshake and displays it from info.
+    constexpr std::string_view expectedProfile = "flint_spark";
+    Bytes handshake;
+    CHECK(hello(ContractRevision, &handshake) == Error::ok);
+    Reader greeting{handshake};
+    CHECK(greeting.n(2) == ProtocolVersion && greeting.n() == ContractRevision);
+    CHECK(greeting.text(96) == platform.build_id && greeting.text(96) == expectedProfile);
+    CHECK(greeting.n(8) == platform.capabilities && greeting.done());
     session.authenticated = false;
     CHECK(request(Method::info) == Error::permission_denied);
     CHECK(request(Method::diagnostics) == Error::permission_denied);
@@ -136,6 +143,8 @@ int main(int argc, char **argv) {
     session.authenticated = true;
     Bytes info;
     CHECK(request(Method::info, {}, &info) == Error::ok);
+    Reader device{info};
+    CHECK(device.text(96) == expectedProfile && device.text(96) == platform.build_id);
     FlintRender::Scene scene;
     CHECK(core.scene(scene) == Error::ok);
     CHECK(text(scene).find("--:--") != std::string::npos);
