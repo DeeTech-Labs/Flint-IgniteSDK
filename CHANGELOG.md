@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Finish the last pixel of an opening Apps preview before launcher startup so it no longer pauses just short of the edge.
 - Keep the clock still throughout a swipe when Reduce motion is on, skip loading the preview and prevent list overscroll in this mode.
 - Avoid repeated package scans when refreshing Services, including empty lists. A platform with immutable factory contents can enable `Platform::read_only_factory` to index providers during catalog discovery. Target packages, permissions and launch budgets are still checked. An idle foreground input tick no longer resolves a package principal just to poll empty queues.
 - Reject package and preview paths that overwrite project inputs, including hard links, in the SDK build tools and the compiler used by Flare Studio.

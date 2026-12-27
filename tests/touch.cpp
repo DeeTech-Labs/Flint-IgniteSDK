@@ -96,12 +96,48 @@ int main(int argc, char **argv) {
             core.tick();
         }
     };
+    const auto firstIconX = [&]() -> int {
+        FlintRender::Scene scene;
+        if (core.scene(scene) == Error::ok)
+            for (unsigned i = 0; i < scene.count; ++i)
+                if (scene.ops[i].kind == FlintRender::CatalogIcon && scene.ops[i].extra == 1)
+                    return scene.ops[i].x;
+        return -1;
+    };
     CHECK(core.launch("system.launcher", "main") == Error::ok);
+    const auto aligned = firstIconX();
+    CHECK(aligned >= 0);
     CHECK(touch(InputKind::touch_down, 140, 223));
     CHECK(touch(InputKind::touch_move, 135, 161));
     CHECK(core.runtime().manifest().id == "system.launcher");
     CHECK(touch(InputKind::touch_up, 135, 158));
     CHECK(core.runtime().manifest().id == "system.clock");
+    // Finish the final pixel in the preview. The next tick can activate Apps
+    // immediately, unless another contact has taken over the transition.
+    for (bool regrab : {true, false}) {
+        const auto generation = core.runtime().generation();
+        CHECK(touch(InputKind::touch_down, 279, 120));
+        CHECK(touch(InputKind::touch_move, 0, 120));
+        CHECK(firstIconX() == aligned + 1);
+        CHECK(touch(InputKind::touch_up, 0, 120));
+        CHECK(core.runtime().generation() == generation && firstIconX() == aligned);
+        CHECK(core.nextWake() <= now);
+        if (regrab) {
+            CHECK(touch(InputKind::touch_down, 70, 90));
+            CHECK(touch(InputKind::touch_move, 250, 90));
+            CHECK(touch(InputKind::touch_up, 250, 90));
+            frames(20);
+            CHECK(core.runtime().generation() == generation && firstIconX() == -1);
+        } else {
+            CHECK(core.tick());
+            CHECK(core.runtime().manifest().id == "system.launcher" && firstIconX() == aligned);
+            CHECK(core.postInput({InputKind::touch_up, 0, generation, 0, 120, 0, now}) ==
+                Error::stale_handle);
+            CHECK(touch(InputKind::touch_down, 24, 24));
+            CHECK(touch(InputKind::touch_up, 24, 24));
+            CHECK(core.runtime().manifest().id == "system.clock");
+        }
+    }
     CHECK(touch(InputKind::touch_down, 268, 120));
     CHECK(touch(InputKind::touch_move, 190, 120));
     CHECK(image(core, output / "edge-01.ppm"));

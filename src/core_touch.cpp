@@ -178,6 +178,16 @@ bool Core::edgeTick() {
         edge.offset = int(edge.position / 1000);
         edge.dirty = true;
         edge.nextFrame = at <= UINT64_MAX - 24 ? at + 24 : UINT64_MAX;
+        // Finish the last pixel in the preview. Starting the launcher can take
+        // longer than a frame, so schedule that work after this paint.
+        if (!edge.instant && edge.commit && edge.targetRendered && edge.offset == 1 &&
+            edge.springVelocity <= 0 && elapsed < 1000) {
+            edge.offset = 0;
+            edge.position = edge.springVelocity = 0;
+            edge.nextFrame = at;
+            edge.dirty = false;
+            return true;
+        }
         const bool settled = std::abs(edge.position - int64_t(edge.targetX) * 1000) < 1000;
         if (edge.instant || settled || elapsed >= 1000) {
             const bool commit = edge.commit;
