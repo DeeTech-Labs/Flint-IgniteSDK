@@ -46,8 +46,9 @@ Failed builds preserve the last successful package. The JSON report gives declar
 budgets and runtime compatibility, not measured hardware fit, publisher authenticity,
 market admission, or battery-life guarantees.
 
-Choose separate paths for the package and each image preview. The build tools reject
-outputs that alias the project JSON, Lua files, includes or resources, including hard links.
+A project build writes only the package. The build tools reject output paths that alias
+the project JSON, Lua files, includes or resources, including hard links.
+To preview an image, run [`flim.py --preview` separately](FLIM.md).
 
 ## Preview an application or watchface
 

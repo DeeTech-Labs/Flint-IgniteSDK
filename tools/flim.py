@@ -114,7 +114,7 @@ def encode(image, representation="RGB565+A8", mask=None, colors=256):
     return data, preview
 
 
-def convert(path, options, root):
+def convert(path, options):
     representation = options.get("representation", "RGB565+A8")
     image = load_image(path, options.get("size"))
     data, preview = encode(image, representation, options.get("mask"), options.get("colors", 256))
@@ -129,12 +129,7 @@ def convert(path, options, root):
     rmse = math.sqrt(error / (image.width*image.height*6)) if representation != "A4" else None
     print(f"FLIM {path.name}: {image.width}x{image.height} {representation}, {len(data)} bytes, "
           + (f"composite RMSE={rmse:.3f}/255" if rmse is not None else "explicit thematic mask"), file=sys.stderr)
-    if options.get("preview"):
-        destination = (root / options["preview"]).resolve()
-        if not destination.is_relative_to(root.resolve()):
-            raise ValueError("preview escapes project")
-        preview.save(destination)
-    return data
+    return data, preview
 
 
 def main():
@@ -145,13 +140,19 @@ def main():
     parser.add_argument("--size", type=int, nargs=2)
     parser.add_argument("--mask", choices=("alpha", "luminance"))
     parser.add_argument("--colors", type=int, default=256)
-    parser.add_argument("--preview")
+    parser.add_argument("--preview", type=Path)
     args = parser.parse_args()
     outputs = [args.output]
     if args.preview:
-        outputs.append(Path(args.preview))
+        preview_path = args.preview.resolve()
+        if not preview_path.is_relative_to(Path.cwd().resolve()):
+            raise ValueError("preview escapes working directory")
+        outputs.append(preview_path)
     check_outputs([args.source], outputs)
-    args.output.write_bytes(convert(args.source, vars(args), Path.cwd()))
+    data, preview = convert(args.source, vars(args))
+    if args.preview:
+        preview.save(preview_path)
+    args.output.write_bytes(data)
 
 
 if __name__ == "__main__":

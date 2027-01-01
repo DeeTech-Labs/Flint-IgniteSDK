@@ -1,5 +1,6 @@
 import copy
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -19,18 +20,28 @@ with tempfile.TemporaryDirectory(dir=ROOT / "temp") as directory:
     assert data == compile_project(project, project_path.parent)
     package.write_bytes(data)
     subprocess.run([CHECK, str(package)], check=True, capture_output=True, timeout=5)
-    def run(scenario, storage=None, success=True):
+    def run(scenario, storage=None, success=True, env=None):
         script = root / "scenario.json"
         script.write_text(json.dumps(scenario))
         args = [sys.executable, str(ROOT / "tools/ignite.py"), "run", str(package),
             "--scenario", str(script), "--runner", RUN, "--image", str(root / "counter.ppm")]
         if storage: args += ["--storage", str(storage)]
-        result = subprocess.run(args, capture_output=True, text=True, timeout=10)
+        result = subprocess.run(args, capture_output=True, text=True, timeout=10, env=env)
         assert (result.returncode == 0) == success, result.stdout + result.stderr
         return result
     scenario = json.loads((ROOT / "examples/counter/scenario.json").read_text())
     reports = [json.loads(run(scenario).stdout) for _ in range(2)]
     assert reports[0] == reports[1]
+    if sys.platform != "win32":
+        system_temp = root / "system-temp"
+        system_temp.mkdir()
+        alias = root / "temp-alias"
+        alias.symlink_to(system_temp, target_is_directory=True)
+        env = dict(os.environ, TMPDIR=str(alias))
+        assert json.loads(run(scenario, env=env).stdout) == reports[0]
+        assert not list(system_temp.iterdir())
+        run(scenario, alias / "explicit", success=False, env=env)
+        assert not list(system_temp.iterdir())
     store = root / "store"
     store.mkdir()
     foreign = store / "notes.tmp"
