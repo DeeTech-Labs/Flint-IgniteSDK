@@ -8,7 +8,7 @@ inline bool launcherApp(const Installed &installed, const ComponentInfo &compone
         installed.manifest.id != "system.boot" && installed.manifest.id != "system.operations" &&
         installed.manifest.id != "system.status";
 }
-// Six visible/recycled launcher cells. No decoded images or whole packages are cached.
+// Six open icon slots. No decoded images or whole packages are cached.
 class IconCache {
     struct Location {
         std::string path;
