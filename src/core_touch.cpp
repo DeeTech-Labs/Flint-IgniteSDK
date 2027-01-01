@@ -283,7 +283,7 @@ Error Core::chooserRender(FlintRender::Scene &scene) {
               166);
     const auto key = "error_" + std::to_string(unsigned(c.error));
     const auto preview = c.error == Error::ok
-        ? (ru ? "Обзор · тап для выхода" : "Preview · tap to return")
+        ? (ru ? "Посмотреть" : "Preview")
         : (locale_.contains(key) ? uiText(locale_.at(key)) : (ru ? "Недоступно" : "Unavailable"));
     auto page = std::to_string(c.index + 1);
     if (c.count < 100)
