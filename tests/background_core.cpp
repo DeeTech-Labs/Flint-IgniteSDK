@@ -212,8 +212,8 @@ static void serviceRemoval(const fs::path &fixtures, const std::string &factory)
     CHECK(!h.rows().at(id).autostart);
 }
 static void checkAllIndexed(const PackageManager &packages, size_t count) {
-    CHECK(packages.catalogIndexed());
     const auto entries = packages.list();
+    CHECK(packages.catalogIndexed());
     CHECK(entries.size() == count);
     for (const auto &entry : entries) {
         Installed selected;
@@ -248,6 +248,7 @@ static void checkFactoryIndex(Harness &catalog, const fs::path &fixtures) {
     catalog.factory = factory.string();
     catalog.reboot();
     auto &packages = catalog.core->packages();
+    CHECK(packages.catalogIndexed());
     checkAllIndexed(packages, count);
 
     // Only a successful indexed open reaches the input guard and enables a retry.
@@ -259,11 +260,13 @@ static void checkFactoryIndex(Harness &catalog, const fs::path &fixtures) {
 
     // A damaged indexed package invalidates both hints and the catalog revision.
     CHECK(writeAtomic(last.string(), Bytes{0, 1, 2}));
-    Installed selected;
-    File file;
-    Package package;
-    CHECK(!packages.openKnownFactory("system.launcher", Role::launcher, selected, file, package));
-    CHECK(!packages.catalogIndexed());
+    {
+        Installed selected;
+        File file;
+        Package package;
+        CHECK(!packages.openKnownFactory("system.launcher", Role::launcher, selected, file, package));
+        CHECK(!packages.catalogIndexed());
+    } // Close even a rejected file before replacing it on Windows.
 
     // Grow the real catalog to the protection limit with distinct service IDs.
     catalog.core.reset();
@@ -273,32 +276,34 @@ static void checkFactoryIndex(Harness &catalog, const fs::path &fixtures) {
         const auto name = "page-" + std::to_string(i - count) + ".ignit";
         fs::copy_file(fixtures / name, factory / name);
     }
-    catalog.reboot();
-    checkAllIndexed(catalog.core->packages(), limit);
-    catalog.core.reset();
+    // The boundary exercises storage directly, without booting the UI for each size.
+    PackageManager index((catalog.root / "index-store").string(), factory.string(),
+        catalog.platform.memory, catalog.platform.capabilities, true, true, true);
+    CHECK(index.begin() == Error::ok);
+    checkAllIndexed(index, limit);
 
     fs::copy_file(fixtures / "busy-a.ignit", factory / "extra.ignit");
-    catalog.reboot();
-    auto &overflow = catalog.core->packages();
-    const auto expanded = overflow.list();
-    CHECK(expanded.size() == limit + 1 && !overflow.catalogIndexed());
+    CHECK(index.begin() == Error::ok);
+    const auto expanded = index.list();
+    CHECK(expanded.size() == limit + 1 && !index.catalogIndexed());
     const auto &tail = expanded.back();
-    CHECK(!overflow.openKnownFactory(tail.manifest.id, Role::none, selected, file, package));
-    CHECK(overflow.locate(tail.manifest.id, selected) == Error::ok && selected.path == tail.path);
+    Installed selected;
+    File file;
+    Package package;
+    CHECK(!index.openKnownFactory(tail.manifest.id, Role::none, selected, file, package));
+    CHECK(index.locate(tail.manifest.id, selected) == Error::ok && selected.path == tail.path);
     catalog.factory = source.string();
     catalog.reboot();
 }
-int main(int argc, char **argv) {
-    CHECK(argc == 3); Harness h(argv[1], argv[2]);
-    serviceRemoval(h.root, h.factory);
+static void factoryIndex(const fs::path &fixtures, const std::string &factory) {
     // Compare page contents with their individual rows, independent of directory order.
-    Harness catalog(h.root / "page-catalog", argv[2]);
+    Harness catalog(fixtures / "page-catalog", factory);
     catalog.platform.read_only_factory = catalog.platform.system_ui = true;
-    checkFactoryIndex(catalog, h.root);
+    checkFactoryIndex(catalog, fixtures);
     CHECK(catalog.rows().empty()); // The first install must invalidate this empty count.
     for (unsigned i = 0; i < 10; ++i) {
         const auto name = "page-" + std::to_string(i);
-        fs::copy_file(h.root / (name + ".ignit"), catalog.root / (name + ".ignit"));
+        fs::copy_file(fixtures / (name + ".ignit"), catalog.root / (name + ".ignit"));
         const auto package = catalog.install(name);
         if (i % 2 == 0)
             CHECK(catalog.grant(package, "app.background.execute") == Error::ok);
@@ -321,8 +326,8 @@ int main(int argc, char **argv) {
     // A complete service-free factory can skip package reads but must still hide
     // a user service shadowed by a factory app. A factory service needs the normal scan.
     const auto upgraded = catalog.root / "upgraded";
-    fs::copy(argv[2], upgraded, fs::copy_options::recursive);
-    fs::copy_file(h.root / "reserved.ignit", upgraded / "app.ignit");
+    fs::copy(factory, upgraded, fs::copy_options::recursive);
+    fs::copy_file(fixtures / "reserved.ignit", upgraded / "app.ignit");
     catalog.factory = upgraded.string();
     catalog.reboot();
     CHECK(catalog.core->packages().catalogIndexed());
@@ -332,12 +337,24 @@ int main(int argc, char **argv) {
     visible.merge(catalog.rows(8, 8));
     CHECK(visible.size() == 9 && !visible.contains("test.page-0"));
     catalog.core.reset();
-    fs::copy_file(h.root / "reserved.ignit", upgraded / "app.ignit");
-    fs::copy_file(h.root / "busy-a.ignit", upgraded / "service.ignit");
+    fs::copy_file(fixtures / "reserved.ignit", upgraded / "app.ignit");
+    fs::copy_file(fixtures / "busy-a.ignit", upgraded / "service.ignit");
     catalog.reboot();
     visible = catalog.rows(0, 8);
     visible.merge(catalog.rows(8, 8));
     CHECK(visible.size() == 10 && visible.contains("test.busy-a"));
+}
+int main(int argc, char **argv) {
+    if (argc == 4 && std::string_view(argv[3]) == "--factory-index") {
+        factoryIndex(argv[1], argv[2]);
+        return 0;
+    }
+    CHECK(argc == 3); Harness h(argv[1], argv[2]);
+    // Service churn needs a working clock, but no other factory providers.
+    const auto removalFactory = h.root / "removal-factory";
+    fs::create_directory(removalFactory);
+    fs::copy_file(fs::path(h.factory) / "clock.ignit", removalFactory / "clock.ignit");
+    serviceRemoval(h.root, removalFactory.string());
     const auto a = h.install("a"), b = h.install("b");
     const auto busyA = h.install("busy-a"), busyB = h.install("busy-b");
     CHECK(h.core->launch(a, "main") == Error::ok);

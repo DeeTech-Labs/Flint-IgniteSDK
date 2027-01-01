@@ -118,7 +118,9 @@ end}'''
 
 def main():
     (ROOT / "temp").mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="background-core-", dir=ROOT / "temp") as directory:
+    factory_index = sys.argv[2:] == ["--factory-index"]
+    prefix = "factory-index-" if factory_index else "background-core-"
+    with tempfile.TemporaryDirectory(prefix=prefix, dir=ROOT / "temp") as directory:
         root = Path(directory)
         ui = {"id": "main", "type": "app", "app_api": 1, "sensor_api": 1, "ipc_api": 1,
             "capabilities": 65, "budget": {"internal": 65536, "external": 0, "instructions": 8192},
@@ -145,16 +147,21 @@ def main():
             (root / (name + suffix + ".ignit")).write_bytes(compile_project(project, root))
         (root / "busy.lua").write_text(BUSY)
         (root / "load-fault.lua").write_text("while true do end")
-        emit("a"); emit("a", 2); emit("b")
-        emit("busy-a", worker="busy.lua"); emit("busy-b", worker="busy.lua")
-        emit("load-fault", worker="load-fault.lua")
-        # Also exercise the immutable factory index at and above its 32-entry bound.
-        for i in range(32):
+        command = [sys.argv[1], str(root), str(FACTORY_DIR), *sys.argv[2:]]
+        emit("busy-a", worker="busy.lua")
+        # The index test extends the stock factory to 32 entries; removal cycles through 17 IDs.
+        for i in range(32 if factory_index else 17):
             emit(f"page-{i}", worker="busy.lua")
-        # The next firmware can reserve a previously installed service ID for a UI-only package.
-        reserved = {"id": "test.page-0", "name": "Reserved", "publisher": "tests",
-                    "version": 1, "components": [copy.deepcopy(ui)]}
-        (root / "reserved.ignit").write_bytes(compile_project(reserved, root))
+        if factory_index:
+            # A firmware can reserve a previously installed service ID for a UI-only package.
+            reserved = {"id": "test.page-0", "name": "Reserved", "publisher": "tests",
+                        "version": 1, "components": [copy.deepcopy(ui)]}
+            (root / "reserved.ignit").write_bytes(compile_project(reserved, root))
+            subprocess.run(command, check=True, timeout=40)
+            return
+        emit("a"); emit("a", 2); emit("b")
+        emit("busy-b", worker="busy.lua")
+        emit("load-fault", worker="load-fault.lua")
         flush_ui = copy.deepcopy(ui)
         flush_ui["logic"]["path"] = "flush-ui.lua"
         flush_ui["ui"][1]["text"] = "status=${app.status};posts=${app.posts};ack=${app.ack};"
@@ -183,6 +190,6 @@ def main():
             project = {"id": "test." + name, "name": name, "publisher": "tests", "version": 1,
                 "components": [copy.deepcopy(ui), selected]}
             (root / (name + ".ignit")).write_bytes(compile_project(project, root))
-        subprocess.run([sys.argv[1], str(root), str(FACTORY_DIR)], check=True, timeout=40)
+        subprocess.run(command, check=True, timeout=40)
 
 if __name__ == "__main__": main()
