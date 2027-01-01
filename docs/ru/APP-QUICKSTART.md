@@ -47,6 +47,40 @@ build/docs-venv/Scripts/python tools/ignite.py run build/counter.ignit --scenari
 Для интерактивного просмотра соберите Flare, включите Simulator и откройте Ignite Studio.
 Проверка на компьютере не измеряет доступную память платы, работу USB/BLE или подлинность издателя.
 
+### Расширение FlinT Ignite Tools для VS Code
+
+После сборки из раздела 1 выполните из корня SDK следующие команды. Для Linux
+и macOS замените `python` на `python3`. VSIX собирается стандартной библиотекой
+Python и включает схему из этой ревизии SDK.
+
+```powershell
+cmake --install build/docs-sdk --config Debug --prefix build/sdk
+python editors/vscode/package.py
+code --install-extension build/vscode/flint-ignite.vsix
+```
+
+В пользовательских настройках VS Code укажите в `flintIgnite.cliPath` абсолютный
+путь к `build/sdk/bin/ignite` (на Windows тоже без расширения), в
+`flintIgnite.pythonPath` — путь к интерпретатору с Pillow из раздела 1.
+По умолчанию используется `python3`, в Windows — `python.exe`. Оставьте рядом с
+`ignite` установленные валидатор и симулятор. Для симуляции нужен доступ на
+запись в `build/sdk/temp`.
+
+Расширение автоматически подключает схему для `project.json`. В файле Lua
+наберите `ignite.` или `ignite.sensors.` для подсказок с сигнатурами.
+Подсветка и список функций отражают [API SDK](LUA-API.md). Доступ зависит от
+типа компонента, включённых API и разрешений.
+
+В доверенной локальной рабочей области сохраните файлы и откройте палитру команд.
+
+- **Ignite: Initialize Project** создаёт декларативный циферблат. Введите имя новой папки, ID проекта и издателя.
+- **Ignite: Build Project** собирает открытый или выбранный проект в `build/ignite.ignit` рядом с исходным `project.json`. Успешная сборка заменяет предыдущий пакет.
+- **Ignite: Check Package** проверяет этот пакет с диска. Результат доступен в канале вывода Ignite. После правки исходников сначала выполните сборку.
+- **Ignite: Preview Project** пересобирает проект и показывает первый кадр `ignite run` без нажатий. Симулятору нужен `app` или `watchface` с Lua. Для проверки откройте `examples/counter/project.json`.
+
+Ошибки в панели Problems ведут к позиции в JSON или к началу файла, если CLI
+не сообщил позицию. При использовании расширения пропустите ручную настройку схемы ниже.
+
 ## 3. Поймите project.json
 
 Для подсказок и проверки полей в VS Code добавьте в настройки рабочей области

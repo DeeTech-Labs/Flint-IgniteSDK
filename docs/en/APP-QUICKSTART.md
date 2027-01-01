@@ -46,6 +46,40 @@ See [preview options](SDK.md) for details. For interactive Preview, build Flare,
 start Simulator and open Ignite Studio. Host tests do not verify board capacity,
 physical USB/BLE or publisher signatures.
 
+### FlinT Ignite Tools for VS Code
+
+After building in section 1, run these commands from the SDK root. On Linux and
+macOS use `python3` for `python`. Packaging uses the Python standard library and
+includes the schema from this SDK revision.
+
+```powershell
+cmake --install build/docs-sdk --config Debug --prefix build/sdk
+python editors/vscode/package.py
+code --install-extension build/vscode/flint-ignite.vsix
+```
+
+In VS Code User Settings, set `flintIgnite.cliPath` to the absolute path of
+`build/sdk/bin/ignite` (extensionless on Windows too) and `flintIgnite.pythonPath`
+to the absolute path of the interpreter with Pillow from section 1.
+The default interpreter is `python3` or `python.exe` on Windows. Keep the installed
+validator and simulator beside the script. Simulation needs write access to
+`build/sdk/temp`.
+
+The extension associates the schema with `project.json` automatically. Type
+`ignite.` or `ignite.sensors.` in a Lua file for completions with signatures.
+Highlighting and suggestions cover the [SDK API](LUA-API.md). Availability
+depends on component type, enabled APIs and permissions.
+
+In a trusted local workspace, save your files and open the Command Palette.
+
+- **Ignite: Initialize Project** creates a declarative watchface. Enter a new directory name, project ID and publisher ID.
+- **Ignite: Build Project** compiles the open or selected project into `build/ignite.ignit` relative to `project.json`. Successful builds replace the previous package.
+- **Ignite: Check Package** validates that package on disk and reports to the Ignite output channel. Build first after source edits.
+- **Ignite: Preview Project** rebuilds and displays the first frame of `ignite run` with no simulated presses. The simulator requires an `app` or `watchface` with Lua. Try `examples/counter/project.json`.
+
+Problems entries link to JSON locations or the start of the file when the CLI
+provides no position. Skip the manual schema mapping below when using the extension.
+
 ## 3. Project layout
 
 For completion and field validation in VS Code, add this mapping to your workspace
