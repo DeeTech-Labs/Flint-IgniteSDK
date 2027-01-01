@@ -1,4 +1,5 @@
 #include "doctor.h"
+#include "scenario_clock.h"
 #include "sdk_profile.h"
 #include <algorithm>
 #include <charconv>
@@ -285,8 +286,13 @@ bool hex(std::string_view text, std::string &out) {
     return flint::appText(out);
 }
 flint::Error expectService(flint::Core &core, std::string_view package, std::string_view component,
-    uint64_t state, uint64_t reason, bool &matches) {
-    matches = false;
+    uint64_t state, uint64_t reason, std::string &mismatch) {
+    const auto expected = [&] {
+        return std::string(package) + "/" + std::string(component) +
+            " expected state=" + std::to_string(state) +
+            " reason=" + (reason == 255 ? "any" : std::to_string(reason));
+    };
+    bool found = false;
     for (unsigned offset = 0; offset < 256; offset += 8) {
         flint::Writer request;
         request.n(offset, 2);
@@ -321,13 +327,21 @@ flint::Error expectService(flint::Core &core, std::string_view package, std::str
             for (unsigned j = 0; j < 3; ++j)
                 if (reader.n(1) > 1)
                     return flint::Error::invalid_argument;
-            if (id == package && target == component)
-                matches = actualState == state && (reason == 255 || actualReason == reason);
+            if (id == package && target == component) {
+                found = true;
+                if (actualState != state || (reason != 255 && actualReason != reason))
+                    mismatch = expected() + ", actual state=" + std::to_string(actualState) +
+                        " reason=" + std::to_string(actualReason) +
+                        " status=" + std::to_string(status);
+            }
         }
         if (!reader.done())
             return flint::Error::invalid_argument;
-        if (!more)
+        if (!more) {
+            if (!found)
+                mismatch = expected() + ", service not found";
             return flint::Error::ok;
+        }
     }
     return flint::Error::quota_exceeded;
 }
@@ -386,11 +400,7 @@ int main(int argc, char **argv) {
     };
     bool lowEnergy = false, simulationControl = false;
     platform.background_low_energy = [&] { return lowEnergy; };
-    platform.microseconds = [] {
-        return uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(
-            std::chrono::steady_clock::now().time_since_epoch())
-                .count());
-    };
+    platform.microseconds = ignite::simulatorClock(scenario);
     constexpr uint64_t start = 1000;
     uint64_t now = start;
     platform.monotonic = [&] { return now; };
@@ -699,10 +709,14 @@ int main(int argc, char **argv) {
                     targetPackage = manifest.id;
                 valid &= flint::identifier(targetPackage) && flint::identifier(targetComponent);
                 if (valid) {
-                    bool matches{};
+                    std::string mismatch;
                     error = expectService(
-                        *core, targetPackage, targetComponent, state, reason, matches);
-                    valid &= matches;
+                        *core, targetPackage, targetComponent, state, reason, mismatch);
+                    if (error == flint::Error::ok && !mismatch.empty()) {
+                        std::cerr << "Scenario failed at step " << steps << " (expect_service), "
+                                  << mismatch << '\n';
+                        return 1;
+                    }
                 }
             } else if (op == "low_energy") {
                 input >> a;
