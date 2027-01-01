@@ -74,11 +74,11 @@ directory with the factory theme and both locales.
 
 ## Package contents and CI limits
 
-Run the standalone report from the SDK root on a built package. The script checks a snapshot with `ignite-check` and reads the index only after validation succeeds.
+Run `ignite inspect` to validate a snapshot with `ignite-check` and read the index after validation succeeds. The installed CLI finds the validator next to the script. In a checkout, specify its path with `--validator`. Lua packages require a Lua-enabled validator.
 
 ```sh
-python3 tools/ignite_inspect.py build/my-clock.ignit --validator build/docs-sdk/ignite-check
-python3 tools/ignite_inspect.py build/my-clock.ignit --validator build/docs-sdk/ignite-check --json --max-package-bytes 65536 --max-resource-bytes 32768
+python3 tools/ignite.py inspect build/my-clock.ignit --validator build/docs-sdk/ignite-check
+build/docs-installed/bin/ignite inspect build/my-clock.ignit --json --max-package-bytes 65536 --max-resource-bytes 32768
 ```
 
 The table shows versions, components, scoped permissions, section offsets and sizes. The `layout` object accounts separately for the header, index, payload and padding. Resource size counts only `resource` sections. Each package budget field is the maximum declared by any component. These declarations do not measure actual usage.

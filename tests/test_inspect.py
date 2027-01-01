@@ -11,7 +11,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 VALIDATOR = Path(sys.argv.pop(1)).resolve()
-SAMPLES = VALIDATOR.parent / "generated/examples"
+SAMPLES = Path(sys.argv.pop(1)).resolve()
+WITHOUT_LUA = "--without-lua" in sys.argv
+if WITHOUT_LUA:
+    sys.argv.remove("--without-lua")
+CLI = ROOT / "tools/ignite.py"
 sys.path.insert(0, str(ROOT / "tools"))
 from build_package import MAX_PACKAGE_BYTES, build
 
@@ -24,7 +28,7 @@ class InspectTests(unittest.TestCase):
         self.package = SAMPLES / "icons/sample.ignit"
 
     def invoke(self, *options, status=0, validator=VALIDATOR):
-        result = subprocess.run([sys.executable, "-B", ROOT / "tools/ignite_inspect.py",
+        result = subprocess.run([sys.executable, "-B", CLI, "inspect",
                                  self.package, "--validator", validator, *options],
                                 capture_output=True, encoding="utf-8", cwd=self.root)
         self.assertEqual(result.returncode, status, result.stdout + result.stderr)
@@ -36,6 +40,17 @@ class InspectTests(unittest.TestCase):
         data = json.loads(result.stdout)
         self.assertEqual(data["ok"], status == 0)
         return data
+
+    def test_help_and_standalone_equivalence(self):
+        def invoke(*args):
+            return subprocess.check_output([sys.executable, "-B", *args], cwd=self.root,
+                                           encoding="utf-8")
+
+        self.assertIn("inspect", invoke(CLI, "--help"))
+        self.assertIn("--max-resource-bytes", invoke(CLI, "inspect", "--help"))
+        standalone = invoke(ROOT / "tools/ignite_inspect.py", self.package,
+                            "--validator", VALIDATOR, "--json")
+        self.assertEqual(self.invoke("--json").stdout, standalone)
 
     def test_deterministic_report_and_layout(self):
         first = self.invoke("--json").stdout
@@ -62,9 +77,12 @@ class InspectTests(unittest.TestCase):
 
     def test_components_and_scoped_permissions(self):
         self.package = SAMPLES / "thermometer-service/sample.ignit"
-        data = self.report()
-        self.assertEqual([c["type_name"] for c in data["components"]], ["app", "service"])
-        self.assertEqual(data["section_totals"]["lua"]["count"], 2)
+        if WITHOUT_LUA:
+            self.assertIn("not_supported", self.report(status=1)["error"])
+        else:
+            data = self.report()
+            self.assertEqual([c["type_name"] for c in data["components"]], ["app", "service"])
+            self.assertEqual(data["section_totals"]["lua"]["count"], 2)
         self.package = SAMPLES / "pc-monitor/sample.ignit"
         self.assertIn("cpu,ram", self.invoke().stdout)
         self.assertEqual(self.report()["usage"]["resource_bytes"]["used"], 0)

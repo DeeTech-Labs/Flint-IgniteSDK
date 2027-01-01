@@ -10,13 +10,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-from build_package import MAX_MANIFEST_BYTES, MAX_PACKAGE_BYTES, TYPES
-from compile_ignite import COMPONENTS
 
 HEADER = struct.Struct("<8sHHIIIII32s")
 ENTRY = struct.Struct("<IHHIIII")
-SECTION_NAMES = {number: name for name, number in TYPES.items()}
-COMPONENT_NAMES = {number: name for name, number in COMPONENTS.items()}
 LIMITS = ("package_bytes", "resource_bytes", "internal_bytes", "external_bytes", "instructions")
 
 
@@ -28,16 +24,19 @@ def nonnegative(value):
 
 
 def add_arguments(parser):
-    parser.add_argument("package", type=Path)
-    parser.add_argument("--validator", type=Path, default=Path(__file__).with_name(
-        "ignite-check.exe" if os.name == "nt" else "ignite-check"))
+    parser.add_argument("package", type=Path, help="path to the .ignit package")
+    validator = Path(__file__).resolve().with_name("ignite-check.exe" if os.name == "nt" else "ignite-check")
+    parser.add_argument("--validator", type=Path, default=validator,
+                        help="path to ignite-check (default: next to the script)")
     parser.add_argument("--json", action="store_true", help="print a machine-readable report")
     for key in LIMITS:
         parser.add_argument("--max-" + key.replace("_", "-"), type=nonnegative,
-                            help=f"fail if {key} exceeds this inclusive limit")
+                            help=f"maximum {key.replace('_', ' ')} (inclusive)")
 
 
 def validate_snapshot(path, validator):
+    from build_package import MAX_PACKAGE_BYTES
+
     # The validator and index reader must see the same bytes, even during a rebuild.
     with path.open("rb") as stream:
         data = stream.read(MAX_PACKAGE_BYTES + 1)
@@ -65,6 +64,11 @@ def validate_snapshot(path, validator):
 
 
 def inspect_package(args):
+    from build_package import MAX_MANIFEST_BYTES, MAX_PACKAGE_BYTES, TYPES
+    from compile_ignite import COMPONENTS
+
+    section_names = {number: name for name, number in TYPES.items()}
+    component_names = {number: name for name, number in COMPONENTS.items()}
     data, report = validate_snapshot(args.package, args.validator)
     _, version, header_bytes, revision, size, count, index_offset, _, _ = HEADER.unpack_from(data)
     if (size != len(data) or size != report["package_bytes"]
@@ -73,7 +77,7 @@ def inspect_package(args):
     sections = []
     for index in range(count):
         ident, kind, _, offset, length, _, _ = ENTRY.unpack_from(data, index_offset + index * ENTRY.size)
-        sections.append({"id": ident, "type": SECTION_NAMES[kind], "offset": offset, "bytes": length})
+        sections.append({"id": ident, "type": section_names[kind], "offset": offset, "bytes": length})
     totals = {}
     for section in sections:
         total = totals.setdefault(section["type"], {"count": 0, "bytes": 0})
@@ -90,7 +94,7 @@ def inspect_package(args):
                         "payload_bytes": payload_bytes,
                         "padding_bytes": size - header_bytes - index_bytes - payload_bytes}
     for component in report["components"]:
-        component["type_name"] = COMPONENT_NAMES[component["type"]]
+        component["type_name"] = component_names[component["type"]]
     values = {"package_bytes": size, "manifest_bytes": totals["manifest"]["bytes"],
               "resource_bytes": totals.get("resource", {}).get("bytes", 0),
               **report["declared_budget"]}
@@ -117,7 +121,9 @@ def table(report):
     ]
     for name, metric in report["usage"].items():
         limit = metric["limit"]
-        status = "EXCEEDED" if name in report["exceeded"] else "OK"
+        status = "-" if limit is None else "OK"
+        if name in report["exceeded"]:
+            status = "EXCEEDED"
         lines.append(f"{name:<20} {metric['used']:>12} {limit if limit is not None else '-':>12}  {status}")
     lines.extend(["", "Layout (bytes)  " + "  ".join(
         f"{key}={value}" for key, value in report["layout"].items()),
@@ -141,7 +147,7 @@ def run(args):
     try:
         report = inspect_package(args)
         output = json.dumps(report, sort_keys=True, indent=2) if args.json else table(report)
-    except (OSError, ValueError, KeyError, TypeError, struct.error, StopIteration) as error:
+    except (ImportError, SyntaxError, OSError, ValueError, KeyError, TypeError, struct.error, StopIteration) as error:
         if args.json:
             print(json.dumps({"ok": False, "error": str(error)}, sort_keys=True))
         else:

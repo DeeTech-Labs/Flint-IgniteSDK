@@ -67,11 +67,11 @@ build/docs-installed/bin/ignite doctor --json
 
 ## Состав пакета и ограничения CI
 
-Из корня SDK запустите автономный отчёт для собранного пакета. Скрипт проверяет копию файла через `ignite-check` и читает индекс только после успешной проверки.
+Команда `ignite inspect` проверяет копию пакета через `ignite-check` и читает индекс после успешной проверки. Установленный CLI ищет валидатор рядом с исполняемым скриптом. В исходном дереве укажите путь через `--validator`. Для пакетов Lua нужен валидатор с поддержкой Lua.
 
 ```sh
-python3 tools/ignite_inspect.py build/my-clock.ignit --validator build/docs-sdk/ignite-check
-python3 tools/ignite_inspect.py build/my-clock.ignit --validator build/docs-sdk/ignite-check --json --max-package-bytes 65536 --max-resource-bytes 32768
+python3 tools/ignite.py inspect build/my-clock.ignit --validator build/docs-sdk/ignite-check
+build/docs-installed/bin/ignite inspect build/my-clock.ignit --json --max-package-bytes 65536 --max-resource-bytes 32768
 ```
 
 Таблица показывает версии, компоненты, разрешения с областями действия, смещения и размеры секций. В `layout` отдельно учтены заголовок, индекс, полезные данные и промежутки между секциями. Размер ресурсов включает только секции `resource`. Бюджет пакета — максимум по каждому полю среди компонентов. Это объявленные значения, а не измеренные расходы.

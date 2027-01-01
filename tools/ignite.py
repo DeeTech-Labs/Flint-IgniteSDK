@@ -179,6 +179,10 @@ def main(argv=None):
     check.add_argument("package", type=Path)
     check.add_argument("--validator", type=Path, default=cli.with_name(
         "ignite-check.exe" if os.name == "nt" else "ignite-check"))
+    import ignite_inspect
+    ignite_inspect.add_arguments(commands.add_parser(
+        "inspect", help="show package contents and check declared budgets",
+        description="Validate a package, list its sections and fail if any inclusive limit is exceeded."))
     run = commands.add_parser("run", help="preview a declarative or Lua app or watchface as PPM")
     run.add_argument("package", type=Path)
     run.add_argument("--component", help="app or watchface component ID")
@@ -194,6 +198,8 @@ def main(argv=None):
         "ignite-run.exe" if os.name == "nt" else "ignite-run"))
     args = parser.parse_args(argv)
     try:
+        if args.command == "inspect":
+            return ignite_inspect.run(args)
         if args.command == "doctor":
             sys.dont_write_bytecode = True
             from ignite_doctor import diagnose
