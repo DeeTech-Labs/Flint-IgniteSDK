@@ -9,9 +9,12 @@
 
 namespace flint {
 namespace {
-constexpr uint32_t Magic = 0x31414c46; // FLA1
+constexpr uint32_t Magic = 0x32414c46; // FLA2
 constexpr uint64_t MaxEpoch = 4102444800ULL;
 constexpr uint64_t Day = 86400;
+constexpr uint32_t MinDay = (1700000000 - 720 * 60) / Day;
+constexpr uint32_t MaxDay = (MaxEpoch + 840 * 60) / Day;
+static_assert(MaxDay + 8 < UINT16_MAX);
 constexpr uint64_t Snooze = 300;
 constexpr uint64_t RingMs = 30000;
 constexpr unsigned SlotBits = 20;
@@ -32,12 +35,43 @@ uint32_t nextDay(uint32_t first, uint8_t mask) {
 }
 } // namespace
 
+uint32_t Core::Alarm::nextPending(uint32_t first) const {
+    auto candidate = nextDay(first, days);
+    // Each pass jumps beyond a whole processed range, regardless of its duration.
+    for (size_t i = 0; i < processed.size(); ++i) {
+        const auto range = std::find_if(processed.begin(), processed.end(),
+            [&](const auto &r) { return r.first <= candidate && candidate <= r.last; });
+        if (range == processed.end())
+            break;
+        candidate = nextDay(range->last + 1, days);
+    }
+    return candidate;
+}
+
+void Core::Alarm::remember(uint32_t date) {
+    const auto previous = processed;
+    processed = {};
+    auto &current = processed.front();
+    current.first = current.last = uint16_t(date);
+    size_t count = 1;
+    for (const auto &range : previous) {
+        if (!range.first)
+            break;
+        if (nextDay(range.last + 1, days) == date)
+            current.first = range.first;
+        else if (nextDay(date + 1, days) == range.first)
+            current.last = range.last;
+        else if (count < processed.size())
+            processed[count++] = range;
+    }
+}
+
 Error Core::loadAlarms() {
     const auto path = packages_.root() + "/alarms.bin";
     struct stat info{};
     if (stat(path.c_str(), &info) != 0)
         return errno == ENOENT ? Error::ok : Error::io_error;
-    const size_t length = 8 + 16 * alarms_.size();
+    const size_t length = 8 + Alarm::RecordBytes * alarms_.size();
     if (!S_ISREG(info.st_mode) || size_t(info.st_size) != length)
         return Error::invalid_package;
     const auto data = readText(path, length);
@@ -58,10 +92,27 @@ Error Core::loadAlarms() {
         alarm.present = present == 1;
         alarm.day = input.n();
         alarm.snoozeUtc = input.n(8);
+        for (auto &range : alarm.processed) {
+            range.first = input.n(2);
+            range.last = input.n(2);
+            if (!range.first && !range.last)
+                continue;
+            if (!alarm.day || range.first < MinDay || range.last > MaxDay ||
+                range.first > range.last || !matches(range.first, alarm.days) ||
+                !matches(range.last, alarm.days) ||
+                (range.first <= alarm.day && alarm.day <= range.last))
+                return Error::invalid_package;
+            for (const auto &other : alarm.processed) {
+                if (&other == &range)
+                    break;
+                if (!other.first || (other.first <= range.last && range.first <= other.last))
+                    return Error::invalid_package;
+            }
+        }
         if (present > 1 || (!present && alarm != Alarm{}) || alarm.minute >= 1440 ||
             alarm.days > 127 ||
             (alarm.day &&
-                (alarm.day < (1700000000 - 720 * 60) / Day || alarm.day > MaxEpoch / Day + 8 ||
+                (alarm.day < MinDay || alarm.day > MaxDay + 8 ||
                     !matches(alarm.day, alarm.days))) ||
             (alarm.snoozeUtc &&
                 (alarm.snoozeUtc < 1700000000 || alarm.snoozeUtc > MaxEpoch + Snooze ||
@@ -78,7 +129,7 @@ Error Core::commitAlarms(const Alarms &next) {
     if (alarmReadOnly_)
         return alarmStorage_;
     Writer data;
-    data.data.reserve(8 + 16 * next.size());
+    data.data.reserve(8 + Alarm::RecordBytes * next.size());
     data.n(Magic);
     for (const auto &alarm : next) {
         data.n(alarm.minute, 2);
@@ -86,6 +137,10 @@ Error Core::commitAlarms(const Alarms &next) {
         data.n(alarm.present, 1);
         data.n(alarm.day);
         data.n(alarm.snoozeUtc, 8);
+        for (const auto &range : alarm.processed) {
+            data.n(range.first, 2);
+            data.n(range.last, 2);
+        }
     }
     data.n(crc32(data.data));
     if (!writeAtomic(packages_.root() + "/alarms.bin", data.data))
@@ -155,8 +210,12 @@ Error Core::alarmEdit(std::string_view value) {
             if (!alarmClock(platform_.monotonic(), utc, offset))
                 return Error::source_unavailable;
             const auto local = uint64_t(int64_t(utc) + offset);
-            const auto first = local / Day + (local % Day >= alarm.minute * 60u);
-            alarm.day = nextDay(first, alarm.days);
+            const auto today = uint32_t(local / Day);
+            const auto second = alarm.minute * 60u;
+            // Saving in the target minute must not cause an immediate alert.
+            if (local % Day / 60 == alarm.minute && matches(today, alarm.days))
+                alarm.remember(today);
+            alarm.day = nextDay(today + (local % Day >= second), alarm.days);
         }
     }
     return commitAlarms(next);
@@ -222,12 +281,26 @@ void Core::alarmTick(uint64_t at) {
             if (!alarm.day)
                 continue;
             const auto second = alarm.minute * 60u;
-            if (alarm.day * Day + second <= local) {
-                // Never replay missed days. Only today's selected minute is eligible.
-                if ((alarm.days || alarm.day == today) && matches(today, alarm.days) &&
-                    local % Day >= second && local % Day - second < 60)
-                    due |= 1u << i;
-                alarm.day = alarm.days ? nextDay(today + (local % Day >= second), alarm.days) : 0;
+            const bool past = local % Day >= second + 60;
+            // A forward jump can expire a one-shot. A pending future date is never
+            // evidence that an earlier local occurrence was already processed.
+            if (!alarm.days && (alarm.day < today || (alarm.day == today && past))) {
+                alarm.day = 0;
+                alarm.processed = {};
+                continue;
+            }
+            if (past && alarm.day <= today && alarm.nextPending(today) == today)
+                alarm.remember(today);
+            alarm.day = alarm.nextPending(today + past);
+            if (alarm.day == today && local % Day >= second) {
+                due |= 1u << i;
+                if (alarm.days) {
+                    alarm.remember(today);
+                    alarm.day = alarm.nextPending(today + 1);
+                } else {
+                    alarm.day = 0;
+                    alarm.processed = {};
+                }
             }
             if (alarm.day)
                 wake = std::min(wake, uint64_t(int64_t(alarm.day * Day + second) - offset));

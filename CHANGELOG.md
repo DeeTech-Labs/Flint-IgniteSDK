@@ -11,6 +11,7 @@ The format follows Keep a Changelog.
 - Resolve system temporary directory aliases for automatic scenario storage. Explicit `--storage` paths still reject symbolic links.
 - Isolate VS Code previews from saved packages. Build verifies package identity and rejects links before replacing an output. Enable the Ignite schema per project to keep unrelated JSON projects in mixed workspaces independent.
 - Find the installed validator and simulator next to the actual CLI script when invoking `ignite` through a symbolic link.
+- Recalculate pending local alarms after time zone and clock corrections, including a wrong year, and suppress repeat alerts on processed dates across restarts. The unreleased alarm file changes from `FLA1` to `FLA2`. [Back up and recreate development alarms](docs/en/ALARMS.md#integration) when upgrading.
 - Keep Spark running when the Python Companion client reopens its built-in USB Serial/JTAG port on Linux. The client no longer pulses the reset lines during connection.
 - Preview declarative apps and watchfaces with `ignite run`, including the project from `ignite init`. Select a component, initial time and English or Russian locale. The SDK ships the preview theme and locale packages alongside `ignite-run`. Synthetic frame presses remain limited to Lua.
 - Keep the clock unset on RTC-equipped devices until a valid reading or synchronization arrives. Report the source in diagnostics and apply small manual brightness changes exactly.

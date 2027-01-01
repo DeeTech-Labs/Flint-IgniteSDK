@@ -16,6 +16,7 @@ namespace fs = std::filesystem;
 namespace {
 constexpr uint64_t Monday = 1793592000; // 2026-11-02 04:00 UTC, 07:00 UTC+3.
 constexpr uint64_t Day = 86400;
+constexpr size_t AlarmBytes = 152;
 struct Rig {
     fs::path root, factory, output;
     std::unique_ptr<Core> core;
@@ -142,7 +143,7 @@ void lifecycle(Rig &r, bool ru) {
     r.tap(35, 105);
     r.tap(195, 203);
     r.frame("07:00");
-    CHECK(fs::file_size(r.root / "alarms.bin") == 56);
+    CHECK(fs::file_size(r.root / "alarms.bin") == AlarmBytes);
     r.tap(232, 78);
     r.frame(ru ? "Выкл" : "Off");
     r.tap(232, 78);
@@ -225,13 +226,13 @@ void faults(Rig &r) {
     r.tap(80, 80);
     r.tap(200, 200);
     const auto path = r.root / "alarms.bin";
-    const auto snapshot = readText(path, 56);
-    CHECK(snapshot.size() == 56);
+    const auto snapshot = readText(path, AlarmBytes);
+    CHECK(snapshot.size() == AlarmBytes);
     fs::create_directory(r.root / "alarms.bin.tmp");
     r.tap(215, 80);
     r.frame("Save failed");
     r.tick(60000);
-    CHECK(!r.core->alarmRinging() && !r.beeps && readText(path, 56) == snapshot);
+    CHECK(!r.core->alarmRinging() && !r.beeps && readText(path, AlarmBytes) == snapshot);
     fs::remove(r.root / "alarms.bin.tmp");
     r.tick(5000);
     CHECK(r.core->alarmRinging() && r.beeps == 1);
@@ -255,11 +256,20 @@ void faults(Rig &r) {
     r.launch();
     r.frame("Read failed", "corrupt");
     r.tap(70, 80);
-    CHECK(!r.core->alarmRinging() && readText(path, 56) == bad);
+    CHECK(!r.core->alarmRinging() && readText(path, AlarmBytes) == bad);
     // A correct checksum must not make an invalid time valid.
     Writer invalid;
     invalid.data.assign(snapshot.begin(), snapshot.end() - 4);
     invalid.data[5] = 6; // Minute exceeds 23:59.
+    invalid.n(crc32(invalid.data));
+    CHECK(writeAtomic(path, invalid.data));
+    r.boot(Monday);
+    r.launch();
+    r.frame("Read failed");
+    // Reject a pending date marked as processed, even with a valid CRC.
+    invalid.data.assign(snapshot.begin(), snapshot.end() - 4);
+    invalid.data[20] = invalid.data[22] = invalid.data[8];
+    invalid.data[21] = invalid.data[23] = invalid.data[9];
     invalid.n(crc32(invalid.data));
     CHECK(writeAtomic(path, invalid.data));
     r.boot(Monday);
@@ -350,6 +360,120 @@ void untrusted(Rig &r, const fs::path &source) {
     CHECK(!fs::exists(r.root / "alarms.bin"));
 }
 
+void addMorning(Rig &r, bool repeat) {
+    r.launch();
+    r.tap(80, 80);
+    if (repeat)
+        for (int i = 0; i < 7; ++i)
+            r.tap(29 + i * 37, 155);
+    r.tap(190, 202);
+    r.launch("system.clock");
+}
+
+void corrections(Rig &r, bool repeat) {
+    r.boot(Monday + 3600); // Saved at 08:00 local, so 07:00 initially means tomorrow.
+    addMorning(r, repeat);
+    r.setting("utc_offset", "60"); // It is now 06:00 on the very same Monday.
+    r.tick(3599999);
+    CHECK(!r.core->alarmRinging() && r.core->nextWake() == r.at + 1);
+    r.tick(1);
+    CHECK(r.core->alarmRinging() && r.beeps == 1);
+    r.tap(210, 190);
+    r.setting("utc_offset", "0");
+    r.boot(Monday + 2 * 3600);
+    r.tick(3600000);
+    CHECK(!r.core->alarmRinging() && r.beeps == 1);
+    r.setting("utc_offset", "180");
+    r.sync(Monday);
+    CHECK(!r.core->alarmRinging());
+    r.sync(Monday + Day);
+    CHECK(r.core->alarmRinging() == repeat);
+}
+
+void wrongYear(Rig &r, bool repeat) {
+    constexpr uint64_t future = Monday + 365 * Day;
+    r.boot(future + 3600);
+    addMorning(r, repeat);
+    r.sync(Monday - 1);
+    r.boot(Monday);
+    CHECK(r.core->alarmRinging() && r.beeps == 1);
+    r.tap(200, 190);
+    if (!repeat) {
+        r.sync(future + Day);
+        CHECK(!r.core->alarmRinging());
+        return;
+    }
+    // A separate real occurrence on a bad calendar cannot suppress the corrected year.
+    r.sync(future);
+    CHECK(r.core->alarmRinging() && r.beeps == 2);
+    r.tap(200, 190);
+    r.boot(Monday - 1);
+    r.tick(1000);
+    CHECK(!r.core->alarmRinging());
+    r.sync(Monday + Day);
+    CHECK(r.core->alarmRinging() && r.beeps == 3);
+    r.tap(200, 190);
+    r.boot(future);
+    CHECK(!r.core->alarmRinging());
+    r.sync(Monday);
+    CHECK(!r.core->alarmRinging());
+}
+
+void minuteBoundary(Rig &r, bool repeat) {
+    r.boot(Monday + 17);
+    addMorning(r, repeat);
+    r.boot(Monday + 59); // Saving in the due minute neither fires now nor after restart.
+    CHECK(!r.core->alarmRinging());
+    r.sync(Monday + Day + 60);
+    CHECK(!r.core->alarmRinging());
+    r.sync(Monday + Day + 59);
+    CHECK(!r.core->alarmRinging());
+    r.boot(Monday + 2 * Day + 59);
+    CHECK(r.core->alarmRinging() == repeat);
+    if (!repeat) {
+        r.launch();
+        r.frame("Off");
+        return;
+    }
+    r.tap(200, 190);
+    // Fill the gap in a run out of order. More than eight adjacent occurrences
+    // must still fit in one range, and earlier dates must stay consumed after boot.
+    for (int d : {4, 3, 5, 6, 7, 8, 9, 10, 11}) {
+        r.sync(Monday + d * Day);
+        CHECK(r.core->alarmRinging());
+        r.tap(200, 190);
+    }
+    r.boot(Monday + 2 * Day);
+    for (int d = 2; d <= 11; ++d) {
+        r.sync(Monday + d * Day);
+        CHECK(!r.core->alarmRinging());
+    }
+    r.sync(Monday + 12 * Day);
+    CHECK(r.core->alarmRinging());
+}
+
+void weekdayCorrection(Rig &r) {
+    // Tuesday 00:00 at UTC+14 becomes Monday 06:00 at UTC-4.
+    r.boot(Monday + 6 * 3600);
+    r.setting("utc_offset", "840");
+    r.launch();
+    r.tap(70, 80);
+    r.tap(29, 155); // Monday only.
+    r.tap(190, 204);
+    r.setting("utc_offset", "-240");
+    r.tick(3600000);
+    CHECK(r.core->alarmRinging());
+    r.tap(200, 190);
+    r.setting("utc_offset", "180");
+    r.boot(Monday - 1);
+    r.tick(1000);
+    CHECK(!r.core->alarmRinging());
+    r.sync(Monday + Day);
+    CHECK(!r.core->alarmRinging());
+    r.sync(Monday + 7 * Day);
+    CHECK(r.core->alarmRinging());
+}
+
 void offset(Rig &r) {
     r.boot(Monday - 3600, true, false);
     r.launch();
@@ -389,6 +513,16 @@ int main(int argc, char **argv) {
         Rig full{root / (ru ? "full-ru" : "full-en"), argv[2], argv[3]};
         editor(full, ru);
     }
+    for (bool repeat : {true, false}) {
+        Rig zone{root / (repeat ? "zone-repeat" : "zone-once"), argv[2], argv[3]};
+        corrections(zone, repeat);
+        Rig year{root / (repeat ? "year-repeat" : "year-once"), argv[2], argv[3]};
+        wrongYear(year, repeat);
+        Rig boundary{root / (repeat ? "minute-repeat" : "minute-once"), argv[2], argv[3]};
+        minuteBoundary(boundary, repeat);
+    }
+    Rig weekday{root / "weekday", argv[2], argv[3]};
+    weekdayCorrection(weekday);
     Rig bad{root / "faults", argv[2], argv[3]};
     faults(bad);
     Rig shifted{root / "offset", argv[2], argv[3]};
