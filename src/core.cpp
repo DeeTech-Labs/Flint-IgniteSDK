@@ -1,4 +1,5 @@
 #include "core_background_state.h"
+#include "private_storage.h"
 #include <charconv>
 #include <cmath>
 #include <cstdio>
@@ -112,6 +113,10 @@ void Core::prepareLauncher(
                         item.label = "watchfaces";
                     else if (component.role == Role::settings)
                         item.label = "settings";
+                    else if (manifest.id == "system.calendar")
+                        item.label = "events";
+                    else if (manifest.id == "system.timer")
+                        item.label = "countdown";
                     else if (manifest.id == "system.alarms")
                         item.label = "alarms";
                     else if (manifest.id == "system.services")
@@ -142,6 +147,126 @@ Error Core::utcOffset(int &offset) const {
     offset = int(minutes);
     return Error::ok;
 }
+
+static bool calendarDay(uint32_t date) {
+    constexpr unsigned lengths[]{31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    const auto year = date / 10000, month = date / 100 % 100, day = date % 100;
+    const bool leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    return year >= 1970 && year <= 2100 && month >= 1 && month <= 12 && day >= 1 &&
+        day <= lengths[month - 1] + (month == 2 && leap);
+}
+
+static bool calendarTitle(std::string_view name) {
+    // Both callers have already validated UTF-8 (app action or private storage).
+    return !name.empty() && name.size() <= 16 &&
+        std::count_if(
+            name.begin(), name.end(), [](unsigned char c) { return (c & 0xc0) != 0x80; }) <= 8;
+}
+
+Error Core::calendarCall(bool read, std::string_view key, AppReply &reply) {
+    const auto &component = runtime_.component();
+    auto number = [&](int64_t n) {
+        reply.numeric = true;
+        reply.number = n;
+        return Error::ok;
+    };
+    auto parse = [](std::string_view text, auto &n) {
+        const auto end = text.data() + text.size();
+        const auto parsed = std::from_chars(text.data(), end, n);
+        return parsed.ec == std::errc{} && parsed.ptr == end;
+    };
+    if (!read) {
+        if (runtime_.state() != State::active || presentation_ || install_ ||
+            !pendingUiAction_.empty())
+            return Error::invalid_state;
+        unsigned n{};
+        if (component.id == "main" && key.starts_with("day.")) {
+            if (!parse(key.substr(4), n) || !calendarDay(n))
+                return Error::invalid_argument;
+            calendar_ = {};
+            calendar_.date = n;
+            pendingUiValue_ = "system.calendar/day";
+        } else if (component.id == "day" && calendar_.date && key.starts_with("edit.")) {
+            if (!parse(key.substr(5), n) || n < 1 || n > 16)
+                return Error::invalid_argument;
+            calendar_.slot = n;
+            calendar_.minute = -1;
+            calendar_.title.clear();
+            pendingUiValue_ = "system.calendar/edit";
+        } else if (component.id == "edit" && calendar_.slot && key.starts_with("keys.")) {
+            if (!parse(key.substr(5), n) || n >= 1440)
+                return Error::invalid_argument;
+            calendar_.minute = n;
+            pendingUiValue_ = "system.calendar/keys";
+        } else if (component.id == "keys" && calendar_.slot && key.starts_with("title.")) {
+            if (!calendarTitle(key.substr(6)))
+                return Error::invalid_argument;
+            calendar_.title = key.substr(6);
+            pendingUiValue_ = "system.calendar/edit";
+        } else
+            return Error::invalid_argument;
+        pendingUiAction_ = "launch";
+        pendingUiGeneration_ = runtime_.generation();
+        return Error::ok;
+    }
+    if (key == "selection")
+        return calendar_.date ? number(calendar_.date) : Error::source_unavailable;
+    if (key == "slot")
+        return calendar_.slot ? number(calendar_.slot) : Error::source_unavailable;
+    if (key == "minute")
+        return calendar_.minute < 0 ? Error::source_unavailable : number(calendar_.minute);
+    if (key == "draft")
+        return calendar_.title.empty() ? Error::source_unavailable : reply.assign(calendar_.title);
+    const bool date = key == "today";
+    if (std::none_of(
+            component.permissions.begin(), component.permissions.end(), [date](const auto &p) {
+                return p.permission == (date ? "time.read" : "storage.private") && p.scope.empty();
+            }))
+        return Error::permission_denied;
+    if (date) {
+        uint64_t utc{};
+        int offset{};
+        if (!alarmClock(platform_.monotonic(), utc, offset))
+            return Error::source_unavailable;
+        const time_t local = int64_t(utc) + offset;
+        struct tm tm{};
+        if (!gmtime_r(&local, &tm))
+            return Error::source_unavailable;
+        return number((tm.tm_year + 1900) * 10000 + (tm.tm_mon + 1) * 100 + tm.tm_mday);
+    }
+
+    // The sandbox has no string library. Project fields from one atomic private record.
+    const bool title = key.starts_with("name.");
+    unsigned slot{};
+    if ((!title && !key.starts_with("when.")) || !parse(key.substr(5), slot) || slot < 1 ||
+        slot > 16)
+        return Error::invalid_argument;
+    // Read and validate the file once, even when the grid asks for all 16 slots.
+    if (!calendarRecords_) {
+        auto records = std::unique_ptr<Values>(new (std::nothrow) Values);
+        if (!records)
+            return Error::resource_exhausted;
+        const auto error = readPrivateRecords(packages_.root(), runtime_.manifest(), *records);
+        if (error != Error::ok)
+            return error;
+        calendarRecords_ = std::move(records);
+    }
+    const auto found = calendarRecords_->find("event" + std::to_string(slot));
+    if (found == calendarRecords_->end())
+        return Error::source_unavailable;
+    const std::string_view record(found->second);
+    // Local YYYYMMDDHHMM, a space, then up to eight UTF-8 characters.
+    int64_t stamp{};
+    if (record.size() < 14 || record.size() > 29 || record[12] != ' ' ||
+        !parse(record.substr(0, 12), stamp) || stamp < 0 || !calendarDay(stamp / 10000) ||
+        stamp % 100 >= 60 || stamp / 100 % 100 >= 24)
+        return Error::invalid_package;
+    const auto name = record.substr(13);
+    if (!calendarTitle(name))
+        return Error::invalid_package;
+    return title ? reply.assign(name) : number(stamp);
+}
+
 Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
     std::string_view value, AppReply &reply) {
     // Runtime has checked the canonical declaration; this bridge never accepts app-supplied
@@ -163,21 +288,31 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
         if (service == AppService::beep && authorize(host, "audio.background") != Error::ok)
             return Error::permission_denied;
     }
-    const bool alarmReadRequest = service == AppService::settings && key.starts_with("alarm.");
-    if (alarmReadRequest || (service == AppService::system_action && value.starts_with("alarm."))) {
-        if (&host != &foregroundBinding_ || manifest.id != "system.alarms" ||
+    const bool read = service == AppService::settings;
+    const auto request = read ? key : value;
+    if ((read || service == AppService::system_action) && request.starts_with("calendar.")) {
+        if (&host != &foregroundBinding_ || manifest.id != "system.calendar" ||
+            !caller(host).system)
+            return Error::permission_denied;
+        return calendarCall(read, request.substr(9), reply);
+    }
+    const bool timer = request.starts_with("timer.");
+    if ((read || service == AppService::system_action) &&
+        (timer || request.starts_with("alarm."))) {
+        if (&host != &foregroundBinding_ ||
+            manifest.id != (timer ? "system.timer" : "system.alarms") ||
             runtime_.component().id != "main")
             return Error::permission_denied;
         const auto owner = caller(host);
-        if (!owner.system || (!alarmReadRequest && !owner.active))
+        if (!owner.system || (!read && !owner.active))
             return Error::permission_denied;
-        if (alarmReadRequest)
-            return alarmRead(key, reply);
+        if (read)
+            return timer ? timerRead(key, reply) : alarmRead(key, reply);
         // Runtime already checked ui.navigation and focused release. Only the trusted
-        // local editor can change the schedule, never a package claiming a role.
+        // local editor can change its own schedule.
         if (presentation_ || install_ || !pendingUiAction_.empty() || ringing_)
             return Error::invalid_state;
-        return alarmEdit(value);
+        return timer ? timerEdit(value) : alarmEdit(value);
     }
     if (service == AppService::beep || service == AppService::brightness) {
         unsigned first{}, second{};
@@ -247,6 +382,12 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
             const auto label = locale_.find(item.label);
             if (label != locale_.end())
                 result = label->second;
+            else if (std::string_view(item.label) == "countdown" ||
+                std::string_view(item.label) == "events") {
+                const auto code = locale_.find("language_code");
+                if (code != locale_.end() && code->second == "ru")
+                    result = std::string_view(item.label) == "events" ? "События" : "Отсчёт";
+            }
         }
         result = uiText(std::move(result), 164);
         if (row) {
@@ -397,7 +538,7 @@ uint64_t Core::nextWake() const {
         return at;
     auto next = std::min({clockHoldDeadline(), runtime_.nextWake(),
         sensors_.nextWake(foregroundBinding_.key), backgroundNextWake(), systemNext_, alarmNext_,
-        nextEpochSave_, startupUntil_, operationUntil_});
+        timer_.deadline, nextEpochSave_, startupUntil_, operationUntil_});
     // Backend conversion/sampling deadlines must wake an otherwise idle Core. Do not use
     // Broker's combined wake here: a throttled service's pending event must wait for tokens.
     if (platform_.sensors)
@@ -737,8 +878,11 @@ Error Core::launch(std::string_view id, std::string_view component) {
     auto error = packages_.locate(id, p, file, package);
     if (error != Error::ok)
         return error;
+    if (id != "system.calendar" || runtime_.manifest().id != id)
+        calendar_ = {};
     auto result = runtime_.launchValidated(
         file, package, std::move(p.manifest), component, platform_.memory, platform_.capabilities);
+    calendarRecords_.reset();
     if (result != Error::ok) {
         lastLogicError_ = result;
         lastDiagnostic_ = runtime_.diagnostic();

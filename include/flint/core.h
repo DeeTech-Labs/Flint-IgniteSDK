@@ -147,6 +147,17 @@ class Core {
     Error brightnessError_{Error::ok};
     Error muteError_{Error::ok};
 
+    struct Countdown {
+        enum class State : uint8_t { ready, running, paused, elapsed };
+        State state{State::ready};
+        uint32_t duration{300000}, remaining{duration}, alertBudget{};
+        uint64_t deadline{UINT64_MAX};
+        uint32_t left(uint64_t at) const;
+        Error run(uint64_t at, uint32_t ms);
+    } timer_;
+    Error timerRead(std::string_view, AppReply &);
+    Error timerEdit(std::string_view);
+
     // Day numbers count local calendar days since 1970. A zero day is disarmed.
     struct Alarm {
         uint16_t minute{};
@@ -168,7 +179,9 @@ class Core {
     using Alarms = std::array<Alarm, 3>;
     Alarms alarms_{};
     uint64_t alarmNext_{UINT64_MAX}, ringUntil_{}, beepAt_{};
-    uint8_t ringing_{};
+    // Timer and alarm controls never share a single touch target simultaneously.
+    static constexpr uint8_t TimerRing = 0x80;
+    uint8_t ringing_{}; // Alarm slot mask or TimerRing.
     uint16_t ringMinute_{};
     Error alarmStorage_{Error::ok}, alarmAudio_{Error::ok};
     bool alarmReadOnly_{}, snoozeFailed_{};
@@ -214,6 +227,14 @@ class Core {
     bool clockShowsSeconds() const;
     uint64_t renderedTime_{~uint64_t(0)};
     uint64_t startupGeneration_{}, startupUntil_{UINT64_MAX};
+    Error calendarCall(bool read, std::string_view request, AppReply &);
+    struct CalendarView {
+        uint32_t date{}; // Local YYYYMMDD carried between factory calendar views.
+        uint8_t slot{};
+        int minute{-1};
+        std::string title;
+    } calendar_;
+    std::unique_ptr<Values> calendarRecords_; // Exists only while loading a calendar view.
     std::string pendingUiAction_, pendingUiValue_;
     uint64_t pendingUiGeneration_{}, notifiedCatalog_{UINT64_MAX};
     void applyUiAction();
@@ -427,7 +448,7 @@ public:
     bool continuesLauncherTouch(uint64_t previous, uint64_t at) const;
     // Owner thread. Validated idle interval for the OS display adapter, in seconds.
     unsigned screenTimeoutSeconds() const;
-    // Owner-thread signal for display policy. No hardware wake source is implied.
+    // Owner-thread alarm or countdown signal for display policy. No hardware wake source is implied.
     bool alarmRinging() const {
         return ringing_ != 0;
     }

@@ -2,8 +2,12 @@
 
 [Index](INDEX.md) · [Русский](../ru/WATCHFACES.md)
 
-Install each watchface as a separate Ignite package. All installed faces appear
-in the Watch faces app. Each can be updated independently. These Core screenshots
+Each of these ten examples installs as a separate Ignite package. You can
+update or remove them independently. Other Ignite packages may contain
+multiple components. Updating or removing such a package affects all its
+components together.
+
+All installed faces appear in the Watch faces app. These Core screenshots
 show 10:08 local time on 29 February 2024. The table follows the rows from
 left to right. Select a name to open its source.
 

@@ -6,7 +6,11 @@
 
 [Alarms](ALARMS.md) covers local schedules, weekdays, snooze and system alerts.
 
-[Spark Calendar](CALENDAR.md) covers month navigation, today’s date and time synchronization.
+[Countdown](SYSTEM-TIMER.md) runs across apps and can repeat on demand.
+
+[Calendar example](CALENDAR.md) covers month navigation, today’s date and time synchronization.
+
+[Events](SYSTEM-CALENDAR.md) lets you keep up to 16 events on the watch.
 
 SDK owns shared API/permission/format documentation; OS owns firmware and hardware,
 Flare owns desktop workflows. Cross-repository links are checked against local
@@ -23,7 +27,7 @@ checkouts; that does not assert that the new pages have been published on GitHub
 Tutorial: [first app](APP-QUICKSTART.md). Task guides: [images/icons](FLIM.md),
 [Spark watchfaces](WATCHFACES.md), [Spark Calculator](CALCULATOR.md), [stopwatch](STOPWATCH.md),
 [sensor access](SENSORS.md), [UI + service](BACKGROUND-SERVICES.md), [PC Monitor](PC-MONITOR.md).
-See [Timer](TIMER.md) for intervals, pause, repeat and sound.
+See the [Timer example](TIMER.md) for foreground intervals and automatic repeat.
 References: [Lua](LUA-API.md), [generated registry](REGISTRY.md), [tools](SDK.md).
 Explanations: [architecture/formats](ARCHITECTURE.md), [Companion Demand](COMPANION.md),
 [platform extension](PLATFORM-GUIDE.md), [licensing](LICENSING.md), [FLIM measurements](FLIM-BENCHMARK.md).

@@ -2,6 +2,8 @@
 
 [Index](INDEX.md) · [Русский](../ru/TIMER.md) · [Source](../../examples/timer/project.json)
 
+For a countdown that continues across apps, open [Countdown](SYSTEM-TIMER.md). This example runs independently.
+
 **Keep Timer open until the countdown ends.** Returning to the watchface,
 opening another app or restarting the watch ends the countdown. A fresh
 launch starts with five minutes selected and repeat off.

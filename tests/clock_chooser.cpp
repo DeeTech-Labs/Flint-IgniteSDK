@@ -331,6 +331,10 @@ int main(int argc, char **argv) {
     CHECK(!fs::exists(store / "app-test.interactive.kv"));
     CHECK(tap(120, 100) && tap(30, 28) && text() == "released");
 #endif
+    // A newly generated face must be selectable, including after a restart.
+    CHECK(install(root / "starter.ignit"));
+    CHECK(select(Role::clock, "demo.clock/main") == Error::ok);
+    CHECK(target() == "demo.clock/main" && boot() && target() == "demo.clock/main");
     std::cout << "Checked " << targets.size()
               << " clock faces, holds, previews, confirmation, persistence and recovery\n";
 }
