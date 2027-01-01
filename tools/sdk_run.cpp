@@ -1,3 +1,4 @@
+#include "doctor.h"
 #include <algorithm>
 #include <charconv>
 #include <chrono>
@@ -9,6 +10,7 @@
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <vector>
 #ifdef _WIN32
@@ -152,6 +154,72 @@ bool number(std::string_view text, uint64_t &out) {
     const auto result = std::from_chars(text.data(), text.data() + text.size(), out);
     return result.ec == std::errc{} && result.ptr == text.data() + text.size();
 }
+
+struct RunOptions {
+    std::string_view component, locale;
+    std::optional<uint64_t> localSeconds;
+    const char *storage{}, *factory{};
+};
+
+bool parseOptions(int argc, char **argv, RunOptions &options) {
+    for (int i = 5; i < argc;) {
+        const std::string_view key = argv[i++];
+        if (i == argc)
+            return false;
+        const std::string_view value = argv[i++];
+        if (key == "--scenario" && !options.storage && i < argc && !value.empty()) {
+            options.storage = argv[i - 1];
+            options.factory = argv[i++];
+        } else if (key == "--component" && options.component.empty() && flint::identifier(value)) {
+            options.component = value;
+        } else if (key == "--locale" && options.locale.empty() &&
+            (value == "en" || value == "ru")) {
+            options.locale = value;
+        } else if (key == "--time" && !options.localSeconds) {
+            uint64_t hour{}, minute{}, second{};
+            if ((value.size() != 5 && value.size() != 8) || value[2] != ':' ||
+                !number(value.substr(0, 2), hour) || hour >= 24 ||
+                !number(value.substr(3, 2), minute) || minute >= 60 ||
+                (value.size() == 8 &&
+                    (value[5] != ':' || !number(value.substr(6), second) || second >= 60)))
+                return false;
+            options.localSeconds = hour * 3600 + minute * 60 + second;
+        } else
+            return false;
+    }
+    return true;
+}
+
+const flint::ComponentInfo *selectUI(const flint::Manifest &manifest, std::string_view id) {
+    const flint::ComponentInfo *first = nullptr;
+    for (const auto &component : manifest.components) {
+        if (component.type != flint::Component::app &&
+            component.type != flint::Component::watchface)
+            continue;
+        if (!id.empty()) {
+            if (component.id == id)
+                return &component;
+            continue;
+        }
+        // Preserve the simulator's first scripted UI in mixed packages.
+        if (component.logicSection)
+            return &component;
+        if (!first)
+            first = &component;
+    }
+    return first;
+}
+
+bool selectLocale(flint::Core &core, std::string_view locale) {
+    flint::Writer request;
+    request.n(unsigned(flint::Role::locale), 1);
+    request.text(locale == "ru" ? "system.locale-ru/ru" : "system.locale/en");
+    flint::Session session{true, true, 1};
+    const auto response = core.handle({flint::Method::role_set, 1, false, request.data}, session);
+    flint::Reader reader{response.payload};
+    return flint::Error(reader.n(2)) == flint::Error::ok && reader.done();
+}
+
 bool real(std::string_view text, double &out) {
     const auto result = std::from_chars(text.data(), text.data() + text.size(), out);
     return result.ec == std::errc{} && result.ptr == text.data() + text.size() &&
@@ -232,19 +300,32 @@ struct Temporary {
 };
 } // namespace
 int main(int argc, char **argv) {
-    if (argc != 5 && !(argc == 8 && std::string_view(argv[5]) == "--scenario")) {
-        std::cerr << "Usage: ignite-run package.ignit frames press-every output.ppm [--scenario "
-                     "storage factory]\n";
+    if (argc == 2 && std::string_view(argv[1]) == "--doctor") {
+        ignite::reportTool("ignite-run", true);
+        return 0;
+    }
+    RunOptions options;
+    if (argc < 5 || !parseOptions(argc, argv, options)) {
+        std::cerr << "Usage: ignite-run package.ignit frames press-every output.ppm "
+                     "[--component id] [--time HH:MM[:SS]] [--locale en|ru] "
+                     "[--scenario storage factory]\n";
         return 2;
     }
-    const bool scenario = argc == 8;
+    const bool scenario = options.storage != nullptr;
     uint64_t frames{}, interval{};
     if (!number(argv[2], frames) || !number(argv[3], interval) || !frames || frames > 3600 ||
         interval > 3600)
         return 2;
     std::error_code fsError;
-    if (std::filesystem::equivalent(argv[1], argv[4], fsError))
+    try {
+        if (fs::symlink_status(argv[4]).type() != fs::file_type::not_found &&
+            (!regularEntry(argv[4], fs::file_type::regular) || fs::equivalent(argv[1], argv[4]) ||
+                fs::equivalent(argv[0], argv[4], fsError)))
+            return 2;
+    } catch (const fs::filesystem_error &error) {
+        std::cerr << "Cannot validate image destination: " << error.what() << '\n';
         return 2;
+    }
     flint::File file;
     flint::Package package;
     flint::Manifest manifest;
@@ -265,13 +346,34 @@ int main(int argc, char **argv) {
             std::chrono::steady_clock::now().time_since_epoch())
                 .count());
     };
-    uint64_t now = 1000;
+    constexpr uint64_t start = 1000;
+    uint64_t now = start;
     platform.monotonic = [&] { return now; };
     if (!file.open(argv[1]) || file.size > flint::MaxPackageBytes ||
         package.open(file.source()) != flint::Error::ok ||
         flint::validateApplication(package, manifest, platform.memory, platform.capabilities) !=
-            flint::Error::ok)
+            flint::Error::ok) {
+        std::cerr << "Cannot open or validate Ignite package\n";
         return 1;
+    }
+    const auto *foreground = selectUI(manifest, options.component);
+    const bool hasService = std::any_of(manifest.components.begin(), manifest.components.end(),
+        [](const auto &component) { return component.type == flint::Component::service; });
+    if (!foreground && (!options.component.empty() || !scenario || !hasService)) {
+        std::cerr << "No matching app or watchface component in " << manifest.id << '\n';
+        return 1;
+    }
+    const bool declarative = foreground && !foreground->logicSection;
+    if (declarative || options.localSeconds) {
+        // 2025-01-01 local midnight at Core's default UTC+03:00. Reboot preserves
+        // simulated elapsed time without creating an epoch file in persistent storage.
+        constexpr uint64_t midnight = 1735689600 - 3 * 3600;
+        const auto initial = midnight + options.localSeconds.value_or(10 * 3600 + 9 * 60);
+        platform.rtc_read = [initial, &now](uint64_t &epoch) {
+            epoch = initial + (now - start) / 1000;
+            return flint::Error::ok;
+        };
+    }
     flint::sensors::Simulation sensors;
     if (manifest.capabilities & flint::sensors::Capability) {
         using namespace flint::sensors;
@@ -316,7 +418,7 @@ int main(int argc, char **argv) {
     SimulatorStorage persistent;
     if (scenario) {
         try {
-            if (!persistent.prepare(argv[6], argv[4], storage)) {
+            if (!persistent.prepare(options.storage, argv[4], storage)) {
                 std::cerr << "Unsafe or busy simulator storage\n";
                 return 1;
             }
@@ -324,7 +426,7 @@ int main(int argc, char **argv) {
             std::cerr << "Simulator storage: " << error.what() << '\n';
             return 1;
         }
-        factory = argv[7];
+        factory = options.factory;
     } else {
         auto base = std::filesystem::temp_directory_path(fsError);
         if (fsError)
@@ -342,13 +444,42 @@ int main(int argc, char **argv) {
         if (temporary.path.empty())
             return 1;
         storage = temporary.path.string();
-        factory = (temporary.path / "factory").string();
+    }
+    fs::path providers;
+    if (fs::path(argv[0]).has_parent_path()) {
+        const auto runner = fs::canonical(argv[0], fsError);
+        if (!fsError)
+            providers = runner.parent_path() / "ignite-preview";
+    }
+    if (factory.empty()) {
+        if (declarative || !options.locale.empty()) {
+            if (providers.empty()) {
+                std::cerr << "Cannot locate preview providers. Pass the path to ignite-run.\n";
+                return 2;
+            }
+            factory = providers.string();
+            if (options.locale.empty())
+                options.locale = "en";
+        } else
+            factory = (fs::path(storage) / "factory").string();
+    }
+    const auto imageParent = fs::absolute(argv[4], fsError).parent_path();
+    if (fsError || (!providers.empty() && fs::equivalent(providers, imageParent, fsError)) ||
+        fs::equivalent(factory, imageParent, fsError)) {
+        std::cerr << "Image must be outside the factory package directory\n";
+        return 2;
     }
     std::unique_ptr<flint::Core> core;
     const auto begin = [&] {
         core = std::make_unique<flint::Core>(storage, factory, platform);
         const auto error = core->begin();
-        return error == flint::Error::ok || error == flint::Error::source_unavailable;
+        if (error != flint::Error::ok && error != flint::Error::source_unavailable)
+            return false;
+        if (!options.locale.empty() && !selectLocale(*core, options.locale)) {
+            std::cerr << "Cannot load locale " << options.locale << " from " << factory << '\n';
+            return false;
+        }
+        return true;
     };
     if (!begin())
         return 1;
@@ -372,23 +503,18 @@ int main(int argc, char **argv) {
         if (core->packages().commit(core->packages().staging(), id) != flint::Error::ok)
             return 1;
     }
-    const flint::ComponentInfo *foreground = nullptr;
-    for (const auto &component : manifest.components)
-        if ((component.type == flint::Component::app ||
-                component.type == flint::Component::watchface) &&
-            component.logicSection) {
-            foreground = &component;
-            break;
-        }
     // Installing or showing UI never starts a service. Service-only packages may use the
     // factory clock already selected by this same Core, if the caller supplied factory packages.
     const auto launch = [&] {
-        return foreground                ? core->launch(manifest.id, foreground->id)
-            : core->runtime().scripted() ? flint::Error::ok
-                                         : flint::Error::not_supported;
+        if (foreground)
+            return core->launch(manifest.id, foreground->id);
+        return core->runtime().state() == flint::State::active ? flint::Error::ok
+                                                               : flint::Error::not_supported;
     };
-    if (launch() != flint::Error::ok || !core->runtime().scripted())
+    if (const auto error = launch(); error != flint::Error::ok) {
+        std::cerr << "Cannot launch " << manifest.id << ", error " << unsigned(error) << '\n';
         return 1;
+    }
     FlintRender::Scene scene;
     size_t steps = 0;
     if (scenario) {
@@ -582,7 +708,7 @@ int main(int argc, char **argv) {
             return 2;
     } else {
         for (uint64_t i = 0; i < frames; ++i) {
-            if (interval && i % interval == 0 &&
+            if (core->runtime().scripted() && interval && i % interval == 0 &&
                 core->postInput({flint::InputKind::press, 1, core->runtime().generation()}) !=
                     flint::Error::ok)
                 return 1;
@@ -609,9 +735,12 @@ int main(int argc, char **argv) {
     image.close();
     if (!image)
         return 1;
+    const bool background = core->platform().capabilities & flint::CapBackground;
     std::cout << "{\"frames\":" << (scenario ? steps : frames)
               << ",\"sensor_simulation\":" << (platform.sensors ? "true" : "false")
-              << ",\"background_simulation\":true,\"background_max_services\":2"
+              << ",\"background_simulation\":" << (background ? "true" : "false")
+              << ",\"background_max_services\":"
+              << (background ? unsigned(platform.background.maxServices) : 0)
               << ",\"simulation_control\":" << (simulationControl ? "true" : "false")
               << ",\"background_low_energy\":" << (lowEnergy ? "true" : "false")
               << ",\"pixel_hash\":" << FlintRender::pixelHash(canvas)

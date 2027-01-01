@@ -5,13 +5,12 @@ import argparse
 import json
 import math
 import os
+import re
 import subprocess
 import struct
 import sys
 import tempfile
 from pathlib import Path
-
-from compile_ignite import compile_file, identifier
 
 
 def validate(path, executable):
@@ -37,6 +36,8 @@ def publish_file(destination, data):
 
 
 def scenario_script(path):
+    from compile_ignite import identifier
+
     if path.stat().st_size > 256 * 1024:
         raise ValueError("scenario exceeds 256 KiB")
     scenario = json.loads(path.read_text(encoding="utf-8"))
@@ -138,9 +139,33 @@ def scenario_script(path):
     return "\n".join(lines) + "\n"
 
 
+def watchface_project(app_id, publisher):
+    return {
+        "id": app_id, "name": "My watchface", "publisher": publisher,
+        "version": 1,
+        "components": [{"id": "main", "type": "watchface",
+            "budget": {"internal": 24576, "external": 0, "instructions": 4096},
+            "capabilities": 1, "permissions": ["ui.render", "time.read", "system.locale.read"], "ui": [
+            {"kind": "rect", "w": 280, "h": 240, "color": "theme.background"},
+            {"kind": "text", "x": 140, "y": 52, "center": True,
+             "text": "${locale:clock}", "color": "theme.accent"},
+            {"kind": "text", "x": 140, "y": 150, "center": True,
+             "text": "${time.read}", "font": 1, "color": "theme.text"},
+            {"kind": "text", "x": 140, "y": 203, "center": True,
+             "text": "${time.date}", "color": "theme.muted"},
+        ]}],
+    }
+
+
 def main(argv=None):
+    cli = Path(__file__).resolve()
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    doctor = commands.add_parser("doctor", help="diagnose the local SDK and host tools")
+    doctor.add_argument("--json", action="store_true", help="print a machine-readable report")
+    doctor.add_argument("--build-dir", type=Path, help="directory containing the native tools")
+    doctor.add_argument("--validator", type=Path)
+    doctor.add_argument("--runner", type=Path)
     init = commands.add_parser("init", help="create a declarative watchface project")
     init.add_argument("directory", type=Path)
     init.add_argument("--id", required=True)
@@ -148,38 +173,36 @@ def main(argv=None):
     build = commands.add_parser("build", help="compile and validate before replacing output")
     build.add_argument("project", type=Path)
     build.add_argument("output", type=Path)
-    build.add_argument("--validator", type=Path, default=Path(__file__).with_name(
+    build.add_argument("--validator", type=Path, default=cli.with_name(
         "ignite-check.exe" if os.name == "nt" else "ignite-check"))
     check = commands.add_parser("check", help="validate an existing package and print JSON report")
     check.add_argument("package", type=Path)
-    check.add_argument("--validator", type=Path, default=Path(__file__).with_name(
+    check.add_argument("--validator", type=Path, default=cli.with_name(
         "ignite-check.exe" if os.name == "nt" else "ignite-check"))
-    run = commands.add_parser("run", help="simulate Lua frames and save a PPM image")
+    run = commands.add_parser("run", help="preview a declarative or Lua app or watchface as PPM")
     run.add_argument("package", type=Path)
+    run.add_argument("--component", help="app or watchface component ID")
+    run.add_argument("--time", metavar="HH:MM[:SS]", help="initial local time on 2025-01-01")
+    run.add_argument("--locale", choices=("en", "ru"), help="select a system locale")
     run.add_argument("--frames", type=int, default=120)
-    run.add_argument("--press-every", type=int, default=24)
+    run.add_argument("--press-every", type=int, default=24, help="Lua press interval in frames (0 disables)")
     run.add_argument("--image", type=Path, required=True)
     run.add_argument("--scenario", type=Path, help="replay bounded JSON steps through Core")
     run.add_argument("--storage", type=Path, help="parent directory for persistent simulator state (.ignite-simulator)")
     run.add_argument("--factory", type=Path, help="factory packages for recovery scenarios")
-    run.add_argument("--runner", type=Path, default=Path(__file__).with_name(
+    run.add_argument("--runner", type=Path, default=cli.with_name(
         "ignite-run.exe" if os.name == "nt" else "ignite-run"))
     args = parser.parse_args(argv)
     try:
+        if args.command == "doctor":
+            sys.dont_write_bytecode = True
+            from ignite_doctor import diagnose
+            return diagnose(args, cli, watchface_project)
         if args.command == "init":
+            from compile_ignite import identifier
             identifier(args.id)
             identifier(args.publisher)
-            project = {
-                "id": args.id, "name": "My watchface", "publisher": args.publisher,
-                "version": 1,
-                "components": [{"id": "main", "type": "watchface",
-                    "budget": {"internal": 24576, "external": 0, "instructions": 4096},
-                    "capabilities": 1, "permissions": ["ui.render", "time.read"], "ui": [
-                    {"kind": "rect", "w": 280, "h": 240, "color": "theme.background"},
-                    {"kind": "text", "x": 140, "y": 120, "center": True,
-                     "text": "${time.read}", "color": "theme.text"},
-                ]}],
-            }
+            project = watchface_project(args.id, args.publisher)
             # Refuse to overwrite user files, including nonempty existing directories.
             args.directory.mkdir(parents=True, exist_ok=False)
             (args.directory / "project.json").write_text(
@@ -188,23 +211,31 @@ def main(argv=None):
             print(args.directory / "project.json")
             return 0
         if args.command == "run":
+            from build_package import check_outputs
+            from compile_ignite import identifier
             if not 1 <= args.frames <= 3600 or not 0 <= args.press_every <= 3600:
                 raise ValueError("frames must be 1..3600; press interval 0..3600")
-            if args.image.resolve() == args.package.resolve():
-                raise ValueError("image must not overwrite package")
+            if args.time is not None and not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?", args.time):
+                raise ValueError("--time requires HH:MM or HH:MM:SS in 24-hour time")
+            if args.component is not None:
+                identifier(args.component)
             if (args.storage or args.factory) and not args.scenario:
                 raise ValueError("--storage and --factory require --scenario")
             script = scenario_script(args.scenario) if args.scenario else None
-            if args.scenario and args.image.resolve() == args.scenario.resolve():
-                raise ValueError("image must not overwrite scenario")
-            temporary_root = Path(__file__).resolve().parents[1] / "temp"
-            temporary_root.mkdir(exist_ok=True)
-            with tempfile.TemporaryDirectory(prefix="ignite-scenario-", dir=temporary_root) as directory:
+            inputs = [args.package, args.runner]
+            if args.scenario:
+                inputs.append(args.scenario)
+            check_outputs(inputs, [args.image])
+            with tempfile.TemporaryDirectory(prefix="ignite-scenario-") as directory:
                 command = [str(args.runner.resolve()), str(args.package.resolve()),
                     str(args.frames), str(args.press_every), str(args.image.resolve())]
+                for option in ("component", "time", "locale"):
+                    value = getattr(args, option)
+                    if value is not None:
+                        command += ["--" + option, value]
                 if script is not None:
                     storage = args.storage.absolute() if args.storage else Path(directory) / "store"
-                    factory = args.factory.resolve() if args.factory else Path(directory) / "factory"
+                    factory = args.factory.resolve() if args.factory else ""
                     command += ["--scenario", str(storage), str(factory)]
                 environment = os.environ.copy()
                 environment.update(TMPDIR=directory, TEMP=directory, TMP=directory)
@@ -217,6 +248,7 @@ def main(argv=None):
         if args.command == "check":
             report = validate(args.package, args.validator.resolve())
         else:
+            from compile_ignite import compile_file
             data = compile_file(args.project, args.output)
             # Validation must succeed before the old output is touched.
             with tempfile.TemporaryDirectory() as directory:
@@ -226,7 +258,7 @@ def main(argv=None):
             publish_file(args.output, data)
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0
-    except (OSError, ValueError, KeyError, TypeError, OverflowError, struct.error) as error:
+    except (ImportError, OSError, ValueError, KeyError, TypeError, OverflowError, struct.error) as error:
         print(f"Ignite SDK: {error}", file=sys.stderr)
         return 1
 

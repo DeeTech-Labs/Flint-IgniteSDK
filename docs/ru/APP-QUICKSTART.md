@@ -35,16 +35,17 @@ ctest --test-dir build/docs-sdk -C Debug --output-on-failure
 build/docs-venv/Scripts/python tools/ignite.py init build/my-clock --id demo.clock --publisher demo
 build/docs-venv/Scripts/python tools/ignite.py build build/my-clock/project.json build/my-clock.ignit --validator build/docs-sdk/Debug/ignite-check.exe
 build/docs-venv/Scripts/python tools/ignite.py check build/my-clock.ignit --validator build/docs-sdk/Debug/ignite-check.exe
+build/docs-venv/Scripts/python tools/ignite.py run build/my-clock.ignit --time 12:34 --locale ru --image build/my-clock.ppm --runner build/docs-sdk/Debug/ignite-run.exe
 build/docs-venv/Scripts/python tools/ignite.py build examples/counter/project.json build/counter.ignit --validator build/docs-sdk/Debug/ignite-check.exe
 build/docs-venv/Scripts/python tools/ignite.py run build/counter.ignit --scenario examples/counter/scenario.json --runner build/docs-sdk/Debug/ignite-run.exe --image build/counter.ppm
 ```
 
-Успех: JSON validator содержит `runtime_compatible:true`, runner возвращает код 0
-и создаёт PPM. Это проверка Runtime, а не измерение вместимости платы или подписи
-publisher. `run` без окна использует виртуальное monotonic время. Для интерактивного
-Preview соберите Flare, включите Simulator и откройте Ignite Studio; реальные USB/BLE
-здесь не проверяются. Не запускайте декларативный clock с искусственным `press`:
-он не объявляет `input.focused`; используйте counter для ввода.
+Проверьте `runtime_compatible:true` в отчёте и откройте `build/my-clock.ppm`.
+На экране 280×240 появятся «Часы», время 12:34 и дата 01.01.2025.
+Повторный запуск с теми же параметрами даёт тот же `pixel_hash`.
+Ввод проверяет отдельный сценарий счётчика. Подробнее о [параметрах предпросмотра](SDK.md).
+Для интерактивного просмотра соберите Flare, включите Simulator и откройте Ignite Studio.
+Проверка на компьютере не измеряет доступную память платы, работу USB/BLE или подлинность издателя.
 
 ## 3. Поймите project.json
 

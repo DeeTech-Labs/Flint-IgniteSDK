@@ -1,3 +1,4 @@
+#include "doctor.h"
 #include <flint/runtime.h>
 #include <flint/service_runtime.h>
 #include <iostream>
@@ -54,6 +55,10 @@ int fail(flint::Error error) {
 } // namespace
 
 int main(int argc, char **argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--doctor") {
+        ignite::reportTool("ignite-check", false);
+        return 0;
+    }
     if (argc != 2) {
         std::cerr << "Usage: ignite-check package.ignit\n";
         return 2;
