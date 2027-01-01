@@ -20,6 +20,7 @@ checkouts; that does not assert that the new pages have been published on GitHub
 
 Tutorial: [first app](APP-QUICKSTART.md). Task guides: [images/icons](FLIM.md),
 [sensor access](SENSORS.md), [UI + service](BACKGROUND-SERVICES.md), [PC Monitor](PC-MONITOR.md).
+See [Timer](TIMER.md) for intervals, pause, repeat and sound.
 References: [Lua](LUA-API.md), [generated registry](REGISTRY.md), [tools](SDK.md).
 Explanations: [architecture/formats](ARCHITECTURE.md), [Companion Demand](COMPANION.md),
 [platform extension](PLATFORM-GUIDE.md), [licensing](LICENSING.md), [FLIM measurements](FLIM-BENCHMARK.md).

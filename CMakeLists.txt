@@ -228,7 +228,7 @@ install(FILES LICENSE NOTICE README.md DESTINATION ${CMAKE_INSTALL_DATADIR}/Flin
 install(DIRECTORY LICENSES/ DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/LICENSES)
 install(DIRECTORY docs/ru docs/en
     DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/docs
-    FILES_MATCHING PATTERN "*.md")
+    FILES_MATCHING PATTERN "*.md" PATTERN "timer.png")
 install(FILES third_party/lua/lua.h third_party/lua/README.flint
     DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/third_party/lua)
 install(FILES include/flint/graphics/fonts/Lato-LICENSE.txt
@@ -246,6 +246,13 @@ if(FLINT_PLATFORM_TESTS AND FLINT_ENABLE_LUA)
     set_tests_properties(app_api PROPERTIES TIMEOUT 20)
 endif()
 if(FLINT_PLATFORM_TESTS AND FLINT_SDK_TOOLS AND FLINT_ENABLE_LUA)
+    add_executable(timer_tests tests/timer.cpp)
+    target_link_libraries(timer_tests PRIVATE flint_platform)
+    add_test(NAME timer COMMAND ${Python3_EXECUTABLE} -B
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_timer.py
+        $<TARGET_FILE:ignite-check> $<TARGET_FILE:ignite-run> $<TARGET_FILE:timer_tests>
+        ${CMAKE_CURRENT_BINARY_DIR}/timer-previews)
+    set_tests_properties(timer PROPERTIES TIMEOUT 60)
     add_test(NAME sdk_scenarios COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_scenarios.py
         $<TARGET_FILE:ignite-run> $<TARGET_FILE:ignite-check>)

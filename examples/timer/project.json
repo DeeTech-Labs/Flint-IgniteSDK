@@ -1,0 +1,294 @@
+{
+    "id": "flint.timer",
+    "name": "Timer",
+    "publisher": "deetech",
+    "version": 1,
+    "components": [
+        {
+            "id": "main",
+            "type": "app",
+            "app_api": 1,
+            "capabilities": 6209,
+            "permissions": [
+                "ui.render",
+                "input.focused",
+                "system.locale.read",
+                "time.monotonic",
+                "time.timer.create",
+                "audio.play"
+            ],
+            "budget": {
+                "internal": 49152,
+                "external": 0,
+                "instructions": 4096
+            },
+            "logic": {
+                "language": "lua",
+                "path": "main.lua"
+            },
+            "ui": [
+                {
+                    "kind": "rect",
+                    "x": 0,
+                    "y": 0,
+                    "w": 280,
+                    "h": 240,
+                    "color": "#0e151f"
+                },
+                {
+                    "kind": "text",
+                    "id": "title",
+                    "x": 24,
+                    "y": 31,
+                    "text": "${app.title}",
+                    "color": "#f5f8ff"
+                },
+                {
+                    "kind": "text",
+                    "x": 176,
+                    "y": 31,
+                    "text": "${app.repeat}",
+                    "center": true,
+                    "color": "#c1ccdb"
+                },
+                {
+                    "kind": "rounded",
+                    "id": "track",
+                    "x": 218,
+                    "y": 13,
+                    "w": 39,
+                    "h": 22,
+                    "extra": 11,
+                    "color": "#47586d"
+                },
+                {
+                    "kind": "rounded",
+                    "id": "knob",
+                    "x": 221,
+                    "y": 16,
+                    "w": 16,
+                    "h": 16,
+                    "extra": 8,
+                    "color": "#ffffff"
+                },
+                {
+                    "kind": "rounded",
+                    "id": "minus",
+                    "x": 10,
+                    "y": 53,
+                    "w": 44,
+                    "h": 44,
+                    "extra": 22,
+                    "color": "#233245"
+                },
+                {
+                    "kind": "rounded",
+                    "x": 23,
+                    "y": 74,
+                    "w": 18,
+                    "h": 3,
+                    "extra": 1,
+                    "color": "#ff982e"
+                },
+                {
+                    "kind": "rounded",
+                    "x": 226,
+                    "y": 53,
+                    "w": 44,
+                    "h": 44,
+                    "extra": 22,
+                    "color": "#233245"
+                },
+                {
+                    "kind": "rounded",
+                    "x": 239,
+                    "y": 74,
+                    "w": 18,
+                    "h": 3,
+                    "extra": 1,
+                    "color": "#ff982e"
+                },
+                {
+                    "kind": "rounded",
+                    "x": 247,
+                    "y": 66,
+                    "w": 3,
+                    "h": 19,
+                    "extra": 1,
+                    "color": "#ff982e"
+                },
+                {
+                    "kind": "text",
+                    "x": 140,
+                    "y": 94,
+                    "text": "${app.m1}${app.m2}:${app.s1}${app.s2}",
+                    "font": 2,
+                    "center": true,
+                    "color": "#f5f8ff"
+                },
+                {
+                    "kind": "rounded",
+                    "id": "unit",
+                    "x": 66,
+                    "y": 102,
+                    "w": 67,
+                    "h": 3,
+                    "extra": 1,
+                    "color": "#ff982e"
+                },
+                {
+                    "kind": "rounded",
+                    "x": 12,
+                    "y": 117,
+                    "w": 60,
+                    "h": 39,
+                    "extra": 13,
+                    "color": "#233245"
+                },
+                {
+                    "kind": "text",
+                    "x": 42,
+                    "y": 143,
+                    "text": "${app.p0}",
+                    "center": true,
+                    "color": "#c1ccdb"
+                },
+                {
+                    "kind": "rounded",
+                    "x": 77,
+                    "y": 117,
+                    "w": 60,
+                    "h": 39,
+                    "extra": 13,
+                    "color": "#233245"
+                },
+                {
+                    "kind": "text",
+                    "x": 107,
+                    "y": 143,
+                    "text": "${app.p1}",
+                    "center": true,
+                    "color": "#c1ccdb"
+                },
+                {
+                    "kind": "rounded",
+                    "x": 142,
+                    "y": 117,
+                    "w": 60,
+                    "h": 39,
+                    "extra": 13,
+                    "color": "#233245"
+                },
+                {
+                    "kind": "text",
+                    "x": 172,
+                    "y": 143,
+                    "text": "${app.p2}",
+                    "center": true,
+                    "color": "#c1ccdb"
+                },
+                {
+                    "kind": "rounded",
+                    "x": 207,
+                    "y": 117,
+                    "w": 60,
+                    "h": 39,
+                    "extra": 13,
+                    "color": "#233245"
+                },
+                {
+                    "kind": "text",
+                    "x": 237,
+                    "y": 143,
+                    "text": "${app.p3}",
+                    "center": true,
+                    "color": "#c1ccdb"
+                },
+                {
+                    "kind": "text",
+                    "id": "clock",
+                    "x": 140,
+                    "y": 108,
+                    "text": "${app.m1}${app.m2}:${app.s1}${app.s2}",
+                    "font": 1,
+                    "center": true,
+                    "color": "#f5f8ff"
+                },
+                {
+                    "kind": "rounded",
+                    "x": 24,
+                    "y": 121,
+                    "w": 232,
+                    "h": 6,
+                    "extra": 3,
+                    "color": "#233245"
+                },
+                {
+                    "kind": "rounded",
+                    "id": "bar",
+                    "x": 24,
+                    "y": 121,
+                    "w": 232,
+                    "h": 6,
+                    "extra": 3,
+                    "color": "#ff982e"
+                },
+                {
+                    "kind": "text",
+                    "id": "detail",
+                    "x": 140,
+                    "y": 153,
+                    "text": "${app.detail}",
+                    "center": true,
+                    "color": "#c1ccdb"
+                },
+                {
+                    "kind": "rounded",
+                    "id": "reset",
+                    "x": 12,
+                    "y": 166,
+                    "w": 101,
+                    "h": 46,
+                    "extra": 18,
+                    "color": "#233245"
+                },
+                {
+                    "kind": "text",
+                    "x": 62,
+                    "y": 196,
+                    "text": "${app.reset}",
+                    "center": true,
+                    "color": "#f5f8ff"
+                },
+                {
+                    "kind": "rounded",
+                    "id": "primary",
+                    "x": 121,
+                    "y": 166,
+                    "w": 147,
+                    "h": 46,
+                    "extra": 18,
+                    "color": "#ff982e"
+                },
+                {
+                    "kind": "text",
+                    "x": 194,
+                    "y": 196,
+                    "text": "${app.action}",
+                    "center": true,
+                    "color": "#0e151f"
+                },
+                {
+                    "kind": "rounded",
+                    "id": "focus",
+                    "x": 177,
+                    "y": 205,
+                    "w": 34,
+                    "h": 3,
+                    "extra": 1,
+                    "color": "#ffffff"
+                }
+            ]
+        }
+    ]
+}

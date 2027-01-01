@@ -47,6 +47,7 @@ The format follows Keep a Changelog.
 - FLIM v2 prepared images: A4 thematic masks, variable INDEX8 palettes with RGB565/A8 entries, and RGB565+A8 pixels; desktop conversion, preview and strict resource validation.
 - Application icon declarations, theme variant selection, bounded file cache and a 48 px launcher grid with standard-icon fallback.
 - Touch navigation, scrolling, interactive factory screens, operation progress and protected boot/status presentations.
+- Add an installable [Timer](docs/en/TIMER.md) with adjustable intervals, pause, repeat and an optional device tone while the app stays open.
 - Build-local, atomic and idempotent registry, factory-package and example generation shared by SDK and firmware builds.
 - Regression coverage for malformed images, clipping, theme/cache invalidation, large catalogs, touch and generation isolation.
 
