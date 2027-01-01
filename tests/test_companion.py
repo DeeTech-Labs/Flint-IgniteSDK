@@ -2,6 +2,7 @@
 import struct
 import sys
 import unittest
+from unittest.mock import patch
 import zlib
 from pathlib import Path
 
@@ -30,6 +31,25 @@ def client(data):
 
 
 class CompanionTests(unittest.TestCase):
+    def test_open_without_reset_pulse(self):
+        class Port:
+            # Reject changes to DTR or RTS, including before opening the port.
+            __slots__ = ("port", "closed")
+
+            def __init__(self, *, port, baudrate, timeout, write_timeout):
+                self.port = port
+                self.closed = False
+
+            def close(self):
+                self.closed = True
+
+        with patch.dict(sys.modules, {"serial": type("serial", (), {"Serial": Port})}):
+            for _ in range(2):
+                device = Companion("spark")
+                self.assertEqual(device.serial.port, "spark")
+                device.close()
+                self.assertTrue(device.serial.closed)
+
     def test_event_between_responses(self):
         def demand(generation):
             return struct.pack("<HBQBQII", 1, 1, generation, 2, 17, 2000, 10000)
