@@ -67,6 +67,7 @@ with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
     # Every Spark guide and project must be usable after relocation.
     data = prefix / "share/FlintIgniteSDK"
     examples = data / "examples"
+    assert (data / "docs/spark-ui.png").is_file()
     apps = ("calculator", "calendar", "stopwatch", "timer")
     for language in ("en", "ru"):
         for guide in (*apps, "watchfaces"):

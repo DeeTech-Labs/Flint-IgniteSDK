@@ -5,6 +5,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from PIL import Image, ImageChops
+
 from generated_paths import FACTORY_DIR, ROOT
 
 sys.path.insert(0, str(ROOT / "tools"))
@@ -45,3 +47,7 @@ with tempfile.TemporaryDirectory(dir=ROOT / "temp") as store, \
     (root / "face.lua").write_text(FACE, encoding="utf-8")
     (factory / "face.ignit").write_bytes(compile_project(project, root))
     subprocess.run([sys.argv[1], store, factory, output], check=True, timeout=25)
+
+for idle, down in (("en", "sound-pressed"), ("ru", "silent-pressed")):
+    with Image.open(output / f"{idle}.ppm") as before, Image.open(output / f"{down}.ppm") as pressed:
+        assert ImageChops.difference(before, pressed).getbbox() == (12, 141, 136, 227)
