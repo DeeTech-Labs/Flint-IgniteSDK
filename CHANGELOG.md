@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Recalculate pending local alarms after time zone and clock corrections, including a wrong year, and suppress repeat alerts on processed dates across restarts. The unreleased alarm file changes from `FLA1` to `FLA2`. [Back up and recreate development alarms](docs/en/ALARMS.md#integration) when upgrading.
 - Keep Spark running when the Python Companion client reopens its built-in USB Serial/JTAG port on Linux. The client no longer pulses the reset lines during connection.
 - Keep the clock unset on RTC-equipped devices until a valid reading or synchronization arrives. Report the source in diagnostics and apply small manual brightness changes exactly.
 - Validate a rollback target and stage its reference before changing permissions or stopping an app. Reload the selected theme and locale after rollback. Report failed factory role activation or rendering during recovery.

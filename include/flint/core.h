@@ -148,8 +148,17 @@ class Core {
         uint16_t minute{};
         uint8_t days{}; // Monday = bit 0, zero = once.
         bool present{};
-        uint32_t day{};
+        uint32_t day{}; // Pending date, recalculated when the local clock moves.
         uint64_t snoozeUtc{};
+        // Consecutive scheduled dates share one range, even for weekly alarms.
+        struct Range {
+            uint16_t first{}, last{};
+            bool operator==(const Range &) const = default;
+        };
+        std::array<Range, 8> processed{}; // Most recently extended range first.
+        static constexpr size_t RecordBytes = 16 + 4 * std::tuple_size_v<decltype(processed)>;
+        void remember(uint32_t date);
+        uint32_t nextPending(uint32_t first) const;
         bool operator==(const Alarm &) const = default;
     };
     using Alarms = std::array<Alarm, 3>;
