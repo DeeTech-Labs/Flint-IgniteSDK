@@ -44,9 +44,10 @@ async function enableSchema(context) {
     const scoped = workspace.workspaceFile !== undefined;
     const schemas = (scoped ? settings.workspaceFolderValue : settings.workspaceValue) || [];
     const url = Uri.joinPath(context.extensionUri, 'project.schema.json').toString();
-    if (!schemas.some(item => item.url === url && item.fileMatch?.includes(pattern))) {
+    const updated = ignite.enableProjectSchema(schemas, pattern, url);
+    if (updated !== schemas) {
         const target = scoped ? vscode.ConfigurationTarget.WorkspaceFolder : vscode.ConfigurationTarget.Workspace;
-        await json.update('schemas', [...schemas, { fileMatch: [pattern], url }], target);
+        await json.update('schemas', updated, target);
     }
     void window.showInformationMessage('Ignite schema enabled for ' + relative);
 }

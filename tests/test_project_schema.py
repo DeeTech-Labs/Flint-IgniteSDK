@@ -39,6 +39,36 @@ class ProjectSchemaTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.validator.validate(read(path))
 
+    def test_root_and_following_rectangles(self):
+        directory = ROOT / "examples/counter"
+        project = read(directory / "project.json")
+        self.validator.validate(project)
+        compile_ignite.compile_project(project, directory)
+
+        ui = project["components"][0]["ui"]
+        for index in (0, 1):
+            original = ui[index]
+            for node, error in [
+                ({"w": 280, "h": 240}, KeyError),
+                (original | {"id": 42}, ValueError),
+                (original | {"overflow": "clip"}, ValueError),
+            ]:
+                with self.subTest(index=index, node=node):
+                    ui[index] = node
+                    with self.assertRaises(error):
+                        compile_ignite.compile_project(project, directory)
+                    self.assertFalse(self.validator.is_valid(project))
+            ui[index] = original
+            self.reject_changes(project, [(original, {"color": 123}), (original, {"unknown": 1})])
+
+        self.reject_changes(project, [(ui[0], {"kind": "rounded"}), (ui[0], {"x": 1}),
+                                      (ui[0], {"y": 1}), (ui[0], {"h": 239})])
+
+        for root in (None, {"kind": "rect", "w": 280}, {"kind": "rect", "h": 240}):
+            with self.subTest(root=root):
+                ui[0] = root
+                self.assertFalse(self.validator.is_valid(project))
+
     def test_values_limits(self):
         pairs = {str(i): "" for i in range(64)}
         for name in ("theme", "locale-ru"):
