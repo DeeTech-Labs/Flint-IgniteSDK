@@ -6,7 +6,10 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = Path(__file__).resolve().parents[1]
+from PIL import Image, ImageChops
+
+from generated_paths import EXAMPLES_DIR, FACTORY_DIR, ROOT
+
 sys.path.insert(0, str(ROOT / 'tools'))
 from compile_ignite import compile_project
 
@@ -54,20 +57,28 @@ return {
     (directory / 'script.ignit').write_bytes(compile_project(project, directory))
 
 
+def exercise(output, samples=None):
+    output.mkdir(exist_ok=True, parents=True)
+    with tempfile.TemporaryDirectory(dir=output) as work:
+        root = Path(work)
+        factory = root / 'factory'
+        factory.mkdir()
+        for name in ('clock', 'locale', 'locale-ru', 'theme', 'status'):
+            src = FACTORY_DIR / (name + '.ignit')
+            shutil.copyfile(src, factory / src.name)
+        fixture(root, 'other', 1, role='none')
+        scripted_face(root)
+        if samples is None:
+            samples = [fixture(root, 'many', 14)]
+        elif len(samples) != 8:
+            raise RuntimeError('Expected eight face packages')
+        subprocess.run([sys.argv[1], root, output, *samples], check=True)
+    with Image.open(output / "only-stock.ppm") as idle, Image.open(output / "back-pressed.ppm") as down:
+        assert ImageChops.difference(idle, down).getbbox() == (14, 10, 52, 48)
+
+
 output = Path(sys.argv[2])
-output.mkdir(exist_ok=True, parents=True)
-with tempfile.TemporaryDirectory(dir=output) as work:
-    root = Path(work)
-    factory = root / 'factory'
-    factory.mkdir()
-    for name in ('clock', 'locale', 'locale-ru', 'theme', 'status'):
-        src = Path(os.environ['FLINT_FACTORY_DIR']) / (name + '.ignit')
-        shutil.copyfile(src, factory / src.name)
-    fixture(root, 'other', 1, role='none')
-    scripted_face(root)
-    samples = [fixture(root, 'many', 14)]
-    if external := os.getenv('FLINT_TEST_FACES'):
-        samples = sorted(Path(external).glob('face-*.ignit'))
-        if len(samples) != 8:
-            raise RuntimeError('Expected eight external face packages')
-    subprocess.run([sys.argv[1], root, output, *samples], check=True)
+external = os.getenv('FLINT_TEST_FACES')
+exercise(output, sorted(Path(external).glob('face-*.ignit')) if external else None)
+# Also compare full-screen previews with active faces for all eight SDK projects.
+exercise(output / 'collection', sorted(EXAMPLES_DIR.glob('face-*/sample.ignit')))

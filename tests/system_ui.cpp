@@ -249,6 +249,11 @@ int main(int argc, char **argv) {
                     const bool russian = std::string_view(locale) == "ru";
                     const auto expected =
                         suffix.empty() ? (russian ? "15 с" : "15 s") : (russian ? "60 с" : "60 s");
+                    if ((suffix.starts_with("-west") &&
+                            content.find("-12:00") == std::string_view::npos) ||
+                        (suffix.starts_with("-east") &&
+                            content.find("+14:00") == std::string_view::npos))
+                        return false;
                     if (scene.width != 280 || scene.height != 240 ||
                         content.find(expected) == std::string_view::npos)
                         return false;
@@ -275,6 +280,28 @@ int main(int argc, char **argv) {
                 CHECK(request(Method::settings_set, timeout) == Error::ok);
                 CHECK(core.tick());
                 CHECK(render("-timeout"));
+                // Inspect each UTC limit in a newly opened app. A disabled control
+                // must keep its ink, ignore the contact and stay at the same offset.
+                for (int offset : {-720, 840, 180}) {
+                    Writer zone;
+                    zone.text("utc_offset");
+                    zone.text(std::to_string(offset));
+                    CHECK(request(Method::settings_set, zone) == Error::ok);
+                    if (offset == 180)
+                        break;
+                    CHECK(core.launch("system.settings", "main") == Error::ok);
+                    const std::string suffix = offset < 0 ? "-west" : "-east";
+                    CHECK(render(suffix));
+                    const int16_t x = offset < 0 ? 178 : 228;
+                    for (auto kind : {InputKind::touch_down, InputKind::touch_up}) {
+                        now += 24;
+                        CHECK(core.postInput({kind, 0, core.runtime().generation(), x, 107, 0,
+                                  now}) == Error::ok);
+                        core.tick();
+                        CHECK(core.lastLogicError() == Error::ok);
+                        CHECK(render(suffix + (kind == InputKind::touch_down ? "-down" : "-up")));
+                    }
+                }
                 Writer reset;
                 reset.text("screen_timeout_s");
                 reset.text("15");

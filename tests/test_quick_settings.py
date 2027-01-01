@@ -5,7 +5,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 from generated_paths import FACTORY_DIR, ROOT
 
@@ -54,3 +54,7 @@ for name, asset in screens.items():
     with Image.open(output / f"{name}.ppm") as actual, Image.open(documented) as expected:
         if actual.size != expected.size or actual.tobytes() != expected.convert("RGB").tobytes():
             raise AssertionError(f"Quick settings frame differs from {documented}")
+
+for idle, down in (("en", "sound-pressed"), ("ru", "silent-pressed")):
+    with Image.open(output / f"{idle}.ppm") as before, Image.open(output / f"{down}.ppm") as pressed:
+        assert ImageChops.difference(before, pressed).getbbox() == (12, 141, 136, 227)

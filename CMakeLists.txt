@@ -271,7 +271,7 @@ endif()
 
 # Keep the mixed-license scope, legal originals and operative permissions together.
 install(FILES LICENSE NOTICE README.md DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK)
-install(FILES docs/watchfaces.png DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/docs)
+install(FILES docs/watchfaces.png docs/spark-ui.png DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/docs)
 install(DIRECTORY LICENSES/ DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/LICENSES)
 install(DIRECTORY docs/ru docs/en
     DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/docs
@@ -305,7 +305,6 @@ endforeach()
 install(DIRECTORY examples/text-layout examples/thermometer-service
     DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/examples
     FILES_MATCHING PATTERN "project.json" PATTERN "scenario.json" PATTERN "*.lua" PATTERN "*.png")
-
 
 # Keep all Spark projects and guide assets together in a relocated SDK.
 # Ship prebuilt packages only when this SDK can run them.

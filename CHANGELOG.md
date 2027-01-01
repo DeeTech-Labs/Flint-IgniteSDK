@@ -44,6 +44,7 @@ The format follows Keep a Changelog.
 
 ### Added
 - Ship the matching factory packages, system sources and localized Spark screen captures in the installed SDK. Lua-free installations include only declarative factory packages.
+- Add a [Spark UI overview](docs/spark-ui.png) at native resolution and print density, with [layout and host checks](docs/en/UI-LAYOUT.md) for screen clearance, press feedback and touch targets.
 - Schedule up to three [local alarms](docs/en/ALARMS.md) with weekday repeats, five-minute snooze and mute-aware alerts across apps. Rebuild Core and factory packages together. Consumers with explicit source lists must add `src/core_alarms.cpp`.
 - Hold the Spark clock to browse installed clock faces, preview them full-screen, save a selection or return to the built-in face. The chooser works on touch-enabled builds with or without Lua.
 - Swipe down from the top of a Spark watchface to adjust brightness, toggle silent mode or open Settings. The quick panel works without Lua and disables controls that the host cannot provide. Rebuild the factory packages together with Core.

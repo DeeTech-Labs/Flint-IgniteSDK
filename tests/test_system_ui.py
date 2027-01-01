@@ -145,3 +145,13 @@ with Image.open(frames / "en-launcher.ppm") as launcher:
         for screen in ("launcher", "settings", "services"):
             with Image.open(frames / f"{lang}-{screen}.ppm") as frame:
                 assert frame.crop((0, 0, 58, 56)).tobytes() == back.tobytes(), (lang, screen)
+
+for lang in ("en", "ru"):
+    with Image.open(frames / f"{lang}-settings.ppm") as enabled:
+        for zone, x in (("west", 178), ("east", 228)):
+            name = f"{lang}-settings-{zone}"
+            with Image.open(frames / f"{name}.ppm") as idle:
+                assert idle.getpixel((x, 107)) != enabled.getpixel((x, 107)), name
+                for phase in ("down", "up"):
+                    with Image.open(frames / f"{name}-{phase}.ppm") as contact:
+                        assert not ImageChops.difference(idle, contact).getbbox(), (name, phase)
