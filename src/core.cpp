@@ -1276,11 +1276,14 @@ void Core::fillBindings(Values &values, const Runtime &source, uint64_t epoch, b
         return std::any_of(permissions.begin(), permissions.end(),
             [&](const Declaration &d) { return d.permission == permission; });
     };
+    // The isolated Lua update and its declarative clock fields share one sample.
+    const auto *snapshot =
+        chooser_ && &source == &chooser_->view && source.scripted() ? chooser_.get() : nullptr;
     if (declares("time.read")) {
         if (epoch) {
             int offset{};
-            if (chooser_ && &source == &chooser_->view && source.scripted())
-                offset = chooser_->previewOffset.value_or(0);
+            if (snapshot)
+                offset = snapshot->previewOffset.value_or(0);
             else if (utcOffset(offset) != Error::ok)
                 offset = 0;
             const time_t local = epoch + offset * 60;
@@ -1315,9 +1318,15 @@ void Core::fillBindings(Values &values, const Runtime &source, uint64_t epoch, b
     if (declares("system.locale.read"))
         for (const auto &[key, value] : locale_)
             values.emplace("locale:" + key, value);
-    if (declares("system.settings.read"))
-        for (const auto &[key, value] : settings_)
-            values.emplace("settings:" + key, value);
+    if (declares("system.settings.read")) {
+        for (const auto &[key, value] : settings_) {
+            if (snapshot && key == "utc_offset") {
+                if (snapshot->previewOffset)
+                    values.emplace("settings:utc_offset", std::to_string(*snapshot->previewOffset));
+            } else
+                values.emplace("settings:" + key, value);
+        }
+    }
     const bool needsPackages = declares("packages.list");
     if (needsPackages && launcherCatalog_ != packages_.revision())
         prepareLauncher(0);

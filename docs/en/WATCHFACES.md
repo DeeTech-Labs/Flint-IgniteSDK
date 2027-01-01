@@ -58,9 +58,10 @@ landscape through `ui.resources`. Dashboard uses `system.info`,
 `system.settings.read` for the UTC offset and `time.timer.create` for a one-second
 update while running. All these permissions are automatic.
 
-Classic and Orbit require Lua and a 48 KiB internal memory budget. Their
-full-screen preview freezes the local time at opening. Apply a face to see
-the seconds move. The hands and markers follow clock and offset changes on
+Classic and Orbit require Lua and a 48 KiB internal memory budget. Full-screen
+previews of Lua faces capture the time, date and UTC offset when they open.
+If you change the offset, reopen the preview to see the new local time.
+Apply a face to see the seconds move. The hands and markers follow clock and offset changes on
 the next update, within one second when Core ticks on schedule. Until the
 time is set, both faces hide their indicators. The other eight faces are
 declarative and update once a minute. They also work in SDK builds without Lua.
