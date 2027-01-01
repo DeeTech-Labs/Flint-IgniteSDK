@@ -26,41 +26,73 @@ local function start(year, month)
     return jan1(year) + offsets[month] + (month > 2 and leap and 1 or 0)
 end
 
-local function date(days)
-    -- Estimate from complete 400-year cycles, then correct at a year boundary.
-    local year = days * 400 // 146097 + 1
-    if days < jan1(year) then year = year - 1
-    elseif days >= jan1(year + 1) then year = year + 1 end
-    local month = 1
-    while month < 12 and days >= start(year, month + 1) do month = month + 1 end
-    return (year - 1) * 12 + month - 1, days - start(year, month) + 1
-end
-
-local function two(n)
-    return (n < 10 and '0' or '') .. n
-end
-
 -- Lato at 21 px: digits and figure spaces advance 12 px, thin spaces 3 px.
 -- A cell is two digits wide with a one-digit gap between cells.
 local gap, pad = '\u{2007}', '\u{2009}\u{2009}'
-local cells = {}
-for d = 1, 31 do cells[d] = d < 10 and pad .. d .. pad or d end
 local blank = gap .. gap
 
 local shown, current, day, stamp, russian
-local function show(node, enabled)
-    set(node, 'visible', enabled and 1 or 0)
-end
-
-local function layout(ready)
-    for i = ui.prev, ui.first_row + 5 do
-        if i ~= ui.title then show(i, ready) end
+-- A Core tick can deliver sixteen inputs under one instruction budget.
+-- Apply every step in order, but read the clock and rebuild the grid only once.
+local pending = false
+local function navigate(delta)
+    if shown and delta ~= nil then
+        if delta == 0 then shown = current else shown = shown + delta end
+        if shown < 0 then shown = 0 end
+        if shown > lastMonth then shown = lastMonth end
     end
-    for i = ui.clock, ui.sync do show(i, not ready) end
-    set(ui.title, 'y', ready and 26 or 138)
+    if not pending then
+        pending = true
+        ignite.schedule(1)
+    end
 end
 
-local function draw()
+local function refresh()
+    local redraw = pending
+    pending = false
+    local epoch = ignite.read('time.read')
+    local offset = ignite.read('system.settings.read', 'utc_offset_minutes')
+    local ru = ignite.read('system.locale.read', 'language_code') == 'ru'
+    local ready = epoch ~= nil and offset ~= nil and epoch >= 1 and epoch < endTime - offset * 60
+    if russian == nil or (shown ~= nil) ~= ready then
+        for i = ui.prev, ui.first_row + 5 do
+            if i ~= ui.title then set(i, 'visible', ready and 1 or 0) end
+        end
+        for i = ui.clock, ui.sync do set(i, 'visible', ready and 0 or 1) end
+        set(ui.title, 'y', ready and 26 or 138)
+    end
+    if not ready then
+        ignite.schedule(5000)
+        if shown or russian ~= ru then
+            value('title', ru and 'Время не задано' or 'Time not set')
+            value('sync', ru and 'Сверьте время в Flare' or 'Sync time in Flare')
+        end
+        shown, current, stamp, russian = nil, nil, nil, ru
+        return
+    end
+    local seconds = epoch + offset * 60
+    ignite.schedule((60 - seconds % 60) * 1000)
+    local days = seconds // 86400 + unixDay
+    local changed = days ~= stamp or ru ~= russian
+    if not changed and not redraw then return end
+    if changed then
+        local follow = shown == current
+        -- Estimate from complete 400-year cycles, then correct at a year boundary.
+        local year = days * 400 // 146097 + 1
+        if days < jan1(year) then year = year - 1
+        elseif days >= jan1(year + 1) then year = year + 1 end
+        local month = 1
+        while month < 12 and days >= start(year, month + 1) do month = month + 1 end
+        current = (year - 1) * 12 + month - 1
+        day = days - start(year, month) + 1
+        if follow then shown = current end
+        stamp, russian = days, ru
+        for i = 1, 7 do value('w' .. i, (ru and weekRu or week)[i]) end
+        local dd = day < 10 and '0' .. day or day
+        local mm = month < 10 and '0' .. month or month
+        value('today', ru and 'Сегодня · ' .. dd .. '.' .. mm or 'Today · ' .. mm .. '/' .. dd)
+    end
+
     local year, month = shown // 12 + 1, shown % 12 + 1
     value('title', (russian and monthsRu or months)[month] .. ' ' .. year)
     local first = start(year, month)
@@ -73,8 +105,8 @@ local function draw()
         local text = ''
         for col = 1, 7 do
             if d > count then break end
-            if col > 1 then text = text .. gap end
-            text = text .. (cells[d] or blank)
+            local cell = d < 1 and blank or d < 10 and pad .. d .. pad or d
+            text = text .. (col == 1 and '' or gap) .. cell
             d = d + 1
         end
         value('r' .. row, text)
@@ -90,45 +122,6 @@ local function draw()
     set(ui.next_mark, 'color', shown == lastMonth and 0x528c or 0xa77f)
 end
 
--- A nil delta refreshes in place. Zero follows today, even after a clock change.
-local function refresh(delta)
-    local epoch = ignite.read('time.read')
-    local offset = ignite.read('system.settings.read', 'utc_offset_minutes')
-    local ru = ignite.read('system.locale.read', 'language_code') == 'ru'
-    if not epoch or not offset or epoch < 1 or epoch >= endTime - offset * 60 then
-        ignite.schedule(5000)
-        if shown or russian ~= ru then
-            layout(false)
-            value('title', ru and 'Время не задано' or 'Time not set')
-            value('sync', ru and 'Сверьте время в Flare' or 'Sync time in Flare')
-        end
-        shown, current, stamp, russian = nil, nil, nil, ru
-        return
-    end
-    local seconds = epoch + offset * 60
-    ignite.schedule((60 - seconds % 60) * 1000)
-    local days = seconds // 86400 + unixDay
-    local changed = days ~= stamp or ru ~= russian
-    if not changed and delta == nil then return end
-    if not shown then layout(true) end
-    if changed then
-        local follow = shown == current
-        current, day = date(days)
-        if follow then shown = current end
-        stamp, russian = days, ru
-        for i = 1, 7 do value('w' .. i, (ru and weekRu or week)[i]) end
-        local m = current % 12 + 1
-        value('today', ru and 'Сегодня · ' .. two(day) .. '.' .. two(m)
-            or 'Today · ' .. two(m) .. '/' .. two(day))
-    end
-    if delta ~= nil then
-        if delta == 0 then shown = current else shown = shown + delta end
-        if shown < 0 then shown = 0 end
-        if shown > lastMonth then shown = lastMonth end
-    end
-    draw()
-end
-
 local function hit(x, y)
     if not shown or x < 0 or x >= 280 or y < 0 or y >= 55 then return end
     if x < 58 then
@@ -138,37 +131,43 @@ local function hit(x, y)
     else return 0 end
 end
 
-local pointer, held
+local pointer, held, x0, y0
 local buttons = {[-1] = ui.prev, [0] = ui.home, [1] = ui.next}
-local function cancel()
-    if held ~= nil then set(buttons[held], 'color', held == 0 and 0x1189 or 0x2168) end
-    pointer, held = nil, nil
+local function release()
+    if held then set(buttons[held], 'color', held == 0 and 0x1189 or 0x2168) end
+    held = nil
 end
 
 local function event(kind, amount, x, y, id)
     if kind == 'focus_lost' or kind == 'suspend' then
-        cancel()
-    elseif kind == 'resume' or kind == 'focus_gained' then
+        release()
+        pointer = nil
+    elseif kind == 'resume' then
         refresh()
+    elseif kind == 'focus_gained' then
+        navigate()
     elseif kind == 'press' then
-        refresh(0)
+        navigate(0)
     elseif kind == 'rotate' and amount ~= 0 then
-        refresh(amount)
+        navigate(amount)
     elseif kind == 'touch_down' and not pointer then
-        held = hit(x, y)
-        if held ~= nil then
-            pointer = id
-            set(buttons[held], 'color', 0x32ac)
+        pointer, held, x0, y0 = id, hit(x, y), x, y
+        if held ~= nil then set(buttons[held], 'color', 0x32ac) end
+    elseif pointer == id and kind == 'touch_cancel' then
+        release()
+        pointer = nil
+    elseif pointer == id and (kind == 'touch_move' or kind == 'touch_up') then
+        local dx, dy = x - x0, y - y0
+        if held and (dx*dx + dy*dy > 100 or hit(x, y) ~= held) then
+            release()
         end
-    elseif pointer and pointer == id then
-        if kind == 'touch_cancel' or (kind == 'touch_move' and hit(x, y) ~= held) then
-            cancel()
-        elseif kind == 'touch_up' then
+        if kind == 'touch_up' then
             local action = held
-            cancel()
-            if action == hit(x, y) then refresh(action) end
+            release()
+            pointer = nil
+            if action then navigate(action) end
         end
     end
 end
 
-return {update = function() refresh() end, event = event}
+return {update = refresh, event = event}

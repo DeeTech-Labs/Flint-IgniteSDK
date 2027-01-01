@@ -202,6 +202,10 @@ if(FLINT_PLATFORM_TESTS AND FLINT_SDK_TOOLS AND FLINT_ENABLE_LUA)
         --validator $<TARGET_FILE:ignite-check> --runner $<TARGET_FILE:ignite-run>)
     set_tests_properties(documentation_examples PROPERTIES TIMEOUT 60 ENVIRONMENT
         "PYTHONDONTWRITEBYTECODE=1;TMPDIR=${CMAKE_CURRENT_SOURCE_DIR}/temp;TEMP=${CMAKE_CURRENT_SOURCE_DIR}/temp;TMP=${CMAKE_CURRENT_SOURCE_DIR}/temp")
+    add_executable(calendar_timer_budget_tests tests/calendar_timer_budget.cpp)
+    target_link_libraries(calendar_timer_budget_tests PRIVATE flint_platform)
+    add_test(NAME calendar_timer_budget COMMAND calendar_timer_budget_tests
+        "${FLINT_EXAMPLES_DIR}/calendar/sample.ignit" "${FLINT_EXAMPLES_DIR}/timer/sample.ignit")
     add_executable(calendar_tests tests/calendar.cpp)
     target_link_libraries(calendar_tests PRIVATE flint_platform)
     add_test(NAME calendar COMMAND ${Python3_EXECUTABLE} -B
@@ -229,6 +233,19 @@ install(DIRECTORY LICENSES/ DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/
 install(DIRECTORY docs/ru docs/en
     DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/docs
     FILES_MATCHING PATTERN "*.md" PATTERN "timer.png")
+# Install the source examples beside their guides. Only Lua builds can run the packages.
+foreach(_app IN ITEMS calendar timer)
+    set(_destination "${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/examples/${_app}")
+    install(FILES examples/${_app}/project.json examples/${_app}/main.lua
+        examples/${_app}/scenario.json DESTINATION "${_destination}")
+    if(FLINT_ENABLE_LUA)
+        install(FILES "${FLINT_EXAMPLES_DIR}/${_app}/sample.ignit" DESTINATION "${_destination}")
+    endif()
+endforeach()
+install(FILES examples/calendar/Lato-Calendar.ttf examples/calendar/Lato-LICENSE.txt
+    examples/calendar/en.png examples/calendar/en-unset.png
+    examples/calendar/ru.png examples/calendar/ru-unset.png
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/examples/calendar)
 install(FILES third_party/lua/lua.h third_party/lua/README.flint
     DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/third_party/lua)
 install(FILES include/flint/graphics/fonts/Lato-LICENSE.txt

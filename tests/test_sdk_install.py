@@ -37,6 +37,35 @@ with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
                              "--time", "12:34", "--locale", "ru", "--image", image).stdout)
     assert preview["pixel_hash"] == 937573920 and preview["lua_peak_bytes"] == 0
     assert image.read_bytes().startswith(b"P6\n280 240\n255\n")
+    data = prefix / "share/FlintIgniteSDK"
+    for language in ("en", "ru"):
+        assert (data / "docs" / language / "timer.png").is_file()
+        for suffix in (".png", "-unset.png"):
+            assert (data / "examples/calendar" / (language + suffix)).is_file()
+    assert (data / "examples/calendar/Lato-LICENSE.txt").is_file()
+    assert (data / "examples/calendar/Lato-Calendar.ttf").is_file()
+    for name in ("calendar", "timer"):
+        example = data / "examples" / name
+        for filename in ("project.json", "main.lua", "scenario.json"):
+            assert (example / filename).is_file()
+        sample = example / "sample.ignit"
+        assert sample.is_file() == doctor["simulator"]["lua"]
+        if not sample.is_file():
+            continue
+        compiled = root / (name + ".ignit")
+        run(sys.executable, sdk, "build", example / "project.json", compiled)
+        assert compiled.read_bytes() == sample.read_bytes()
+        result = json.loads(run(sys.executable, sdk, "run", sample, "--image", image,
+                                 "--scenario", example / "scenario.json").stdout)
+        assert 0 < result["lua_peak_bytes"] <= 32768
+        if name == "calendar":
+            month = root / "month.json"
+            month.write_text(json.dumps({"steps": [
+                {"op": "expect_text", "text": "Январь 2025"},
+                {"op": "expect_text", "text": "Сегодня · 01.01"}]}), encoding="utf-8")
+            dated = json.loads(run(sys.executable, sdk, "run", sample, "--time", "12:34",
+                                    "--locale", "ru", "--scenario", month, "--image", image).stdout)
+            assert dated["pixel_hash"] != result["pixel_hash"]
     consumer = root / "consumer"
     consumer.mkdir()
     (consumer / "CMakeLists.txt").write_text('''cmake_minimum_required(VERSION 3.21)

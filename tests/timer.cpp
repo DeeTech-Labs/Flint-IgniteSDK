@@ -51,6 +51,7 @@ static void exercise(const fs::path &store, const char *factory, const char *pac
         if (core.lastLogicError() != Error::ok)
             std::cerr << "Core error " << unsigned(core.lastLogicError()) << " at " << now << '\n';
         CHECK(core.lastLogicError() == Error::ok && runtime.manifest().id == id);
+        CHECK(runtime.logicPeak() + runtime.nativePeakEstimate() <= 49152);
         peak = std::max(peak, runtime.logicPeak());
         instructions = std::max(instructions, runtime.diagnostic().instructions);
     };
@@ -117,6 +118,13 @@ static void exercise(const fs::path &store, const char *factory, const char *pac
     tick();
     CHECK(runtime.nextWake() == UINT64_MAX);
     frame(ru ? "Старт" : "Start");
+    // A cancellation for another pointer must not erase the primary finger's press.
+    post(InputKind::touch_down, 248, 75);
+    post(InputKind::touch_cancel, 248, 75, 1);
+    post(InputKind::touch_up, 248, 75);
+    tick();
+    frame("06:00");
+    tap(62, 190);
     // Fill the input queue with complete tap pairs in one dispatch.
     for (int i = 0; i < 8; ++i) {
         post(InputKind::touch_down, 248, 75);
@@ -207,6 +215,7 @@ static void exercise(const fs::path &store, const char *factory, const char *pac
         tick(1000);
     frame("00:00");
     CHECK(signals == 5 && peak > 0 && peak <= 32768);
+    CHECK(instructions > 0 && instructions <= 4096);
     std::cout << (ru ? "ru" : "en") << " peak Lua bytes " << peak << " max observed instructions "
               << instructions << '\n';
 

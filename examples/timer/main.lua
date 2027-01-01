@@ -17,14 +17,6 @@ local pointer, held, x0, y0
 local focus, keyboard = 1, false
 local orange, mint, white = 0xfcc5, 0x67b6, 0xffff
 
-local function two(n)
-    return n < 10 and '0' .. n or '' .. n
-end
-local function format(ms)
-    local seconds = (ms + 999) // 1000
-    return two(seconds // 60) .. ':' .. two(seconds % 60)
-end
-
 -- Slots: main action, reset, repeat, minus, minutes, seconds, plus, presets.
 local centers = {194, 62, 176, 32, 99, 181, 248, 42, 107, 172, 237}
 local edges = {204, 204, 36, 89, 106, 106, 89, 149, 149, 149, 149}
@@ -48,13 +40,14 @@ local function display()
     set(ui.bar, 'w', (232 * left + duration-1) // duration)
 end
 
-local function showRepeat()
-    set(ui.track, 'color', repeating and orange or 0x42cd)
-    set(ui.knob, 'x', repeating and 238 or 221)
-    set(ui.knob, 'color', repeating and 0x10a3 or white)
-end
-
-local function describe()
+local function change(nextMode)
+    if (mode == READY) ~= (nextMode == READY) then
+        -- Editor and countdown occupy the same space, in adjacent node groups.
+        local editing = nextMode == READY and 1 or 0
+        for i = ui.minus, ui.clock-1 do set(i, 'visible', editing) end
+        for i = ui.clock, ui.detail do set(i, 'visible', 1-editing) end
+    end
+    if mode ~= nextMode then mode, held, focus = nextMode, nil, 1 end
     value('title', titles[mode])
     value('action', actions[mode])
     set(ui.title, 'color', mode == DONE and mint or white)
@@ -63,19 +56,9 @@ local function describe()
     if mode == FAILED then info = ru and 'Нет отсчёта' or 'Timer unavailable'
     elseif silent then info = ru and 'Без звука' or 'No sound'
     elseif mode == DONE then info = ru and 'Завершено' or 'Completed' end
-    value('detail', format(duration) .. '  ·  ' .. info)
+    local m, s = duration // 60000, duration // 1000 % 60
+    value('detail', m // 10 .. m % 10 .. ':' .. s // 10 .. s % 10 .. '  ·  ' .. info)
     display()
-end
-
-local function change(nextMode)
-    if (mode == READY) ~= (nextMode == READY) then
-        -- Editor and countdown occupy the same space, in adjacent node groups.
-        local editing = nextMode == READY and 1 or 0
-        for i = ui.minus, ui.clock-1 do set(i, 'visible', editing) end
-        for i = ui.clock, ui.detail do set(i, 'visible', 1-editing) end
-    end
-    mode, held, focus = nextMode, nil, 1
-    describe()
 end
 
 local function schedule()
@@ -99,7 +82,7 @@ local function advance()
     silent = ignite.beep(1600, 300) ~= 0
     if repeating then
         left = duration - (-left) % duration
-        describe()
+        change(RUNNING)
     else
         left = 0
         change(DONE)
@@ -111,7 +94,6 @@ local function activate(slot)
         if mode == READY then
             duration, repeating, unit = 300000, false, 60000
             set(ui.unit, 'x', 66)
-            showRepeat()
         end
         left, silent = duration, false
         change(READY)
@@ -124,7 +106,6 @@ local function activate(slot)
         end
         if slot == 3 then
             repeating = not repeating
-            showRepeat()
         elseif mode == RUNNING then
             change(PAUSED)
         else
@@ -147,6 +128,11 @@ local function activate(slot)
         left = duration
         display()
     end
+    if slot == 2 or slot == 3 then
+        set(ui.track, 'color', repeating and orange or 0x42cd)
+        set(ui.knob, 'x', repeating and 238 or 221)
+        set(ui.knob, 'color', repeating and 0x10a3 or white)
+    end
 end
 
 local function hit(x, y)
@@ -167,7 +153,7 @@ local function hit(x, y)
 end
 
 local function event(kind, v, x, y, id)
-    if kind == 'suspend' or kind == 'focus_lost' or kind == 'touch_cancel' then
+    if kind == 'suspend' or kind == 'focus_lost' or (kind == 'touch_cancel' and pointer == id) then
         held, pointer, keyboard = nil, nil, false
     elseif kind == 'resume' then
         if mode == RUNNING then advance(); schedule() end
@@ -198,7 +184,6 @@ local function event(kind, v, x, y, id)
 end
 
 change(READY)
-showRepeat()
 highlight()
 schedule()
 return {

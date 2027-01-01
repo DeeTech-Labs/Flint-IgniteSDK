@@ -21,7 +21,11 @@ project = json.loads((SOURCE / "project.json").read_text(encoding="utf-8"))
 assert PACKAGE.read_bytes() == compile_project(project, SOURCE)
 report = json.loads(subprocess.check_output([CHECK, PACKAGE], timeout=10))
 assert report["id"] == "flint.calendar" and report["runtime_compatible"]
-assert not any(p["id"].startswith("calendar.") for p in report["permissions"])
+assert report["declared_budget"] == {"internal_bytes": 49152, "external_bytes": 0, "instructions": 4096}
+assert report["required_capabilities"] == 6339
+assert {(p["id"], p["scope"]) for p in report["permissions"]} == {
+    (name, "") for name in ("ui.render", "ui.resources", "input.focused", "time.read",
+                             "time.timer.create", "system.settings.read", "system.locale.read")}
 
 # Cell padding must match the exact advances the compiler writes to the font atlas.
 digits = project["resources"][0]
@@ -39,6 +43,8 @@ russian = "Январь Февраль Март Апрель Май Июнь И�
 
 def input_event(kind, x=0, y=0, pointer=0, value=0):
     commands.append(f"{kind} {value} {x} {y} {pointer}")
+    if kind in ("touch_up", "rotate", "press"):
+        commands.append("advance 1")
 
 
 def tap(x, y=30):
@@ -126,8 +132,20 @@ view((2024, 9, 1), ru=True, frame=11)
 clock(2024, 2, 29)
 commands.extend(["locale en", "restart"])
 view(leap, frame=5)
+commands.extend(["burst", "advance 1"])
+view(leap, (2025, 6))
+input_event("press")
+view(leap)
 for x, y in [(-1, 30), (280, 30), (33, -1), (247, 55), (240, 170)]:
     tap(x, y)
+# A drag inside one hit target, or a second finger, cannot select a different month.
+input_event("touch_down", 33, 30)
+input_event("touch_up", 45, 30)
+input_event("touch_down", 140, 105)
+input_event("touch_down", 247, 30, 1)
+input_event("touch_up", 247, 30, 1)
+input_event("touch_up", 140, 105)
+view(leap)
 input_event("touch_down", 33, 30)
 input_event("touch_cancel", 33, 30)
 input_event("touch_down", 247, 30)

@@ -50,6 +50,10 @@ not launch a service, save countdown state to disk or set a system alarm.
 
 ## Build and check
 
+The installed SDK includes the source project and scenario in
+`share/FlintIgniteSDK/examples/timer/` under the installation prefix.
+Lua builds also include the ready-to-run `sample.ignit` package there.
+
 Prepare the [SDK environment](APP-QUICKSTART.md) with Lua. Run these commands
 from the SDK root on Linux.
 

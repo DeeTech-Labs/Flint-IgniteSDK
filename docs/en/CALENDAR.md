@@ -35,6 +35,10 @@ or wait up to a minute.
 
 ## Building and checking
 
+The installed SDK includes the source project and scenario in
+`share/FlintIgniteSDK/examples/calendar/` under the installation prefix.
+Lua builds also include the ready-to-run `sample.ignit` package there.
+
 Set up the [SDK with Lua and Pillow](APP-QUICKSTART.md). On Linux, run
 these commands from the repository root.
 
@@ -45,13 +49,16 @@ cmake -S . -B build/debug -DCMAKE_BUILD_TYPE=Debug
 cmake --build build/debug --target ignite-check ignite-run calendar_tests --parallel 1
 python3 tools/ignite.py build examples/calendar/project.json build/calendar.ignit --validator build/debug/ignite-check
 python3 tools/ignite.py run build/calendar.ignit --runner build/debug/ignite-run --scenario examples/calendar/scenario.json --image build/calendar.ppm
+python3 tools/ignite.py run build/calendar.ignit --runner build/debug/ignite-run --time 12:34 --locale en --image build/month.ppm
 ctest --test-dir build/debug -R '^calendar$' --output-on-failure
 ```
 
 Choose `build/calendar.ignit` for installation. The CLI scenario shows the
-screen before time sync. The [test](../../tests/test_calendar.py) installs
-the package in a local Core, sets the clock, offset and language, sends
-touch events and compares 400 years of month grids with Python's `calendar`.
+screen before time sync. The second `run` command previews January 2025.
+The `calendar` test installs the package in a local Core, sets the clock,
+offset and language, sends touch and encoder events and compares 400 years
+of month grids with Python's `calendar`. Calendar processes queued month
+changes in order and redraws just once on the next scheduled update.
 The images above come from the SDK renderer, frames `7.ppm` and `0.ppm` in
 `build/debug/calendar-previews/`. Physical touch response and readability
 on the display require separate checks.

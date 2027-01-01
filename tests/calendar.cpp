@@ -40,6 +40,8 @@ int main(int argc, char **argv) {
         return Reader{reply.payload}.n(2) == 0;
     };
     unsigned maxData = 0;
+    size_t peak = core.runtime().logicPeak();
+    uint32_t instructions = core.runtime().diagnostic().instructions;
     FlintRender::Scene previous;
     std::vector<uint16_t> incremental(280 * 240);
     std::string command;
@@ -55,6 +57,11 @@ int main(int argc, char **argv) {
                 for (unsigned i = 0; i < scene.count; ++i) {
                     const auto &op = scene.ops[i];
                     if (op.kind == FlintRender::Text) {
+                        if (op.y == 26) {
+                            // Leave the two arrow buttons clear, including the longest title.
+                            const auto bounds = FlintRender::bounds(scene, op);
+                            CHECK(bounds.x >= 52 && bounds.x + bounds.w <= 228);
+                        }
                         std::cout.write(
                             reinterpret_cast<const char *>(scene.data + op.offset), op.length);
                         std::cout << '|';
@@ -111,6 +118,12 @@ int main(int argc, char **argv) {
             CHECK(std::cin >> elapsed);
             now += elapsed;
             core.tick();
+        } else if (command == "burst") {
+            // All sixteen encoder detents arrive before the next Core dispatch.
+            for (int i = 0; i < 16; ++i)
+                CHECK(core.postInput({InputKind::rotate, 1, core.runtime().generation()}) ==
+                    Error::ok);
+            core.tick();
         } else if (command == "restart") {
             CHECK(core.launch(id, "main") == Error::ok);
         } else if (command == "pause") {
@@ -137,9 +150,16 @@ int main(int argc, char **argv) {
             CHECK(core.postInput(event) == Error::ok);
             core.tick();
         }
-        CHECK(core.lastLogicError() == Error::ok);
+        if (core.lastLogicError() != Error::ok)
+            std::cerr << command << " failed with Core error " << unsigned(core.lastLogicError())
+                      << '\n';
+        CHECK(core.lastLogicError() == Error::ok && core.runtime().manifest().id == id);
+        peak = std::max(peak, core.runtime().logicPeak());
+        instructions = std::max(instructions, core.runtime().diagnostic().instructions);
+        CHECK(core.runtime().logicPeak() + core.runtime().nativePeakEstimate() <= 49152);
     }
     CHECK(std::cin.eof());
-    std::cerr << "Max scene data: " << maxData << ", Lua peak: " << core.runtime().logicPeak()
-              << '\n';
+    CHECK(peak > 0 && peak <= 32768 && instructions > 0 && instructions <= 4096);
+    std::cerr << "Max scene data: " << maxData << ", Lua peak: " << peak
+              << ", max observed instructions: " << instructions << '\n';
 }
