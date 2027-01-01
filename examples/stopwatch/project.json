@@ -2,7 +2,7 @@
     "id": "flint.stopwatch",
     "name": "Stopwatch",
     "publisher": "deetech",
-    "version": 2,
+    "version": 3,
     "components": [
         {
             "id": "main",

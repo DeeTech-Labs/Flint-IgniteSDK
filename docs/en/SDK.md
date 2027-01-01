@@ -337,7 +337,13 @@ Persistent `show_seconds` and `reduce_motion` accept `0` or `1` via `settings_ge
 
 See [FLIM.md](FLIM.md) for FLIM v2, FLM3 manifest resources, theme selection, converter commands and bounded memory. Example: `examples/icons/project.json`. `ignite.catalog(index)` returns `name, target, error`; the placeholder symbol is removed. `catalog_icon` nodes support `ignite.set(node, "catalog", index)`. All consumers and packages require revision `0x20261115`.
 
-[Clock, Settings and Services](UI-LAYOUT.md) and [Alarms](ALARMS.md) include colour INDEX8 icons and separate A4 masks. Source PNGs live in [system/assets/](../../system/assets/). Run `python tools/build_system_icons.py` to generate six PNGs for Clock, Settings and Services in `build/generated/system-icons/`. Review the results and copy the selected files into `system/assets/`, then rebuild the packages with `python tools/build_system.py`. Both tools run on a host with Pillow.
+The [stock set](UI-LAYOUT.md) provides INDEX8 colour icons and separate A4 masks
+for the system sections and four example apps. System package PNGs live in
+[system/assets/](../../system/assets/). Edit the SVGs in the repository and
+export both versions at 48×48. The `python tools/build_system_icons.py` command
+draws alternative Clock, Settings and Services designs in
+`build/generated/system-icons/`. To check the stock artwork, rebuild the
+packages with `python tools/build_system.py`.
 
 Read-only numeric `utc_offset_minutes` under `system.settings.read` provides a typed UTC value; the original string `utc_offset` remains available.
 

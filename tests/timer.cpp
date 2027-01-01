@@ -124,7 +124,11 @@ static void exercise(const fs::path &store, const char *factory, const char *pac
     post(InputKind::touch_up, 248, 75);
     tick();
     frame("06:00");
-    tap(62, 190);
+    post(InputKind::touch_down, 62, 190);
+    tick();
+    frame("06:00", "reset-down");
+    post(InputKind::touch_up, 62, 190);
+    tick();
     // Fill the input queue with complete tap pairs in one dispatch.
     for (int i = 0; i < 8; ++i) {
         post(InputKind::touch_down, 248, 75);

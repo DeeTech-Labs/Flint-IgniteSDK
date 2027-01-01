@@ -197,7 +197,7 @@ int main(int argc, char **argv) {
             for (unsigned i = 0; i < scene.count; ++i) {
                 const auto &icon = scene.ops[i];
                 if (icon.kind == FlintRender::CatalogIcon && icon.extra == chooserIndex &&
-                    icon.y >= 56 && icon.y + 48 <= 222) {
+                    icon.y >= 8 && icon.y + 48 <= 232) {
                     tap(icon.x + 24, icon.y + 24);
                     frame(chooser);
                     frame("Dusk");
@@ -214,7 +214,7 @@ int main(int argc, char **argv) {
     openFromApps();
     tap(30, 28);
     CHECK(core.runtime().manifest().id == "system.launcher");
-    frame(ru ? "Приложения" : "Apps");
+    frame(chooser);
     openFromApps();
     tap(140, 150);
     CHECK(frame("06:59") == preview);
@@ -224,7 +224,12 @@ int main(int argc, char **argv) {
     drag(245, 14, 25, 18);
     tick(100);
     CHECK(core.runtime().manifest().id == "system.launcher");
-    drag(135, 220, 135, 80);
+    drag(48, 116, 190, 118);
+    CHECK(core.runtime().manifest().id == dusk);
+    drag(245, 14, 25, 18);
+    tick(100);
+    CHECK(core.runtime().manifest().id == "system.launcher");
+    drag(135, 235, 135, 80);
 #else
     frame(quick);
     tap(30, 28);

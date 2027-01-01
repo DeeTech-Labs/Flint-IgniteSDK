@@ -2,7 +2,12 @@
     "id": "flint.timer",
     "name": "Timer",
     "publisher": "deetech",
-    "version": 2,
+    "version": 3,
+    "icons": {"main": 100, "mask": 101},
+    "resources": [
+        {"id": 100, "path": "icon.png", "format": "image", "representation": "INDEX8"},
+        {"id": 101, "path": "mask.png", "format": "image", "representation": "A4", "mask": "alpha"}
+    ],
     "components": [
         {
             "id": "main",

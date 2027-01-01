@@ -24,6 +24,7 @@ local centers = {194, 62, 176, 34, 99, 181, 246, 42, 107, 172, 237}
 local edges = {204, 204, 40, 89, 106, 106, 89}
 local function highlight()
     local slot = held or keyboard and focus
+    set(ui.primary-2, 'color', held == 2 and pressed or 0xfffb)
     set(ui.primary, 'color', held == 1 and pressed or accent)
     set(ui.primary+1, 'color', held == 1 and text or bg)
     set(ui.focus, 'visible', slot and 1 or 0)

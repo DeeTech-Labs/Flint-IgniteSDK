@@ -22,9 +22,9 @@ and bottom endpoints.
 
 | Control | Artwork | Touch |
 | --- | --- | --- |
-| Back in [Apps](../../system/launcher.json), [Settings](../../system/settings.json), [Services](../../system/services.json), [Alarms](../../system/alarms.json) and the watchface chooser | 38×38 circle at (14, 10), 16×16 chevron at (25, 21) | x ∈ [0, 58), y ∈ [0, 56) |
-| Close quick settings | Same circle with an upward chevron | x ∈ [0, 58), y ∈ [0, 55) |
-| Apps grid | 12 px margins, 256 or 124 px wide, 8 px column gap. 80 px tall on an 86 px pitch | x ∈ [8, 272), y ∈ [56, 222). Columns split at x = 140 |
+| Back in [Settings](../../system/settings.json), [Services](../../system/services.json), [Alarms](../../system/alarms.json) and the watchface chooser | 38×38 circle at (14, 10), 16×16 chevron at (25, 21) | x ∈ [0, 58), y ∈ [0, 56) |
+| Close quick settings | Same circle with an upward chevron | x ∈ [0, 58), y ∈ [0, 56) |
+| [Apps](../../system/launcher.json) | Four 56 px rows. Icons are 48×48 at x = 24. Labels start at x = 84 and fit in 164 px | x ∈ [8, 272), y ∈ [8, 232). The first row starts at y = 8 |
 | Equal action pair, e.g. Stopwatch | Two 124 px buttons at x = 12 and 144 | The gap [136, 144) triggers neither action |
 
 - Leave **3 px** clearance at each corner. Measure x and y from the outer edges
@@ -43,9 +43,50 @@ and bottom endpoints.
   the color cue. Watchfaces retain their own palettes.
 - Check hits separately from the artwork. Commit on release in the same zone.
   Test sliding onto an adjacent button and cancelling a contact. Core recognizes
-  quick settings from y < 28 on a watchface and Home from y ≥ 212 in an app.
+  quick settings from y < 28 on a watchface and Home from y ≥ 212 in an app. In Apps the Home band starts at y = 232.
   Keep button centers above the bottom band. Test a short tap and a swipe
   separately. Press feedback needs no additional timers.
+
+### Colour in Ignite packages
+
+Authors choose which elements use the colour provider. Core resolves six
+semantic roles when preparing a scene. Literal RGB565 colours remain unchanged
+unless they coincide with the reserved role values (`0xfff9` through `0xfffe`).
+Check ink against the actual supporting surface. For example, default white
+digits can disappear on a light background.
+
+The stock Calendar outlines today and groups weekend columns on a shared
+surface. Calculator underlines the pending operation while the user enters
+the second number. Explain errors in words. Time, selection and saved data
+should remain legible when the accent changes.
+
+The [Core state comparison](controls.png) shows the stock palette in rows one
+and three. Each row below repeats those screens with a test colour provider.
+This provider is confined to tests. The checks compare opaque ink and fill
+pixels in selected regions after RGB565 conversion, targeting a contrast ratio
+of 4.5 to 1 for these pairs. Authors remain free to choose their palettes.
+Inspect antialiasing and thin strokes visually as well.
+
+### Launcher icons
+
+[Core launcher captures](icons.png) show the same eight tiles in both Ignite
+icon modes. The top row uses `themed` with A4 masks in `theme.accent`. The
+bottom row uses `normal` with INDEX8 artwork. The left column shows four system
+sections. The right column shows the same catalogue after scrolling to the four
+installed apps. Storage determines tile order. Authors supply app names in
+the manifest. [Watch faces](../../system/watchfaces.json) uses the clock icon
+and lists all eight installed watch faces.
+
+The stock set uses 48×48 px canvases. Each 46×46 px tile has a 14 px radius
+and a 1 px inset. The main strokes are 3 px wide with round caps. Bells
+identify Alarms, a top button identifies Stopwatch and an hourglass identifies
+Timer.
+
+The source repository keeps editable SVGs beside the PNGs. Export the entire
+canvas for the colour image. For the mask, hide `tile` and export `symbol` on
+a transparent background without trimming the canvas. Inspect the openings at
+100% scale. Ordinary SDK builds only need the prepared PNGs. See [FLIM](FLIM.md)
+for formats and selection rules.
 
 ### Navigation
 
@@ -66,9 +107,11 @@ and bottom endpoints.
 - **Home.** Swipe up from the bottom edge of an app to return to the selected
   watchface. Start higher to scroll a list. This gesture cannot dismiss
   system confirmation prompts.
-- **Apps.** The built-in clock is already on the home screen. One or two apps
-  each get a full-width tile. Three or more use two columns with a lone final
-  tile spanning both. Scroll up to see the fifth and subsequent apps.
+- **Apps.** Tap a row to launch an app. Swipe up or down to scroll.
+  Touch a moving list to stop it. Swipe right to return to the watchface.
+  A swipe up from the bottom edge also works. Open Watch faces to browse
+  installed faces. A package containing both a face and an app keeps an
+  independent row for its app.
 - **Settings.** Tap the globe and language code to switch between English and
   Russian. Seconds enables a seconds display on the built-in clock. Bluetooth
   can be toggled when available. The − and + buttons adjust the UTC offset
@@ -137,7 +180,7 @@ python3 tests/spark_gallery.py build/docs-sdk
 | `spark_interaction` | Dusk, gestures, pairing, alarms and return to the clock | `spark-previews/` |
 | `quick_settings`, `clock_chooser` | Brightness, sound, unavailable controls, selection, preview and Back | `quick-previews/`, `chooser-previews/` |
 | `touch_navigation` | Power-on, swipe, reversal, re-grab, scrolling and reduced motion | `touch-previews/` |
-| `system_ui` | RU/EN, long names, empty grid, UTC limits, package operations and pairing | `system-ui-previews/` |
+| `system_ui` | RU/EN, long names, empty list, UTC limits, package operations and pairing | `system-ui-previews/` |
 | `services_ui` | Service controls, cancelled touch, instance replacement and keyboard selection | `services-previews/` |
 | `alarms` | Unset time, three entries, repeats, ringing and snooze | `alarm-previews/` |
 | `calendar`, `calculator`, `timer`, `stopwatch` | Month boundaries, extreme values, errors, presses and cancellation | `calendar-previews/`, `calculator-previews/`, `timer-previews/`, `stopwatch-previews/` |
@@ -149,8 +192,10 @@ temporarily crosses the edges during horizontal screen transitions, so check
 both endpoints. Artwork extending into the curve needs a separate background
 reference.
 
-The script assembles `spark-ui.png` in the build directory from rectangular
-PPMs produced by the SDK renderer. The Services scenarios use Runtime with
+The script assembles `spark-ui.png`, `controls-ru.png`, `controls-en.png`,
+`icons-ru.png` and `icons-en.png` in the build directory from rectangular PPMs
+produced by the SDK renderer. The `system_ui` test checks every 48×48 launcher
+icon against the package artwork pixel by pixel. The Services scenarios use Runtime with
 a test catalog. The other captures use Core. Host checks need no battery.
 Never substitute a fictitious percentage when data is unavailable.
 `calendar_timer_budget` also checks startup with 31 KiB for Lua. Verify LCD

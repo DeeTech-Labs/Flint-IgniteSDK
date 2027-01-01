@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Keep stock Calendar dates and Calculator actions legible with alternate Ignite colours. Distinguish pending and held operations, show Timer reset and Stopwatch save presses, and name save failures in Russian.
 - Reject theme and locale values that exceed the runtime entry, byte or section limits during package compilation.
 - Shorten the Spark watch face preview action in both languages. Preview errors still replace the action label.
 - Use touch timestamps to open the Spark watch face chooser after a 600 ms hold even when a later swipe reaches Core before a delayed tick.
@@ -46,6 +47,7 @@ The format follows Keep a Changelog.
 - Keep revocation denied in RAM if durable persistence fails, suppress pending readings after revoke, and distinguish saved output policy from failed hardware acknowledgement.
 
 ### Added
+- Give all four Spark example apps and four stock packages matching 48 px artwork and explicit A4 masks. Verify both existing icon modes against the actual launcher in both languages.
 - Ship the matching factory packages, system sources and localized Spark screen captures in the installed SDK. Lua-free installations include only declarative factory packages.
 - Add a [Spark UI overview](docs/spark-ui.png) at native resolution and print density, with [layout and host checks](docs/en/UI-LAYOUT.md) for screen clearance, press feedback and touch targets.
 - Schedule up to three [local alarms](docs/en/ALARMS.md) with weekday repeats, five-minute snooze and mute-aware alerts across apps. Rebuild Core and factory packages together. Consumers with explicit source lists must add `src/core_alarms.cpp`.
@@ -79,6 +81,7 @@ The format follows Keep a Changelog.
 - Regression coverage for malformed images, clipping, theme/cache invalidation, large catalogs, touch and generation isolation.
 
 ### Changed
+- Show four full rows in Apps with a clear swipe back to the right. Catch a moving list without launching a row and scroll the last row without leaving Apps.
 - Group installed watch faces in one Watch faces app. Open it from Apps or hold the current face. Installing another face no longer adds a separate launcher tile. Rebuild the factory partition alongside Core.
 - Project builds now write only the package, preventing image previews from overwriting unrelated files. Remove `resources[].preview` from `project.json` and use [`flim.py --preview`](docs/en/FLIM.md) separately. The compiler and editor schema reject the removed field.
 - Breaking change for simulator users with persistent storage. `ignite run` and `ignite-run` create a dedicated `.ignite-simulator` directory under the selected storage path. Existing files at the parent level are left untouched. Start a new simulation to initialize fresh state. See [simulator storage](docs/en/SDK.md).

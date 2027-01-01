@@ -4,7 +4,7 @@ local ru = ignite.read('system.locale.read', 'language_code') == 'ru'
 -- UI strings by slot: controls 1..6, save feedback 7..9, state and errors 10..16.
 local labels = ru and {
     'Старт', 'Пауза', 'Дальше', 'Круг', 'Сброс', 'Сохранить', 'Сохранено', 'Повторите',
-    'Ошибка', 'Секундомер', 'Идёт отсчёт', 'Нет кругов', 'Лимит', 'Сбой часов', 'Ошибка чтения', 'Пауза'
+    'Сбой записи', 'Секундомер', 'Идёт отсчёт', 'Нет кругов', 'Лимит', 'Сбой часов', 'Ошибка чтения', 'Пауза'
 } or {
     'Start', 'Pause', 'Resume', 'Lap', 'Reset', 'Save', 'Saved', 'Retry',
     'Save failed', 'Stopwatch', 'Running', 'No laps', 'Limit', 'Clock error', 'Read failed', 'Paused'
@@ -64,6 +64,7 @@ end
 
 local function paint()
     set(ui.save, 'color', selected == 'save' and 0xfffa or 0xfffb)
+    set(ui.save_label, 'color', selected == 'save' and 0xfffc or 0xfffe)
     set(ui.lap, 'color', selected == 'next' and 0xfffe or index > 0 and 0xfffc or 0xfff9)
     set(ui.left, 'color', selected == 'left' and 0xfffa or 0xfffb)
     set(ui.right, 'color', elapsed == limit and 0xfffb or selected == 'right' and 0xfffa or 0xfffe)

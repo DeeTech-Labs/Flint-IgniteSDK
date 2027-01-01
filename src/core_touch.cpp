@@ -787,9 +787,21 @@ Error Core::homeInput(InputEvent event) {
     }
     // Once the app owns the contact, a second pointer cannot take over navigation.
     if (navigationContact_ && navigationContact_->forwarded) {
-        if (navigationContact_->pointer == event.pointer &&
-            (event.kind == InputKind::touch_cancel || event.kind == InputKind::touch_up))
-            navigationContact_.reset();
+        auto &contact = *navigationContact_;
+        if (contact.pointer == event.pointer) {
+            // A batch can coalesce a move out and back before the list receives it.
+            // Do not let a cancelled press turn into a launch on release.
+            if (runtime_.manifest().id == "system.launcher") {
+                const bool outside =
+                    std::abs(event.x - contact.x) + std::abs(event.y - contact.y) > TapSlop;
+                if (event.kind == InputKind::touch_move)
+                    contact.moved |= outside;
+                if (event.kind == InputKind::touch_up && contact.moved && !outside)
+                    event.kind = InputKind::touch_cancel;
+            }
+            if (event.kind == InputKind::touch_cancel || event.kind == InputKind::touch_up)
+                navigationContact_.reset();
+        }
         return runtime_.postInput(event);
     }
     if (event.pointer > 15 || event.x < -320 || event.x > 640 || event.y < -320 || event.y > 640 ||
@@ -813,7 +825,10 @@ Error Core::homeInput(InputEvent event) {
         }
         if (!focused)
             return runtime_.postInput(event);
-        const bool inBand = event.y >= 240 - 28 && event.y < 240 && event.x >= 0 && event.x < 280;
+        // The full-height launcher reserves just the lower bezel for Home. Its last
+        // row is a regular scrolling target, and a right swipe also returns home.
+        const int band = id == "system.launcher" ? 8 : 28;
+        const bool inBand = event.y >= 240 - band && event.y < 240 && event.x >= 0 && event.x < 280;
         if (!inBand) {
             const auto error = runtime_.postInput(event);
             if (error != Error::ok)

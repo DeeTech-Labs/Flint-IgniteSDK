@@ -164,7 +164,13 @@ int main(int argc, char **argv) {
     CHECK(core.runtime().nextWake() != UINT64_MAX);
     now += 3123;
     tap(200, 190);
-    frame("paused", ru ? "Сохранить" : "Save");
+    const auto paused = frame("paused", ru ? "Сохранить" : "Save");
+    post(touch_down, 198, 28);
+    tick();
+    CHECK(frame("save-down", "00:15") != paused);
+    post(touch_cancel, 198, 28);
+    tick();
+    CHECK(frame("save-cancelled", "00:15") == paused);
     CHECK(core.runtime().nextWake() == UINT64_MAX);
     now += 10000;
     tap(200, 190);
@@ -191,7 +197,7 @@ int main(int argc, char **argv) {
     auto blocker = fs::path(argv[1]) / "app-flint.stopwatch.kv.tmp";
     fs::create_directory(blocker);
     tap(200, 25);
-    frame("failed", ru ? "Ошибка" : "Save failed");
+    frame("failed", ru ? "Сбой записи" : "Save failed");
     fs::remove(blocker);
     launch();
     frame("preserved", "00:17");
