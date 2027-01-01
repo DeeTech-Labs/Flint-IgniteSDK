@@ -25,6 +25,7 @@ cmake --install build/docs-sdk --config Debug --prefix build/docs-installed
 build/docs-installed/bin/ignite init build/my-clock --id demo.clock --publisher demo
 build/docs-installed/bin/ignite build build/my-clock/project.json build/my-clock.ignit
 build/docs-installed/bin/ignite check build/my-clock.ignit
+build/docs-installed/bin/ignite run build/my-clock.ignit --time 12:34 --locale en --image build/my-clock.ppm
 ```
 
 On Windows invoke the installed `ignite` script using Python. In a source checkout
@@ -36,6 +37,29 @@ market admission, or battery-life guarantees.
 
 Choose separate paths for the package and each image preview. The build tools reject
 outputs that alias the project JSON, Lua files, includes or resources, including hard links.
+
+## Preview an application or watchface
+
+`ignite run` launches the selected component through Core, writes the final frame
+as a 280×240 PPM and reports a JSON `pixel_hash` over RGB565 pixels. In a source
+checkout pass `--runner build/docs-sdk/ignite-run`. Keep the `ignite-preview`
+directory next to `ignite-run`. Both the build and installed SDK include this
+directory with the factory theme and both locales.
+
+- `--component ID` selects an `app` or `watchface`. The default is the first such
+  component with Lua, or the first declarative screen if none uses Lua.
+- `--time HH:MM` or `--time HH:MM:SS` sets the initial local time on 1 January 2025
+  using a 24-hour clock and Core's default UTC+03:00 offset. Declarative screens
+  start at 10:09 by default. Virtual time continues across scenario `reboot` steps.
+  Reading time requires `time.read`.
+- `--locale en` or `--locale ru` selects the system locale. Declarative previews
+  with the bundled providers default to English. The `${locale:clock}` binding requires
+  `system.locale.read`. If the scenario supplies a custom `--factory` directory,
+  it must contain the requested locale.
+- Without a scenario, the simulator takes `--frames` steps of 33 ms each (default 120,
+  range 1–3600). `--press-every` generates presses only for Lua. Scenarios provide
+  their own steps. Without the new options, Lua keeps its existing simulator
+  time and locale behavior.
 
 ## Lua application
 

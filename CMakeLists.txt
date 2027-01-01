@@ -48,6 +48,17 @@ option(FLINT_SDK_TOOLS "Build host-side Ignite SDK validator" ON)
 if(FLINT_SDK_TOOLS)
     add_executable(ignite-run tools/sdk_run.cpp)
     target_link_libraries(ignite-run PRIVATE flint_platform)
+    # Use the same generated, validated providers as the device. Do not expose
+    # unrelated factory apps or services in an ordinary preview.
+    set(_ignite_preview_packages "${FLINT_FACTORY_DIR}/locale.ignit"
+        "${FLINT_FACTORY_DIR}/locale-ru.ignit" "${FLINT_FACTORY_DIR}/theme.ignit")
+    add_custom_target(ignite-preview-providers
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:ignite-run>/ignite-preview"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_ignite_preview_packages}
+            "$<TARGET_FILE_DIR:ignite-run>/ignite-preview"
+        DEPENDS ${_ignite_preview_packages}
+        VERBATIM)
+    add_dependencies(ignite-run ignite-preview-providers)
     add_executable(ignite-check tools/sdk_check.cpp)
     target_link_libraries(ignite-check PRIVATE flint_platform)
 endif()
@@ -142,6 +153,7 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/FlintPlatformConfig.cmake
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/FlintPlatform)
 if(FLINT_SDK_TOOLS)
     install(TARGETS ignite-check ignite-run RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    install(FILES ${_ignite_preview_packages} DESTINATION ${CMAKE_INSTALL_BINDIR}/ignite-preview)
     install(PROGRAMS tools/ignite.py DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME ignite)
     install(FILES tools/compile_ignite.py tools/build_package.py tools/flim.py
         DESTINATION ${CMAKE_INSTALL_BINDIR})

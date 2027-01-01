@@ -34,15 +34,17 @@ Use the maintained counter example for Lua/input:
 build/docs-venv/Scripts/python tools/ignite.py init build/my-clock --id demo.clock --publisher demo
 build/docs-venv/Scripts/python tools/ignite.py build build/my-clock/project.json build/my-clock.ignit --validator build/docs-sdk/Debug/ignite-check.exe
 build/docs-venv/Scripts/python tools/ignite.py check build/my-clock.ignit --validator build/docs-sdk/Debug/ignite-check.exe
+build/docs-venv/Scripts/python tools/ignite.py run build/my-clock.ignit --time 12:34 --locale en --image build/my-clock.ppm --runner build/docs-sdk/Debug/ignite-run.exe
 build/docs-venv/Scripts/python tools/ignite.py build examples/counter/project.json build/counter.ignit --validator build/docs-sdk/Debug/ignite-check.exe
 build/docs-venv/Scripts/python tools/ignite.py run build/counter.ignit --scenario examples/counter/scenario.json --runner build/docs-sdk/Debug/ignite-run.exe --image build/counter.ppm
 ```
 
-Success means exit 0, validator `runtime_compatible:true`, and a PPM image. This does
-not validate board capacity or publisher signatures. `run` uses virtual monotonic
-time without a window. For interactive Preview, build Flare, start Simulator and
-open Ignite Studio. Physical USB/BLE is separate. Do not feed synthetic presses to
-the declarative clock: it does not declare `input.focused`.
+Check for `runtime_compatible:true` in the validation report and open `build/my-clock.ppm`.
+The 280×240 image should show “Clock”, 12:34 and 01.01.2025.
+Repeating the command gives the same `pixel_hash`. The separate counter scenario tests input.
+See [preview options](SDK.md) for details. For interactive Preview, build Flare,
+start Simulator and open Ignite Studio. Host tests do not verify board capacity,
+physical USB/BLE or publisher signatures.
 
 ## 3. Project layout
 

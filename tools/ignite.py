@@ -5,6 +5,7 @@ import argparse
 import json
 import math
 import os
+import re
 import subprocess
 import struct
 import sys
@@ -12,6 +13,7 @@ import tempfile
 from pathlib import Path
 
 from compile_ignite import compile_file, identifier
+from build_package import check_outputs
 
 
 def validate(path, executable):
@@ -154,10 +156,13 @@ def main(argv=None):
     check.add_argument("package", type=Path)
     check.add_argument("--validator", type=Path, default=Path(__file__).with_name(
         "ignite-check.exe" if os.name == "nt" else "ignite-check"))
-    run = commands.add_parser("run", help="simulate Lua frames and save a PPM image")
+    run = commands.add_parser("run", help="preview a declarative or Lua app or watchface as PPM")
     run.add_argument("package", type=Path)
+    run.add_argument("--component", help="app or watchface component ID")
+    run.add_argument("--time", metavar="HH:MM[:SS]", help="initial local time on 2025-01-01")
+    run.add_argument("--locale", choices=("en", "ru"), help="select a system locale")
     run.add_argument("--frames", type=int, default=120)
-    run.add_argument("--press-every", type=int, default=24)
+    run.add_argument("--press-every", type=int, default=24, help="Lua press interval in frames (0 disables)")
     run.add_argument("--image", type=Path, required=True)
     run.add_argument("--scenario", type=Path, help="replay bounded JSON steps through Core")
     run.add_argument("--storage", type=Path, help="parent directory for persistent simulator state (.ignite-simulator)")
@@ -174,10 +179,14 @@ def main(argv=None):
                 "version": 1,
                 "components": [{"id": "main", "type": "watchface",
                     "budget": {"internal": 24576, "external": 0, "instructions": 4096},
-                    "capabilities": 1, "permissions": ["ui.render", "time.read"], "ui": [
+                    "capabilities": 1, "permissions": ["ui.render", "time.read", "system.locale.read"], "ui": [
                     {"kind": "rect", "w": 280, "h": 240, "color": "theme.background"},
-                    {"kind": "text", "x": 140, "y": 120, "center": True,
-                     "text": "${time.read}", "color": "theme.text"},
+                    {"kind": "text", "x": 140, "y": 52, "center": True,
+                     "text": "${locale:clock}", "color": "theme.accent"},
+                    {"kind": "text", "x": 140, "y": 150, "center": True,
+                     "text": "${time.read}", "font": 1, "color": "theme.text"},
+                    {"kind": "text", "x": 140, "y": 203, "center": True,
+                     "text": "${time.date}", "color": "theme.muted"},
                 ]}],
             }
             # Refuse to overwrite user files, including nonempty existing directories.
@@ -190,21 +199,27 @@ def main(argv=None):
         if args.command == "run":
             if not 1 <= args.frames <= 3600 or not 0 <= args.press_every <= 3600:
                 raise ValueError("frames must be 1..3600; press interval 0..3600")
-            if args.image.resolve() == args.package.resolve():
-                raise ValueError("image must not overwrite package")
+            if args.time is not None and not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?", args.time):
+                raise ValueError("--time requires HH:MM or HH:MM:SS in 24-hour time")
+            if args.component is not None:
+                identifier(args.component)
             if (args.storage or args.factory) and not args.scenario:
                 raise ValueError("--storage and --factory require --scenario")
             script = scenario_script(args.scenario) if args.scenario else None
-            if args.scenario and args.image.resolve() == args.scenario.resolve():
-                raise ValueError("image must not overwrite scenario")
-            temporary_root = Path(__file__).resolve().parents[1] / "temp"
-            temporary_root.mkdir(exist_ok=True)
-            with tempfile.TemporaryDirectory(prefix="ignite-scenario-", dir=temporary_root) as directory:
+            inputs = [args.package, args.runner]
+            if args.scenario:
+                inputs.append(args.scenario)
+            check_outputs(inputs, [args.image])
+            with tempfile.TemporaryDirectory(prefix="ignite-scenario-") as directory:
                 command = [str(args.runner.resolve()), str(args.package.resolve()),
                     str(args.frames), str(args.press_every), str(args.image.resolve())]
+                for option in ("component", "time", "locale"):
+                    value = getattr(args, option)
+                    if value is not None:
+                        command += ["--" + option, value]
                 if script is not None:
                     storage = args.storage.absolute() if args.storage else Path(directory) / "store"
-                    factory = args.factory.resolve() if args.factory else Path(directory) / "factory"
+                    factory = args.factory.resolve() if args.factory else ""
                     command += ["--scenario", str(storage), str(factory)]
                 environment = os.environ.copy()
                 environment.update(TMPDIR=directory, TEMP=directory, TMP=directory)

@@ -24,6 +24,11 @@ with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
                             root / "clock.ignit").stdout)
     assert report["runtime_compatible"] and not report["device_fit_verified"]
     run(sys.executable, sdk, "check", root / "clock.ignit")
+    image = root / "clock.ppm"
+    preview = json.loads(run(sys.executable, sdk, "run", root / "clock.ignit",
+                             "--time", "12:34", "--locale", "ru", "--image", image).stdout)
+    assert preview["pixel_hash"] == 937573920 and preview["lua_peak_bytes"] == 0
+    assert image.read_bytes().startswith(b"P6\n280 240\n255\n")
     consumer = root / "consumer"
     consumer.mkdir()
     (consumer / "CMakeLists.txt").write_text('''cmake_minimum_required(VERSION 3.21)

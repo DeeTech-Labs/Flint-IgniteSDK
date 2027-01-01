@@ -10,12 +10,18 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 VALIDATOR = Path(sys.argv.pop(1)).resolve()
+RUNNER = VALIDATOR.with_name("ignite-run" + VALIDATOR.suffix)
 WITHOUT_LUA = "--without-lua" in sys.argv
 if WITHOUT_LUA:
     sys.argv.remove("--without-lua")
 sys.path.insert(0, str(ROOT / "tools"))
 from build_package import build
 from compile_ignite import compile_project
+
+
+def row_colors(pixels, first, end):
+    rows = pixels[first * 280 * 3:end * 280 * 3]
+    return set(zip(rows[::3], rows[1::3], rows[2::3]))
 
 
 class SDKTests(unittest.TestCase):
@@ -37,7 +43,25 @@ class SDKTests(unittest.TestCase):
         self.source.write_text(json.dumps(self.project))
         return self.cli("build", self.source, self.output, "--validator", VALIDATOR, success=success)
 
-    def test_init_build_check(self):
+    def preview(self, *args):
+        image = self.root / "preview.ppm"
+        result = self.cli("run", self.output, "--runner", RUNNER, "--image", image, *args)
+        report = json.loads(result.stdout)
+        header = b"P6\n280 240\n255\n"
+        data = image.read_bytes()
+        self.assertTrue(data.startswith(header))
+        pixels = data[len(header):]
+        self.assertEqual(len(pixels), 280 * 240 * 3)
+        # Recover each RGB565 word from the PPM and verify the renderer's byte order.
+        digest = 2166136261
+        for red, green, blue in zip(pixels[::3], pixels[1::3], pixels[2::3]):
+            word = (red >> 3) << 11 | (green >> 2) << 5 | (blue >> 3)
+            digest = ((digest ^ (word >> 8)) * 16777619) & 0xffffffff
+            digest = ((digest ^ (word & 255)) * 16777619) & 0xffffffff
+        self.assertEqual(report["pixel_hash"], digest)
+        return report, pixels
+
+    def test_init_build_check_run(self):
         directory = self.root / "new project"
         self.cli("init", directory, "--id", "demo.clock", "--publisher", "demo")
         result = self.cli("build", directory / "project.json", self.output, "--validator", VALIDATOR)
@@ -47,7 +71,107 @@ class SDKTests(unittest.TestCase):
         self.assertFalse(report["publisher_verified"])
         checked = self.cli("check", self.output, "--validator", VALIDATOR)
         self.assertEqual(report, json.loads(checked.stdout))
+        preview, pixels = self.preview()
+        self.assertEqual(preview["lua_peak_bytes"], 0)
+        self.assertEqual(preview["background_simulation"], not WITHOUT_LUA)
+        self.assertEqual(preview["background_max_services"], 0 if WITHOUT_LUA else 2)
+        self.assertEqual(preview["pixel_hash"], 2110121928)
+        self.assertEqual((preview, pixels), self.preview("--locale", "en", "--time", "10:09:00"))
+        row = 280 * 3
+        self.assertEqual(pixels[:3], bytes((16, 16, 16)))
+        self.assertIn((139, 230, 238), row_colors(pixels, 0, 70))
+        self.assertIn((246, 246, 255), row_colors(pixels, 70, 175))
+        self.assertIn((164, 165, 180), row_colors(pixels, 175, 240))
+        _, localized = self.preview("--locale", "ru")
+        self.assertNotEqual(localized[:70 * row], pixels[:70 * row])
+        self.assertEqual(localized[70 * row:], pixels[70 * row:])
+        _, later = self.preview("--time", "12:34")
+        self.assertNotEqual(later[70 * row:175 * row], pixels[70 * row:175 * row])
+        self.assertEqual(later[175 * row:], pixels[175 * row:])
         self.cli("init", directory, "--id", "demo.clock", "--publisher", "demo", success=False)
+
+    def test_declarative_scenario_clock_rollover_and_storage(self):
+        directory = self.root / "clock"
+        self.cli("init", directory, "--id", "demo.clock", "--publisher", "demo")
+        self.cli("build", directory / "project.json", self.output, "--validator", VALIDATOR)
+        script = self.root / "scenario.json"
+        script.write_text(json.dumps({"steps": [
+            {"op": "expect_text", "text": "Часы"},
+            {"op": "expect_text", "text": "23:59"},
+            {"op": "advance", "ms": 1000}, {"op": "restart"}, {"op": "reboot"},
+            {"op": "expect_text", "text": "00:00"},
+            {"op": "expect_text", "text": "02.01.2025"}]}))
+        store = self.root / "store"
+        args = ("--scenario", script, "--storage", store, "--locale", "ru", "--time", "23:59:59")
+        self.assertEqual(self.preview(*args), self.preview(*args))
+        self.assertEqual(list(store.iterdir()), [store / ".ignite-simulator"])
+        self.assertFalse((store / ".ignite-simulator/epoch").exists())
+        self.cli("run", self.output, "--runner", RUNNER, *args, "--image",
+                 store / ".ignite-simulator/preview.ppm", success=False)
+        self.assertFalse((store / ".ignite-simulator/preview.ppm").exists())
+
+    def test_declarative_app_component_and_resource_font(self):
+        shutil.copyfile(ROOT / "tests/assets/Lato-Regular.ttf", self.root / "font.ttf")
+        self.project["resources"] = [{"id": 20, "format": "font", "path": "font.ttf",
+                                      "characters": "AB", "size": 40}]
+        self.project["components"].append({
+            "id": "custom", "type": "app", "capabilities": 3,
+            "budget": {"internal": 24576, "external": 0, "instructions": 4096},
+            "permissions": ["ui.render", "ui.resources"],
+            "ui": [{"kind": "rect", "w": 280, "h": 240, "color": "#0000ff"},
+                   {"kind": "text", "x": 10, "y": 100, "font": 20, "text": "AB",
+                    "color": "#ff0000"}]})
+        self.compile()
+        _, default = self.preview()
+        _, custom = self.preview("--component", "custom")
+        self.assertNotEqual(default, custom)
+        self.assertEqual(custom[:3], b"\x00\x00\xff")
+        # A 40 px atlas paints above the built-in body font's fallback glyph.
+        self.assertIn((255, 0, 0), row_colors(custom, 68, 80))
+
+    @unittest.skipIf(WITHOUT_LUA, "requires Lua")
+    def test_mixed_package_prefers_script_unless_component_selected(self):
+        (self.root / "main.lua").write_text("return {update=function() end}")
+        self.project["components"].append(dict(self.project["components"][0],
+            id="script", capabilities=65,
+            budget={"internal": 49152, "external": 0, "instructions": 4096},
+            logic={"language": "lua", "path": "main.lua"}))
+        self.compile()
+        scripted, _ = self.preview("--press-every", "0")
+        self.assertGreater(scripted["lua_peak_bytes"], 0)
+        declarative, _ = self.preview("--component", "main")
+        self.assertEqual(declarative["lua_peak_bytes"], 0)
+
+    def test_preview_rejects_bad_options_before_writing(self):
+        self.compile()
+        image = self.root / "preview.ppm"
+        image.write_bytes(b"keep")
+        for args in [("--time", value) for value in ("1:00", "24:00", "12:60", "23:59:60",
+                                                      "10:00:0", "10:00Z", "+1:01")] + [
+                ("--locale", "fr"), ("--component", "../clock"), ("--component", "missing")]:
+            with self.subTest(args=args):
+                self.cli("run", self.output, "--runner", RUNNER, "--image", image, *args,
+                         success=False)
+                native = subprocess.run([RUNNER, self.output, "1", "0", image, *args],
+                                        capture_output=True, timeout=10)
+                self.assertNotEqual(native.returncode, 0)
+                self.assertEqual(image.read_bytes(), b"keep")
+
+    def test_preview_protects_factory_and_hard_links(self):
+        self.compile()
+        script = self.root / "scenario.json"
+        script.write_text(json.dumps({"steps": [{"op": "advance", "ms": 33}]}))
+        factory = self.root / "factory"
+        factory.mkdir()
+        existing = factory / "existing.ppm"
+        existing.write_bytes(b"keep")
+        alias = self.root / "alias.ppm"
+        alias.hardlink_to(existing)
+        for image in (self.output, script, factory / "new.ppm", alias):
+            self.cli("run", self.output, "--runner", RUNNER, "--scenario", script,
+                     "--factory", factory, "--image", image, success=False)
+        self.assertEqual(existing.read_bytes(), b"keep")
+        self.assertFalse((factory / "new.ppm").exists())
 
     def test_unicode_report_under_non_utf8_locale(self):
         self.project["name"] = "Русский циферблат"
