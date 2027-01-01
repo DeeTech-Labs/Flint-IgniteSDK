@@ -37,6 +37,31 @@ with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
                              "--time", "12:34", "--locale", "ru", "--image", image).stdout)
     assert preview["pixel_hash"] == 937573920 and preview["lua_peak_bytes"] == 0
     assert image.read_bytes().startswith(b"P6\n280 240\n255\n")
+    # On POSIX exercise the installed script through a PATH symlink outside bin.
+    # Windows uses the documented Python entry point for the extensionless script.
+    environment = dict(os.environ)
+    environment["PATH"] = os.pathsep.join([str(root), str(prefix / "bin"), os.environ["PATH"]])
+    command = ["ignite"] if os.name != "nt" else [sys.executable, str(sdk)]
+
+    def installed(*args):
+        return subprocess.run([*command, *args], check=True, capture_output=True,
+                              text=True, cwd=root, env=environment).stdout
+
+    assert json.loads(installed("doctor", "--json"))["ok"]
+    inputs = ["clock.ignit", "--time", "12:34", "--locale", "ru"]
+    profile = json.loads(installed("profile", *inputs))
+    assert profile["pixel_hash"] == preview["pixel_hash"]
+    assert profile["metrics"]["paint_count"] == 1 and not profile["scripted"]
+    installed("profile", *inputs, "--output", "sample.json")
+    diff = json.loads(installed("profile-diff", "sample.json", "sample.json"))
+    assert not any(diff["delta"].values()) and not diff["pixel_hash_changed"]
+    runner = "ignite-run" if os.name != "nt" else str(prefix / "bin/ignite-run.exe")
+    native = subprocess.run([runner, "clock.ignit", "120", "0", "-", "--profile",
+                             "--time", "12:34", "--locale", "ru"], check=True,
+                            capture_output=True, text=True, cwd=root, env=environment)
+    assert json.loads(native.stdout)["pixel_hash"] == preview["pixel_hash"]
+    assert not (root / "-").exists()
+
     consumer = root / "consumer"
     consumer.mkdir()
     (consumer / "CMakeLists.txt").write_text('''cmake_minimum_required(VERSION 3.21)
@@ -48,5 +73,6 @@ target_link_libraries(consumer PRIVATE Flint::Platform)
     (consumer / "main.cpp").write_text('''#include <flint/runtime.h>
 int main() { flint::Runtime runtime; return int(runtime.stop()); }
 ''')
-    run(cmake, "-S", consumer, "-B", root / "build", f"-DCMAKE_PREFIX_PATH={prefix}")
-    run(cmake, "--build", root / "build", "--config", configuration)
+    with tempfile.TemporaryDirectory(prefix="sdk-consumer-", dir=build) as binary:
+        run(cmake, "-S", consumer, "-B", binary, f"-DCMAKE_PREFIX_PATH={prefix}")
+        run(cmake, "--build", binary, "--config", configuration, "--parallel", "1")
