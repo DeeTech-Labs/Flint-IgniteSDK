@@ -1,0 +1,40 @@
+{
+    "id": "flint.face.essential",
+    "name": "Essential",
+    "publisher": "deetech",
+    "version": 1,
+    "components": [
+        {
+            "id": "main",
+            "type": "watchface",
+            "role": "clock",
+            "capabilities": 1,
+            "permissions": [
+                "ui.render",
+                "time.read"
+            ],
+            "budget": {
+                "internal": 16384,
+                "external": 0,
+                "instructions": 4
+            },
+            "ui": [
+                {
+                    "kind": "rect",
+                    "w": 280,
+                    "h": 240,
+                    "color": "#000000"
+                },
+                {
+                    "kind": "text",
+                    "x": 140,
+                    "y": 149,
+                    "text": "${time.read}",
+                    "color": "#ffffff",
+                    "font": 1,
+                    "center": true
+                }
+            ]
+        }
+    ]
+}
