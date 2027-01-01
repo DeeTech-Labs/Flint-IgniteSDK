@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Use touch timestamps to open the Spark watch face chooser after a 600 ms hold even when a later swipe reaches Core before a delayed tick.
 - Keep all five Spark guides usable after relocation by installing the projects, previews and both font licenses with the SDK.
 - Find bundled preview packages when launching `ignite-run` directly through PATH.
 - Resolve system temporary directory aliases for automatic scenario storage. Explicit `--storage` paths still reject symbolic links.

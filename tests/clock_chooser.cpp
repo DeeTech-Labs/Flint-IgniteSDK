@@ -47,9 +47,12 @@ int main(int argc, char **argv) {
         writer.text(target);
         return call(Method::role_set, writer);
     };
-    const auto touch = [&](InputKind kind, int x, int y, uint8_t pointer = 0) {
+    const auto sample = [&](InputKind kind, int x, int y, uint64_t when, uint8_t pointer = 0) {
         return core->postInput({kind, 0, core->runtime().generation(), int16_t(x), int16_t(y),
-                   pointer, at}) == Error::ok;
+                   pointer, when}) == Error::ok;
+    };
+    const auto touch = [&](InputKind kind, int x, int y, uint8_t pointer = 0) {
+        return sample(kind, x, y, at, pointer);
     };
     const auto down = InputKind::touch_down, up = InputKind::touch_up;
     const auto tap = [&](int x, int y) { return touch(down, x, y) && touch(up, x, y); };
@@ -117,6 +120,49 @@ int main(int argc, char **argv) {
     core->tick();
     const auto clock = text();
     CHECK(clock.find("--:--:--") != std::string::npos);
+    // Spark drains touch records before tick. Process both samples at 624 ms,
+    // keeping the acquisition time of the first movement on either side of 600 ms.
+    const auto delayedSwipe = [&](int x, unsigned firstMove, int distance) {
+        const auto start = at;
+        if (!touch(down, x, 10))
+            return false;
+        at += 624;
+        if (!sample(InputKind::touch_move, x, 10 + distance, start + firstMove) ||
+            !touch(up, x, 95))
+            return false;
+        return core->tick();
+    };
+    struct Swipe {
+        unsigned firstMove;
+        int distance;
+        const char *screen;
+    };
+    for (const Swipe swipe :
+        {Swipe{608, 85, "Watch faces"}, Swipe{600, 85, "Watch faces"}, Swipe{599, 85, "Brightness"},
+            Swipe{592, 8, "Watch faces"}, Swipe{592, 9, "Brightness"}}) {
+        CHECK(delayedSwipe(140, swipe.firstMove, swipe.distance));
+        CHECK(text().find(swipe.screen) != std::string::npos);
+        CHECK(tap(31, 28));
+        core->tick();
+        CHECK(text() == clock);
+    }
+    // A coalesced release and a late horizontal drag obey the same deadline.
+    CHECK(touch(down, 140, 10));
+    at += 624;
+    CHECK(touch(up, 140, 95) && text().find("Watch faces") != std::string::npos);
+    CHECK(tap(31, 28) && text() == clock);
+    CHECK(touch(down, 230, 120));
+    at += 624;
+    CHECK(sample(InputKind::touch_move, 90, 120, at - 16) && touch(up, 70, 120));
+    CHECK(text().find("Watch faces") != std::string::npos);
+    CHECK(tap(31, 28) && text() == clock);
+    for (auto kind : {InputKind::touch_cancel, InputKind::focus_lost}) {
+        CHECK(touch(down, 140, 10));
+        at += 624;
+        CHECK(touch(kind, 140, 10));
+        core->tick();
+        CHECK(text() == clock);
+    }
     CHECK(touch(down, 110, 120) && core->nextWake() == at + 600);
     at += 599;
     core->tick();
@@ -234,6 +280,13 @@ int main(int argc, char **argv) {
 #ifdef FLINT_ENABLE_LUA
     CHECK(install(root / "script.ignit"));
     CHECK(select(Role::clock, "test.interactive/main") == Error::ok);
+    // Lua faces reserve only the right edge for the chooser.
+    CHECK(delayedSwipe(244, 608, 85) && text().find("Циферблаты") != std::string::npos);
+    CHECK(tap(31, 28) && text() == "idle");
+    CHECK(delayedSwipe(243, 608, 85) && text().find("Яркость") != std::string::npos);
+    CHECK(tap(31, 28));
+    core->tick();
+    CHECK(text() == "idle");
     CHECK(touch(down, 255, 100) && touch(InputKind::touch_move, 255, 140));
     at += 600;
     core->tick();

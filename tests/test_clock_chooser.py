@@ -60,7 +60,7 @@ with tempfile.TemporaryDirectory(dir=output) as work:
     root = Path(work)
     factory = root / 'factory'
     factory.mkdir()
-    for name in ('clock', 'locale', 'locale-ru', 'theme'):
+    for name in ('clock', 'locale', 'locale-ru', 'theme', 'status'):
         src = Path(os.environ['FLINT_FACTORY_DIR']) / (name + '.ignit')
         shutil.copyfile(src, factory / src.name)
     fixture(root, 'other', 1, role='none')
