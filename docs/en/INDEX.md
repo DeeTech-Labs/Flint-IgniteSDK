@@ -8,6 +8,8 @@
 
 [Timer](TIMER.md) covers quick intervals, pause, reset and repeat.
 
+[Calendar](CALENDAR.md) covers month navigation, choosing a date and local events.
+
 SDK owns shared API/permission/format documentation; OS owns firmware and hardware,
 Flare owns desktop workflows. Cross-repository links are checked against local
 checkouts; that does not assert that the new pages have been published on GitHub.

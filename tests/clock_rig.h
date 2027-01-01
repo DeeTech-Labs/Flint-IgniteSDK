@@ -55,10 +55,15 @@ struct Rig {
     void tick(uint64_t ms = 0) {
         at += ms;
         core->tick();
+        if (core->lastLogicError() != Error::ok)
+            std::cerr << "Logic error " << unsigned(core->lastLogicError()) << " at " << at << '\n';
         CHECK(core->lastLogicError() == Error::ok);
     }
     void launch(std::string_view id = "system.alarms") {
-        CHECK(core->launch(id, "main") == Error::ok);
+        const auto result = core->launch(id, "main");
+        if (result != Error::ok)
+            std::cerr << "Launch " << id << " error " << unsigned(result) << '\n';
+        CHECK(result == Error::ok);
         tick();
     }
     void send(Method method, const Writer &w) {

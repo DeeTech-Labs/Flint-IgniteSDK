@@ -223,6 +223,14 @@ class Core {
     bool clockShowsSeconds() const;
     uint64_t renderedTime_{~uint64_t(0)};
     uint64_t startupGeneration_{}, startupUntil_{UINT64_MAX};
+    Error calendarCall(bool read, std::string_view request, AppReply &);
+    struct CalendarView {
+        uint32_t date{}; // Local YYYYMMDD carried between factory calendar views.
+        uint8_t slot{};
+        int minute{-1};
+        std::string title;
+    } calendar_;
+    std::unique_ptr<Values> calendarRecords_; // Exists only while loading a calendar view.
     std::string pendingUiAction_, pendingUiValue_;
     uint64_t pendingUiGeneration_{}, notifiedCatalog_{UINT64_MAX};
     void applyUiAction();

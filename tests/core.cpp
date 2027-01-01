@@ -447,7 +447,7 @@ int main(int argc, char **argv) {
     CHECK(core.begin() == Error::ok);
     CHECK(core.runtime().manifest().id == "system.clock");
     const auto factoryCount = core.packages().list().size();
-    CHECK(factoryCount == 11);
+    CHECK(factoryCount == 12);
     Session session{true, false, 7};
     uint32_t sequence = 0;
     auto request = [&](Method method, Bytes data = Bytes{}, Bytes *result = nullptr) {

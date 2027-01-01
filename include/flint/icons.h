@@ -6,6 +6,7 @@ void drawDefaultIcon(FlintRender::Canvas &canvas, const FlintRender::Op &op);
 inline bool launcherApp(const Installed &installed, const ComponentInfo &component) {
     return (component.type == Component::app || component.type == Component::watchface) &&
         !(installed.factory && installed.manifest.id == "system.clock") &&
+        !(installed.factory && installed.manifest.id == "system.calendar" && component.id != "main") &&
         component.role != Role::launcher && installed.manifest.id != "system.boot" &&
         installed.manifest.id != "system.operations" && installed.manifest.id != "system.status";
 }

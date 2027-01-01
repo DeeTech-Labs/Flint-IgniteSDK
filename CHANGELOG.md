@@ -33,6 +33,7 @@ The format follows Keep a Changelog.
 - Keep revocation denied in RAM if durable persistence fails, suppress pending readings after revoke, and distinguish saved output policy from failed hardware acknowledgement.
 
 ### Added
+- Browse months, select dates and manage local events in the factory [Calendar](docs/en/CALENDAR.md). Rebuild consumers with the updated Core header and factory packages.
 - Run a [countdown timer](docs/en/TIMER.md) across apps with quick intervals, pause, resume, reset and a repeatable system alert. Rebuild Core and factory packages together. Add `src/core_timer.cpp` to explicit source lists. `Core::alarmRinging()` now includes timer alerts.
 - Schedule up to three [local alarms](docs/en/ALARMS.md) with weekday repeats, five-minute snooze and mute-aware alerts across apps. Rebuild Core and factory packages together. Consumers with explicit source lists must add `src/core_alarms.cpp`.
 - Choose a 5, 10, 15, 30 or 60 second screen timeout in factory Settings or through authenticated Companion settings. The default is 15 seconds. OS adapters can read the saved preference with `Core::screenTimeoutSeconds()`.
