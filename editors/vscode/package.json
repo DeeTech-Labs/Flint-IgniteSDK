@@ -17,7 +17,6 @@
     "virtualWorkspaces": false
   },
   "contributes": {
-    "jsonValidation": [{ "fileMatch": "**/project.json", "url": "./project.schema.json" }],
     "grammars": [{
       "scopeName": "flint.ignite.lua",
       "path": "./ignite.tmLanguage.json",
@@ -53,6 +52,7 @@
       }
     },
     "commands": [
+      { "command": "flintIgnite.schema", "category": "Ignite", "title": "Enable Schema for Current Project", "enablement": "isWorkspaceTrusted && resourceFilename == project.json" },
       { "command": "flintIgnite.doctor", "category": "Ignite", "title": "Diagnose SDK", "enablement": "isWorkspaceTrusted" },
       { "command": "flintIgnite.scenario", "category": "Ignite", "title": "Preview Scenario", "enablement": "isWorkspaceTrusted" },
       { "command": "flintIgnite.init", "category": "Ignite", "title": "Initialize Project", "enablement": "isWorkspaceTrusted" },

@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Isolate VS Code previews from saved packages. Build verifies package identity and rejects links before replacing an output. Enable the Ignite schema per project to keep unrelated JSON projects in mixed workspaces independent.
 - Find the installed validator and simulator next to the actual CLI script when invoking `ignite` through a symbolic link.
 - Keep Spark running when the Python Companion client reopens its built-in USB Serial/JTAG port on Linux. The client no longer pulses the reset lines during connection.
 - Preview declarative apps and watchfaces with `ignite run`, including the project from `ignite init`. Select a component, initial time and English or Russian locale. The SDK ships the preview theme and locale packages alongside `ignite-run`. Synthetic frame presses remain limited to Lua.

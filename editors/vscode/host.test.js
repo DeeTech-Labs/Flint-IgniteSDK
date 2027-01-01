@@ -49,6 +49,8 @@ exports.run = async () => {
         await assert.rejects(fs.stat(path.join(folder, 'build/ignite.ignit')), { code: 'ENOENT' });
         await commands.executeCommand('flintIgnite.check');
         assert.equal(languages.getDiagnostics(project).filter(d => d.source === 'Ignite').length, 0);
+        const built = await fs.readFile(output);
+        await fs.writeFile(output, 'keep this marker');
         await commands.executeCommand('flintIgnite.preview');
         await until(() => window.tabGroups.all.some(group =>
             group.tabs.some(tab => tab.label === 'Ignite Preview')), 'Missing preview tab');
@@ -61,14 +63,25 @@ exports.run = async () => {
         await commands.executeCommand('flintIgnite.scenario');
         await until(() => languages.getDiagnostics(scenario).some(d => d.source === 'Ignite' &&
             d.range.start.line === 1 && d.range.start.character === 2), 'Missing scenario step diagnostic');
+        assert.equal(await fs.readFile(output, 'utf8'), 'keep this marker');
+        await fs.writeFile(output, built);
+        await window.showTextDocument(project, vscode.ViewColumn.One);
+        await commands.executeCommand('flintIgnite.schema');
+        await commands.executeCommand('flintIgnite.schema');
+        assert.equal(workspace.getConfiguration('json', project).get('schemas').length, 1);
+        const foreign = Uri.file(path.join(folder, 'project.json'));
+        await window.showTextDocument(foreign, vscode.ViewColumn.One);
+        await commands.executeCommand('flintIgnite.build');
+        await assert.rejects(fs.stat(path.join(folder, 'build/ignite.ignit')), { code: 'ENOENT' });
         const invalid = text.replace('"example.counter"', '"test..host"');
         await edit(project, invalid);
         await until(() => languages.getDiagnostics(project).some(d => d.range.start.line === 1),
             'Missing schema diagnostic');
-        await edit(project, '{\n  "id": }');
+        assert.deepEqual(languages.getDiagnostics(foreign), []);
+        await edit(project, text.replace('{', '{\n  "extra": 1,'));
         await commands.executeCommand('flintIgnite.build');
         await until(() => languages.getDiagnostics(project).some(d => d.source === 'Ignite' &&
-            d.range.start.line === 1 && d.range.start.character === 8), 'Missing CLI diagnostic');
+            d.range.start.line === 1 && d.range.start.character === 2), 'Missing CLI diagnostic');
         await edit(project, text);
         await commands.executeCommand('flintIgnite.build');
         assert.equal(languages.getDiagnostics(project).filter(d => d.source === 'Ignite').length, 0);

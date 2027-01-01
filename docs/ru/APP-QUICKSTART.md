@@ -72,9 +72,15 @@ code --user-data-dir temp/vscode-profile --extensions-dir temp/vscode-extensions
 По умолчанию используется `python3`, в Windows — `python.exe`. Оставьте рядом с
 `ignite` установленные валидатор, симулятор и папку `ignite-preview`. Пути к
 программам задаются на уровне пользователя. В режиме ограниченного доступа
-доступны схема и подсказки Lua, запуск CLI требует доверия к рабочей области.
+доступны подсказки Lua. Для подключения схемы и запуска CLI нужно доверие к рабочей области.
 
-Расширение автоматически подключает схему для `project.json`. В файле Lua
+Откройте Ignite-файл `project.json` и выполните **Ignite: Enable Schema for Current Project**.
+Команда добавит в `json.schemas` настроек папки привязку только для этого пути.
+Ссылка ведёт на локальную копию схемы в расширении. Чтобы отключить проверку,
+удалите эту запись. При выборе проекта расширение ищет строковые `id`, `publisher`
+и массив `components`. Манифесты с `$schema` пропускаются.
+
+В файле Lua
 наберите `ignite.` или `ignite.sensors.` для подсказок с сигнатурами.
 Подсветка и список функций отражают [API SDK](LUA-API.md). Доступ зависит от
 типа компонента, включённых API и разрешений.
@@ -83,10 +89,12 @@ code --user-data-dir temp/vscode-profile --extensions-dir temp/vscode-extensions
 
 - **Ignite: Diagnose SDK** запускает `ignite doctor` и выводит результаты в канал Ignite.
 - **Ignite: Initialize Project** создаёт декларативный циферблат. Введите имя новой папки, ID проекта и издателя.
-- **Ignite: Build Project** ищет ближайший к активному файлу `project.json` в пределах рабочей области и собирает проект в `build/ignite.ignit` рядом с исходным `project.json`. Успешная сборка заменяет предыдущий пакет.
+- **Ignite: Build Project** ищет ближайший к активному файлу манифест Ignite в пределах рабочей области и собирает проект в `build/ignite.ignit` рядом с исходным `project.json`. Перезапись разрешена для обычного файла с одной ссылкой, если `ignite check` подтвердил тот же ID проекта и издателя. При конфликте выберите другое место для существующего файла.
 - **Ignite: Check Package** проверяет этот пакет с диска. Результат доступен в канале вывода Ignite. После правки исходников сначала выполните сборку.
 - **Ignite: Preview Project** пересобирает проект и показывает первый кадр `ignite run` без нажатий. Работает и с циферблатом из `init`.
 - **Ignite: Preview Scenario** пересобирает проект, запускает открытый JSON-сценарий через `ignite run --scenario` и показывает последний кадр. Если открыт `project.json` или Lua, команда использует соседний с проектом `scenario.json` либо предлагает выбрать файл. Попробуйте `examples/counter/scenario.json`. При ошибке шага откройте его через Problems.
+
+Оба режима предпросмотра собирают пакет в отдельном временном каталоге внутри `build/` и удаляют его после запуска. Сохранённый пакет обновляет только **Build Project**.
 
 При нескольких компонентах `app` или `watchface` выберите экран из списка.
 Настройки `flintIgnite.previewTime` (например, `12:34`) и `flintIgnite.previewLocale`
@@ -106,7 +114,7 @@ code --user-data-dir temp/vscode-profile --extensions-dir temp/vscode-extensions
 ```json
 {
     "json.schemas": [
-        { "fileMatch": ["**/project.json"], "url": "./spec/project.schema.json" }
+        { "fileMatch": ["${workspaceFolder}/examples/counter/project.json"], "url": "./spec/project.schema.json" }
     ]
 }
 ```

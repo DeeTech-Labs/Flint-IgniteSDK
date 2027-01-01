@@ -27,23 +27,49 @@ function completions(document, position) {
     return [...entries.values()];
 }
 
+async function enableSchema(context) {
+    const doc = window.activeTextEditor?.document;
+    if (doc?.uri.scheme !== 'file' || path.basename(doc.fileName) !== 'project.json' ||
+        !ignite.isIgnite(JSON.parse(doc.getText()))) {
+        throw new Error('Open an Ignite project.json to enable its schema.');
+    }
+    const folder = workspace.getWorkspaceFolder(doc.uri);
+    if (!folder) throw new Error('Open the project folder in VS Code first.');
+    const relative = path.relative(folder.uri.fsPath, doc.fileName).split(path.sep).join('/');
+    const literal = relative.replace(/[#?]/g, c => encodeURIComponent(c))
+        .replace(/[*{}[\],\\]/g, c => '\\x' + c.charCodeAt(0).toString(16));
+    const pattern = '${workspaceFolder}/' + literal;
+    const json = workspace.getConfiguration('json', doc.uri);
+    const settings = json.inspect('schemas');
+    const scoped = workspace.workspaceFile !== undefined;
+    const schemas = (scoped ? settings.workspaceFolderValue : settings.workspaceValue) || [];
+    const url = Uri.joinPath(context.extensionUri, 'project.schema.json').toString();
+    if (!schemas.some(item => item.url === url && item.fileMatch?.includes(pattern))) {
+        const target = scoped ? vscode.ConfigurationTarget.WorkspaceFolder : vscode.ConfigurationTarget.Workspace;
+        await json.update('schemas', [...schemas, { fileMatch: [pattern], url }], target);
+    }
+    void window.showInformationMessage('Ignite schema enabled for ' + relative);
+}
+
 async function selectProject(active) {
-    if (active?.scheme === 'file' && path.basename(active.fsPath) === 'project.json') return active;
+    if (active?.scheme === 'file' && path.basename(active.fsPath) === 'project.json') {
+        if (await ignite.readProject(active.fsPath)) return active;
+        throw new Error('Open an Ignite project.json with id, publisher and components.');
+    }
     const root = active?.scheme === 'file' && workspace.getWorkspaceFolder(active);
     if (root) {
         const nearest = await ignite.nearestProject(active.fsPath, root.uri.fsPath);
         if (nearest) return Uri.file(nearest);
     }
-    const projects = await workspace.findFiles('**/project.json');
-    if (projects.length === 1) return projects[0];
-    if (projects.length > 1) {
-        const choice = await window.showQuickPick(projects.map(uri => ({
-            label: workspace.asRelativePath(uri, true), uri
-        })), { title: 'Select Ignite project' });
-        return choice?.uri;
+    const projects = [];
+    for (const uri of await workspace.findFiles('**/project.json')) {
+        if (uri.scheme === 'file' && await ignite.readProject(uri.fsPath)) {
+            projects.push({ label: workspace.asRelativePath(uri, true), uri });
+        }
     }
-    const files = await window.showOpenDialog({ canSelectMany: false, filters: { Project: ['json'] } });
-    return files?.[0];
+    if (!projects.length) throw new Error('Open an Ignite project.json or initialize a project first.');
+    const choice = await window.showQuickPick(projects, { title: 'Select Ignite project' });
+    return choice?.uri;
 }
 
 async function initialize(run) {
@@ -73,7 +99,7 @@ async function selectScenario(active, folder) {
     return files?.[0];
 }
 
-async function showPreview(project, output, run, settings, scenario, log) {
+async function showPreview(project, run, settings, scenario, log) {
     const { components } = JSON.parse(await fs.readFile(project.fsPath, 'utf8'));
     const screens = components.filter(c => ['app', 'watchface'].includes(c.type));
     let component;
@@ -81,7 +107,7 @@ async function showPreview(project, output, run, settings, scenario, log) {
         component = await window.showQuickPick(screens.map(c => c.id), { title: 'Select Ignite component' });
         if (!component) return;
     }
-    const { frame, report } = await ignite.preview(output, run, {
+    const { frame, report } = await ignite.preview(project.fsPath, run, {
         component, scenario: scenario?.fsPath,
         time: settings.get('previewTime'), locale: settings.get('previewLocale')
     });
@@ -111,6 +137,11 @@ function activate(context) {
         busy = true;
         let source;
         try {
+            if (operation === 'schema') {
+                if (!workspace.isTrusted) throw new Error('Enable the schema in a trusted workspace.');
+                await enableSchema(context);
+                return;
+            }
             const settings = workspace.getConfiguration('flintIgnite');
             const run = ignite.sdk(settings.get('cliPath'), settings.get('pythonPath'), workspace.isTrusted);
             if (operation === 'doctor') {
@@ -143,22 +174,18 @@ function activate(context) {
                 if (operation === 'check') {
                     const file = direct ? source.fsPath : path.join(folder, 'build', 'ignite.ignit');
                     log.appendLine(await run('check', file));
-                } else {
+                } else if (operation === 'build') {
                     const { output, report } = await ignite.build(source.fsPath, run);
                     log.appendLine(output + '\n' + report);
-                    if (operation === 'preview' || scenario) {
-                        const project = source;
-                        if (scenario) {
-                            diagnostics.delete(scenario);
-                            source = scenario;
-                        }
-                        await showPreview(project, output, run, settings, scenario, log);
-                        return;
-                    }
+                } else {
+                    if (scenario) diagnostics.delete(scenario);
+                    await showPreview(source, run, settings, scenario, log);
+                    return;
                 }
                 log.show(true);
             });
         } catch (error) {
+            if (error.scenario) source = Uri.file(error.scenario);
             const message = error.message;
             log.appendLine(message);
             if (source?.scheme === 'file') {

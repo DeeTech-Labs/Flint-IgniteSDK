@@ -24,9 +24,9 @@ def unpack(target):
     extension = target / 'extension'
     manifest = json.loads((extension / 'package.json').read_text(encoding='utf-8'))
     contributions = manifest['contributes']
-    schema, = contributions['jsonValidation']
-    if (schema['fileMatch'] != '**/project.json' or
-            (extension / schema['url']).read_bytes() != (ROOT / 'spec/project.schema.json').read_bytes()):
+    if contributions.get('jsonValidation'):
+        raise ValueError('Ignite schema associations must be scoped to opted-in files')
+    if (extension / 'project.schema.json').read_bytes() != (ROOT / 'spec/project.schema.json').read_bytes():
         raise ValueError('VSIX must include the canonical project schema')
     grammar, = contributions['grammars']
     syntax = json.loads((extension / grammar['path']).read_text(encoding='utf-8'))
@@ -48,7 +48,9 @@ def run_host(extension, sandbox, scratch):
     counter.mkdir(parents=True)
     for name in ('project.json', 'main.lua', 'scenario.json'):
         shutil.copyfile(ROOT / 'examples/counter' / name, counter / name)
-    shutil.copyfile(ROOT / 'examples/text-layout/project.json', workspace / 'project.json')
+    (workspace / 'project.json').write_text(json.dumps({
+        'name': 'other', 'projectType': 'application', 'targets': {'build': {}},
+    }), encoding='utf-8')
     settings = scratch / 'profile/User/settings.json'
     settings.parent.mkdir(parents=True)
     settings.write_text(json.dumps({

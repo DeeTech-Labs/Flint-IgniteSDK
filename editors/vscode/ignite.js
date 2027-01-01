@@ -26,6 +26,21 @@ function sdk(cli, python, trusted) {
     };
 }
 
+function isIgnite(project) {
+    return typeof project?.id === 'string' && typeof project.publisher === 'string' &&
+        Array.isArray(project.components) && !Object.hasOwn(project, '$schema');
+}
+
+async function readProject(file) {
+    try {
+        if (!(await fs.lstat(file)).isFile()) return;
+        const project = JSON.parse(await fs.readFile(file, 'utf8'));
+        if (isIgnite(project)) return project;
+    } catch (error) {
+        if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+    }
+}
+
 async function nearestProject(file, root) {
     let folder = path.dirname(file);
     while (true) {
@@ -34,23 +49,81 @@ async function nearestProject(file, root) {
             return undefined;
         }
         const project = path.join(folder, 'project.json');
-        try {
-            if ((await fs.stat(project)).isFile()) return project;
-        } catch (error) {
-            if (error.code !== 'ENOENT') throw error;
-        }
+        if (await readProject(project)) return project;
         if (!relative) return undefined;
         folder = path.dirname(folder);
     }
 }
 
-async function build(project, run) {
-    const folder = path.join(path.dirname(project), 'build');
+async function outputState(file) {
+    let info;
+    try {
+        info = await fs.lstat(file, { bigint: true });
+    } catch (error) {
+        if (error.code === 'ENOENT') return;
+        throw error;
+    }
+    if (!info.isFile() || info.nlink !== 1n) {
+        throw new Error('Refusing to replace a link or special file: ' + file);
+    }
+    return [info.dev, info.ino, info.ctimeNs, info.size].join(':');
+}
+
+async function withPackage(project, run, consume) {
+    const root = path.dirname(project);
+    const folder = path.join(root, 'build');
     await fs.mkdir(folder, { recursive: true });
     if (!(await fs.lstat(folder)).isDirectory()) throw new Error('Use a real build directory.');
     const output = path.join(folder, 'ignite.ignit');
-    const report = await run('build', project, output);
-    return { output, report };
+    const manifest = JSON.parse(await fs.readFile(project, 'utf8'));
+    // Resource previews are independent CLI outputs, even when the package is staged.
+    for (const resource of manifest.resources || []) {
+        if (resource.format !== 'image' || !resource.preview) continue;
+        const target = path.resolve(root, resource.preview);
+        if (target === output) throw new Error('Image preview conflicts with ' + output);
+        try {
+            const [image, destination] = await Promise.all([fs.stat(target), fs.stat(output)]);
+            if (image.dev === destination.dev && image.ino === destination.ino) {
+                throw new Error('Image preview conflicts with ' + output);
+            }
+        } catch (error) {
+            if (error.code !== 'ENOENT') throw error;
+        }
+    }
+    const dir = await fs.mkdtemp(path.join(folder, 'ignite-'));
+    try {
+        const candidate = path.join(dir, 'package.ignit');
+        const report = await run('build', project, candidate);
+        return await consume(candidate, report, output);
+    } finally {
+        await fs.rm(dir, { recursive: true, force: true });
+    }
+}
+
+async function build(project, run) {
+    return withPackage(project, run, async (candidate, report, output) => {
+        const previous = await outputState(output);
+        if (previous === undefined) {
+            // Exclusive creation keeps a file published concurrently by another process.
+            await fs.link(candidate, output);
+        } else {
+            const next = JSON.parse(report);
+            let current;
+            try {
+                current = JSON.parse(await run('check', output));
+            } catch (error) {
+                throw new Error('Cannot verify existing package ' + output + ': ' + error.message);
+            }
+            if (!next.id || !next.publisher || current.id !== next.id || current.publisher !== next.publisher) {
+                throw new Error('Existing package belongs to another project or publisher: ' + output);
+            }
+            if (await outputState(output) !== previous) {
+                throw new Error('Output changed during validation: ' + output);
+            }
+            await fs.rename(candidate, output);
+        }
+        return { output, report };
+    });
 }
 
 // The runner emits a fixed P6 RGB frame. BMP stores padded BGR rows, top down here.
@@ -77,19 +150,21 @@ function bitmap(frame) {
     return bmp;
 }
 
-async function preview(output, run, { scenario, component, time, locale } = {}) {
+async function preview(project, run, { scenario, component, time, locale } = {}) {
     const args = scenario ? ['--scenario', scenario] : ['--frames', '1', '--press-every', '0'];
     if (component) args.push('--component=' + component);
     if (time) args.push('--time=' + time);
     if (locale) args.push('--locale=' + locale);
-    const dir = await fs.mkdtemp(path.join(path.dirname(output), 'frame-'));
-    try {
-        const image = path.join(dir, 'preview.ppm');
-        const report = await run('run', output, ...args, '--image', image);
-        return { frame: bitmap(await fs.readFile(image)), report };
-    } finally {
-        await fs.rm(dir, { recursive: true, force: true });
-    }
+    return withPackage(project, run, async candidate => {
+        const image = path.join(path.dirname(candidate), 'preview.ppm');
+        try {
+            const report = await run('run', candidate, ...args, '--image', image);
+            return { frame: bitmap(await fs.readFile(image)), report };
+        } catch (error) {
+            if (scenario) error.scenario = scenario;
+            throw error;
+        }
+    });
 }
 
 function location(message, source) {
@@ -116,4 +191,4 @@ function location(message, source) {
     return [0, 0];
 }
 
-module.exports = { sdk, nearestProject, build, preview, bitmap, location };
+module.exports = { sdk, isIgnite, readProject, nearestProject, build, preview, bitmap, location };

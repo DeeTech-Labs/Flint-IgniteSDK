@@ -12,7 +12,7 @@ const run = sdk(cli, process.env.IGNITE_TEST_PYTHON || '', true);
 test('trust and absolute paths are required before execution', () => {
     const manifest = require('./package.json');
     for (const command of manifest.contributes.commands) {
-        assert.equal(command.enablement, 'isWorkspaceTrusted');
+        assert.match(command.enablement, /^isWorkspaceTrusted\b/);
     }
     for (const key of ['cliPath', 'pythonPath']) {
         assert.equal(manifest.contributes.configuration.properties['flintIgnite.' + key].scope, 'machine');
@@ -53,10 +53,14 @@ test('finds the closest project inside the workspace only', async t => {
     await fs.mkdir(path.dirname(file), { recursive: true });
     const parent = path.join(dir, 'project.json');
     const child = path.join(nested, 'project.json');
-    await fs.writeFile(parent, '{}');
+    await fs.writeFile(parent, '{"name":"nx","targets":{}}');
+    assert.equal(await nearestProject(file, dir), undefined);
+    await fs.copyFile(path.join(root, 'examples/counter/project.json'), parent);
     assert.equal(await nearestProject(file, nested), undefined);
     assert.equal(await nearestProject(file, dir), parent);
-    await fs.writeFile(child, '{}');
+    await fs.writeFile(child, '{"name":"nx","targets":{}}');
+    assert.equal(await nearestProject(file, dir), parent);
+    await fs.copyFile(parent, child);
     assert.equal(await nearestProject(file, dir), child);
     assert.equal(await nearestProject(parent, nested), undefined);
 });
@@ -79,27 +83,32 @@ test('installed SDK handles special paths, stale builds and validation failures'
     const { output, report } = await build(source, run);
     assert.equal(JSON.parse(report).id, 'test.clock');
     assert.equal(JSON.parse(await run('check', output)).id, 'test.clock');
-    const clock = await preview(output, run, { component: 'main', time: '12:34', locale: 'ru' });
+    const clock = await preview(source, run, { component: 'main', time: '12:34', locale: 'ru' });
     assert.equal(clock.frame.toString('ascii', 0, 2), 'BM');
     assert.equal(JSON.parse(clock.report).frames, 1);
-    const other = await preview(output, run, { time: '07:42', locale: 'en' });
+    const other = await preview(source, run, { time: '07:42', locale: 'en' });
     assert.notDeepEqual(clock.frame, other.frame);
-    await assert.rejects(preview(output, run, { component: 'missing' }));
-    await assert.rejects(preview(output, run, { time: '25:00' }), /--time/);
+    await assert.rejects(preview(source, run, { component: 'missing' }));
+    await assert.rejects(preview(source, run, { time: '25:00' }), /--time/);
     for (const name of ['project.json', 'main.lua']) {
         await fs.copyFile(path.join(root, 'examples/counter', name), path.join(folder, name));
     }
+    const previous = await fs.readFile(output);
+    await assert.rejects(build(source, run), /another project/);
+    assert.deepEqual(await fs.readFile(output), previous);
+    await fs.unlink(output);
     await build(source, run);
-    const initial = await preview(output, run);
+    await build(source, run);
+    const initial = await preview(source, run);
     const scenario = path.join(folder, 'press twice.json');
     await fs.copyFile(path.join(root, 'examples/counter/scenario.json'), scenario);
-    const result = await preview(output, run, { scenario });
+    const result = await preview(source, run, { scenario });
     const steps = JSON.parse(await fs.readFile(scenario, 'utf8')).steps;
     assert.equal(JSON.parse(result.report).frames, steps.length);
     assert.notDeepEqual(result.frame, initial.frame);
     const invalid = '{"steps":[{"op":"advance","ms":1},\n  {"op":"expect_text","text":"wrong"}]}';
     await fs.writeFile(scenario, invalid);
-    await assert.rejects(preview(output, run, { scenario }), error => {
+    await assert.rejects(preview(source, run, { scenario }), error => {
         assert.match(error.message, /Scenario failed at step 2/);
         assert.deepEqual(location(error.message, invalid), [1, 3]);
         return true;
@@ -113,6 +122,43 @@ test('installed SDK handles special paths, stale builds and validation failures'
     await fs.writeFile(output, 'invalid');
     await assert.rejects(run('check', output));
     await fs.writeFile(source, original);
-    await assert.rejects(preview(output, run));
+    await assert.rejects(build(source, run), /Cannot verify/);
+    assert.equal(await fs.readFile(output, 'utf8'), 'invalid');
     assert.deepEqual(await fs.readdir(path.dirname(output)), ['ignite.ignit']);
+});
+
+test('preview, scenario and build preserve markers and links', async t => {
+    const dir = await fs.mkdtemp(path.join(root, 'build/marker test-'));
+    t.after(() => fs.rm(dir, { recursive: true, force: true }));
+    for (const name of ['project.json', 'main.lua', 'scenario.json']) {
+        await fs.copyFile(path.join(root, 'examples/counter', name), path.join(dir, name));
+    }
+    const source = path.join(dir, 'project.json');
+    const scenario = path.join(dir, 'scenario.json');
+    const folder = path.join(dir, 'build');
+    const output = path.join(folder, 'ignite.ignit');
+    await fs.mkdir(folder);
+    await fs.writeFile(output, 'keep me');
+    await preview(source, run);
+    await preview(source, run, { scenario });
+    await assert.rejects(build(source, run), /Cannot verify/);
+    assert.equal(await fs.readFile(output, 'utf8'), 'keep me');
+    assert.deepEqual(await fs.readdir(folder), ['ignite.ignit']);
+
+    const other = path.join(dir, 'marker');
+    await fs.link(output, other);
+    await assert.rejects(build(source, run), /link or special/);
+    assert.equal((await fs.stat(other)).nlink, 2);
+    if (process.platform !== 'win32') {
+        await fs.unlink(output);
+        await fs.symlink(other, output);
+        await assert.rejects(build(source, run), /link or special/);
+        assert.equal(await fs.readlink(output), other);
+        assert.equal(await fs.readFile(other, 'utf8'), 'keep me');
+        await fs.unlink(output);
+        await fs.rmdir(folder);
+        await fs.symlink(dir, folder);
+        await assert.rejects(preview(source, run), /real build directory/);
+        await assert.rejects(build(source, run), /real build directory/);
+    }
 });
