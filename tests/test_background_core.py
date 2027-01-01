@@ -148,7 +148,8 @@ def main():
         emit("a"); emit("a", 2); emit("b")
         emit("busy-a", worker="busy.lua"); emit("busy-b", worker="busy.lua")
         emit("load-fault", worker="load-fault.lua")
-        for i in range(17):
+        # Also exercise the immutable factory index at and above its 32-entry bound.
+        for i in range(32):
             emit(f"page-{i}", worker="busy.lua")
         # The next firmware can reserve a previously installed service ID for a UI-only package.
         reserved = {"id": "test.page-0", "name": "Reserved", "publisher": "tests",
