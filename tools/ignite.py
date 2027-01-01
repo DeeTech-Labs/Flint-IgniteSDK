@@ -143,7 +143,7 @@ def watchface_project(app_id, publisher):
     return {
         "id": app_id, "name": "My watchface", "publisher": publisher,
         "version": 1,
-        "components": [{"id": "main", "type": "watchface",
+        "components": [{"id": "main", "type": "watchface", "role": "clock",
             "budget": {"internal": 24576, "external": 0, "instructions": 4096},
             "capabilities": 1, "permissions": ["ui.render", "time.read", "system.locale.read"], "ui": [
             {"kind": "rect", "w": 280, "h": 240, "color": "theme.background"},
