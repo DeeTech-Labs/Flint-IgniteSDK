@@ -9,6 +9,7 @@ The format follows Keep a Changelog.
 - Install the Spark examples, previews and calculator font license with the SDK so the three guides also work after relocation.
 - Find bundled preview packages when launching `ignite-run` directly through PATH.
 - Resolve system temporary directory aliases for automatic scenario storage. Explicit `--storage` paths still reject symbolic links.
+- Isolate VS Code previews from saved packages. Build verifies package identity and rejects links before replacing an output. Enable the Ignite schema per project to keep unrelated JSON projects in mixed workspaces independent.
 - Find the installed validator and simulator next to the actual CLI script when invoking `ignite` through a symbolic link.
 - Keep Spark running when the Python Companion client reopens its built-in USB Serial/JTAG port on Linux. The client no longer pulses the reset lines during connection.
 - Preview declarative apps and watchfaces with `ignite run`, including the project from `ignite init`. Select a component, initial time and English or Russian locale. The SDK ships the preview theme and locale packages alongside `ignite-run`. Synthetic frame presses remain limited to Lua.
@@ -39,6 +40,7 @@ The format follows Keep a Changelog.
 ### Added
 - Run `ignite doctor` in a checkout or installed SDK to diagnose Python, Pillow, package compilation, native tools, registry fingerprints and counts, contract revisions, simulator capabilities and bundled preview packages. Use `--json` for CI.
 - Choose a 5, 10, 15, 30 or 60 second screen timeout in factory Settings or through authenticated Companion settings. The default is 15 seconds. OS adapters can read the saved preference with `Core::screenTimeoutSeconds()`.
+- Add FlinT Ignite Tools for VS Code with project schema validation, Lua highlighting and completions, installed SDK diagnostics, nested project selection and previews for declarative screens, Lua and replayed scenarios. Problems links to failing scenario steps.
 - Provide a JSON Schema for editor completion and validation of Ignite projects, with regression checks against example and system projects.
 - Inspect validated Ignite packages with `ignite inspect` in a checkout or installed SDK. View section sizes, components and scoped permissions in a table or apply package, resource and declared budget limits in CI with `--json`.
 - Add eight installable [Spark watchfaces](docs/en/WATCHFACES.md) with local time, an explicit unset state and Core-rendered previews.

@@ -47,6 +47,64 @@ build/docs-venv/Scripts/python tools/ignite.py run build/counter.ignit --scenari
 Для интерактивного просмотра соберите Flare, включите Simulator и откройте Ignite Studio.
 Проверка на компьютере не измеряет доступную память платы, работу USB/BLE или подлинность издателя.
 
+### Расширение FlinT Ignite Tools для VS Code
+
+После сборки из раздела 1 выполните из корня SDK следующие команды. Для Linux
+и macOS замените `python` на `python3`. VSIX собирается стандартной библиотекой
+Python и включает схему из этой ревизии SDK. Команды ниже используют отдельный
+профиль и каталог расширений. Для повторного запуска достаточно последней команды.
+
+```powershell
+cmake --install build/docs-sdk --config Debug --prefix build/sdk
+python editors/vscode/package.py
+code --user-data-dir temp/vscode-profile --extensions-dir temp/vscode-extensions --install-extension build/vscode/flint-ignite.vsix --force
+code --user-data-dir temp/vscode-profile --extensions-dir temp/vscode-extensions examples/counter
+```
+
+Для проверки VSIX после сборки установите Node.js 22 и выполните из корня SDK
+`python editors/vscode/verify.py` интерпретатором с Pillow. Параметр `--host`
+дополнительно запускает VS Code с временным профилем и копией примера в `build/`.
+Он требует графического сеанса и команды `code` в PATH.
+
+В пользовательских настройках VS Code укажите в `flintIgnite.cliPath` абсолютный
+путь к `build/sdk/bin/ignite` (на Windows тоже без расширения), в
+`flintIgnite.pythonPath` — путь к интерпретатору с Pillow из раздела 1.
+По умолчанию используется `python3`, в Windows — `python.exe`. Оставьте рядом с
+`ignite` установленные валидатор, симулятор и папку `ignite-preview`. Пути к
+программам задаются на уровне пользователя. В режиме ограниченного доступа
+доступны подсказки Lua. Для подключения схемы и запуска CLI нужно доверие к рабочей области.
+
+Откройте Ignite-файл `project.json` и выполните **Ignite: Enable Schema for Current Project**.
+Команда добавит в `json.schemas` настроек папки привязку только для этого пути.
+Ссылка ведёт на локальную копию схемы в расширении. Чтобы отключить проверку,
+удалите эту запись. При выборе проекта расширение ищет строковые `id`, `publisher`
+и массив `components`. Манифесты с `$schema` пропускаются.
+
+В файле Lua
+наберите `ignite.` или `ignite.sensors.` для подсказок с сигнатурами.
+Подсветка и список функций отражают [API SDK](LUA-API.md). Доступ зависит от
+типа компонента, включённых API и разрешений.
+
+В доверенной локальной рабочей области сохраните файлы и откройте палитру команд.
+
+- **Ignite: Diagnose SDK** запускает `ignite doctor` и выводит результаты в канал Ignite.
+- **Ignite: Initialize Project** создаёт декларативный циферблат. Введите имя новой папки, ID проекта и издателя.
+- **Ignite: Build Project** ищет ближайший к активному файлу манифест Ignite в пределах рабочей области и собирает проект в `build/ignite.ignit` рядом с исходным `project.json`. Перезапись разрешена для обычного файла с одной ссылкой, если `ignite check` подтвердил тот же ID проекта и издателя. При конфликте выберите другое место для существующего файла.
+- **Ignite: Check Package** проверяет этот пакет с диска. Результат доступен в канале вывода Ignite. После правки исходников сначала выполните сборку.
+- **Ignite: Preview Project** пересобирает проект и показывает первый кадр `ignite run` без нажатий. Работает и с циферблатом из `init`.
+- **Ignite: Preview Scenario** пересобирает проект, запускает открытый JSON-сценарий через `ignite run --scenario` и показывает последний кадр. Если открыт `project.json` или Lua, команда использует соседний с проектом `scenario.json` либо предлагает выбрать файл. Попробуйте `examples/counter/scenario.json`. При ошибке шага откройте его через Problems.
+
+Оба режима предпросмотра собирают пакет в отдельном временном каталоге внутри `build/` и удаляют его после запуска. Сохранённый пакет обновляет только **Build Project**.
+
+При нескольких компонентах `app` или `watchface` выберите экран из списка.
+Настройки `flintIgnite.previewTime` (например, `12:34`) и `flintIgnite.previewLocale`
+(`ru` или `en`) применяются к обоим режимам. Пустые значения используют настройки CLI.
+Каждый запуск сценария получает временное хранилище. Канал Ignite содержит
+отчёт симулятора с `pixel_hash`.
+
+Ошибки в панели Problems ведут к позиции в JSON или к началу файла, если CLI
+не сообщил позицию. При использовании расширения пропустите ручную настройку схемы ниже.
+
 ## 3. Поймите project.json
 
 Для подсказок и проверки полей в VS Code добавьте в настройки рабочей области
@@ -56,7 +114,7 @@ build/docs-venv/Scripts/python tools/ignite.py run build/counter.ignit --scenari
 ```json
 {
     "json.schemas": [
-        { "fileMatch": ["**/project.json"], "url": "./spec/project.schema.json" }
+        { "fileMatch": ["${workspaceFolder}/examples/counter/project.json"], "url": "./spec/project.schema.json" }
     ]
 }
 ```

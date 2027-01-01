@@ -39,6 +39,24 @@ jobs:
         run: cmake --build build --parallel 2
       - if: runner.os != 'Windows'
         run: ctest --test-dir build --output-on-failure
+      - uses: actions/setup-node@v5
+        if: matrix.lua == 'ON'
+        with:
+          node-version: '22'
+      - name: Install Ignite SDK and package VSIX
+        if: matrix.lua == 'ON'
+        run: |
+          cmake --install build --config Debug --prefix build/sdk
+          python -B editors/vscode/package.py
+      - name: Test the packaged VSIX with the installed SDK
+        if: matrix.lua == 'ON'
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]] && command -v code && command -v xvfb-run; then
+            xvfb-run -a python -B editors/vscode/verify.py --host
+          else
+            python -B editors/vscode/verify.py
+          fi
       - run: |
           python -B tools/generate_registry.py --output build/generated/include
           python -B tools/build_system.py --output build/generated/factory --examples-output build/generated/examples
