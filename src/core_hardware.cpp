@@ -149,8 +149,10 @@ void Core::systemTick(uint64_t at) {
     const bool due = brightness_ > 100 || at < brightnessAt_ || at - brightnessAt_ >= 1000;
     if (!due && target != brightness_ && brightnessAt_ <= UINT64_MAX - 1000)
         systemNext_ = std::min(systemNext_, brightnessAt_ + 1000);
-    if (due && (brightness_ > 100 || std::abs(int(target) - int(brightness_)) >= 3)) {
-        const auto value = automatic && brightness_ <= 100 && !brightnessUntil_
+    const bool filtered = automatic && !brightnessUntil_ && brightness_ <= 100;
+    if (due && target != brightness_ &&
+        (!filtered || std::abs(int(target) - int(brightness_)) >= 3)) {
+        const auto value = filtered
             ? unsigned(std::clamp(int(target), int(brightness_) - 5, int(brightness_) + 5))
             : target;
         brightnessError_ = platform_.brightness_apply(value);

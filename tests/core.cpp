@@ -438,6 +438,12 @@ int main(int argc, char **argv) {
         return request(Method::install_chunk, w.data);
     };
     auto v1 = file(root + "/v1.ignit");
+    auto invalidTransfer = v1;
+    invalidTransfer.back() ^= 1;
+    CHECK(begin(v1) == 0);
+    CHECK(chunk(invalidTransfer, 0, invalidTransfer.size()) == Error::ok);
+    CHECK(request(Method::install_commit) == Error::integrity_failed);
+    CHECK(!std::filesystem::exists(core.packages().staging()));
     CHECK(begin(v1) == 0);
     CHECK(chunk(v1, 0, 100) == Error::ok);
     CHECK(chunk(v1, 0, 100) == Error::ok);
@@ -477,6 +483,11 @@ int main(int argc, char **argv) {
         return request(Method::permission_set, w.data);
     };
     CHECK(grant(true) == Error::ok);
+    Writer rollback;
+    rollback.text("test.monitor");
+    const auto running = core.runtime().generation();
+    CHECK(request(Method::rollback, rollback.data) == Error::source_unavailable);
+    CHECK(core.runtime().generation() == running);
     CHECK(request(Method::metrics, metrics.data) == Error::ok);
     CHECK(core.scene(scene) == Error::ok);
     CHECK(text(scene).find("CPU 12.3%") != std::string::npos);
@@ -592,6 +603,22 @@ int main(int argc, char **argv) {
     CHECK(install(root + "/spoof.ignit") == Error::permission_denied);
     CHECK(core.packages().locate("system.clock", current) == Error::ok);
     CHECK(current.factory && current.manifest.version == 5);
+    CHECK(grant(true) == Error::ok);
+    const auto v2Generation = core.runtime().generation();
+    const auto grantsPath = root + "/store/grants.bin";
+    const auto savedGrants = readText(grantsPath, 16384);
+    CHECK(savedGrants.size() > 2);
+    for (const auto &blocked : {root + "/store/test.monitor.ref.tmp", grantsPath + ".tmp"}) {
+        CHECK(std::filesystem::create_directory(blocked));
+        CHECK(request(Method::rollback, rollback.data) == Error::io_error);
+        CHECK(core.runtime().generation() == v2Generation);
+        CHECK(readText(grantsPath, 16384) == savedGrants);
+        CHECK(std::filesystem::remove(blocked));
+    }
+    CHECK(request(Method::rollback, rollback.data) == Error::ok);
+    CHECK(readText(grantsPath, 16384) == std::string(2, '\0'));
+    CHECK(core.runtime().manifest().version == 1);
+    CHECK(install(root + "/v2.ignit") == Error::ok);
     // Simulate power-loss/corruption with a valid previous reference and orphaned temporary files.
     core.runtime().stop();
     CHECK(core.packages().locate("test.monitor", current) == Error::ok);
@@ -611,11 +638,29 @@ int main(int argc, char **argv) {
         CHECK(readText(root + "/store/interrupted.ref.tmp").empty());
         CHECK(rebooted.runtime().manifest().id == "system.clock");
     }
-    Writer rollback;
-    rollback.text("test.monitor");
-    CHECK(request(Method::rollback, rollback.data) == Error::ok);
+    CHECK(request(Method::rollback, rollback.data) == Error::source_unavailable);
     CHECK(core.packages().locate("test.monitor", current) == Error::ok);
     CHECK(current.manifest.version == 1);
+    CHECK(core.launch("system.clock", "main") == Error::ok);
+    CHECK(install(root + "/theme1.ignit") == Error::ok);
+    Writer selectTheme, themeId;
+    selectTheme.n(unsigned(Role::theme), 1);
+    selectTheme.text("demo.theme/midnight");
+    themeId.text("demo.theme");
+    CHECK(request(Method::role_set, selectTheme.data) == Error::ok);
+    CHECK(core.scene(scene) == Error::ok && scene.ops[0].color == 0x1111);
+    CHECK(install(root + "/theme2.ignit") == Error::ok);
+    CHECK(core.scene(scene) == Error::ok && scene.ops[0].color == 0x2222);
+    CHECK(request(Method::rollback, themeId.data) == Error::ok);
+    CHECK(core.scene(scene) == Error::ok && scene.ops[0].color == 0x1111);
+    const auto blockedSettings = root + "/store/settings.bin.tmp";
+    std::filesystem::create_directory(blockedSettings);
+    CHECK(request(Method::remove, themeId.data) == Error::io_error);
+    CHECK(core.scene(scene) == Error::ok && scene.ops[0].color == 0x1111);
+    CHECK(std::filesystem::remove(blockedSettings));
+    CHECK(request(Method::remove, themeId.data) == Error::ok);
+    CHECK(core.scene(scene) == Error::ok && scene.ops[0].color == 0x1082);
+    CHECK(readText(root + "/store/settings.bin", 8192).find("demo.theme/") == std::string::npos);
     CHECK(install(root + "/resources.ignit") == Error::ok);
     CHECK(core.launch("test.resources", "main") == Error::ok);
     // This component declares resource/UI permissions, not platform text bindings.
@@ -636,6 +681,15 @@ int main(int argc, char **argv) {
     core.paint(scene, canvas);
     CHECK(pixels[4 * 280 + 4] == FlintRender::rgb(240, 40, 20));
     CHECK(FlintRender::pixelHash(canvas) != 0);
+    const auto red = scene;
+    CHECK(install(root + "/resources2.ignit") == Error::ok);
+    CHECK(core.scene(scene) == Error::ok);
+    const auto changed = FlintRender::dirty(red, scene);
+    CHECK(changed.w == scene.width && changed.h == scene.height);
+    core.paint(scene, canvas);
+    CHECK(pixels[4 * 280 + 4] == FlintRender::rgb(10, 80, 220));
+    const auto blue = scene;
+    CHECK(core.scene(scene) == Error::ok && !FlintRender::dirty(blue, scene).w);
     CHECK(core.launch("system.clock", "main") == Error::ok);
     CHECK(core.runtime().resources().read(handle, 0, header) == Error::stale_handle);
     for (int i = 0; i < 200; ++i) {
@@ -656,6 +710,27 @@ int main(int argc, char **argv) {
     CHECK(core.packages().locate("test.monitor", current) == Error::source_unavailable);
     CHECK(request(Method::recover) == Error::ok);
     CHECK(core.runtime().manifest().id == "system.clock");
+    {
+        const auto empty = root + "/empty-factory";
+        std::filesystem::create_directory(empty);
+        Core damagedCore(root + "/recovery", empty, platform);
+        CHECK(damagedCore.begin() == Error::source_unavailable);
+        const auto result = damagedCore.handle({Method::recover, 1, false, {}}, session);
+        CHECK(Error(u16(result.payload.data())) == Error::source_unavailable);
+    }
+    {
+        const auto path = root + "/interrupted-remove";
+        std::filesystem::create_directory(path);
+        for (const auto *name : {"demo.pkg.removing", "demo.pkg.ref.previous", "app-demo.pkg.kv",
+                 "shared-demo.pkg.bin", "shared-demo.pkg2.bin"})
+            std::ofstream(path + "/" + name) << "data";
+        Core restart(path, root + "/factory", platform);
+        CHECK(restart.begin() == Error::ok);
+        CHECK(readText(path + "/shared-demo.pkg2.bin") == "data");
+        for (const auto *name : {"demo.pkg.removing", "demo.pkg.ref.previous", "app-demo.pkg.kv",
+                 "shared-demo.pkg.bin"})
+            CHECK(!std::filesystem::exists(path + "/" + name));
+    }
     // Bounded substitutions preserve literal values, missing-key fallback and output on failure.
     Runtime bound;
     CHECK(bound.launch({{}, root + "/bindings.ignit", false}, "main", platform.memory,
@@ -757,6 +832,33 @@ int main(int argc, char **argv) {
                   .payload.data()) == 0);
     const auto epochPath = root + "/checkpoint-store/epoch";
     const auto persisted = readText(epochPath);
+    {
+        Platform hardware = clockPlatform;
+        bool available = false;
+        hardware.rtc_read = [&](uint64_t &value) {
+            value = 1800000000;
+            return available ? Error::ok : Error::source_unavailable;
+        };
+        unsigned brightness = 0;
+        hardware.brightness_apply = [&](unsigned value) {
+            brightness = value;
+            return Error::ok;
+        };
+        Core device(root + "/checkpoint-store", root + "/factory", hardware);
+        CHECK(device.begin() == Error::ok && !device.now());
+        CHECK(device.scene(scene) == Error::ok && text(scene).find("--:--") != std::string::npos);
+        CHECK(brightness == 100);
+        Writer level;
+        level.text("brightness_manual");
+        level.text("99");
+        const auto set = device.handle({Method::settings_set, 1, false, level.data}, clockSession);
+        CHECK(Error(u16(set.payload.data())) == Error::ok);
+        available = true;
+        clock += 1000;
+        device.tick();
+        CHECK(device.now() == 1800000000 && brightness == 99);
+        clock = 0;
+    }
     std::filesystem::create_directory(epochPath + ".tmp");
     const auto snapshot = [&] {
         const auto reply = checkpoint.handle({Method::diagnostics, 2, false, {}}, clockSession);

@@ -133,20 +133,23 @@ def main():
             "logic": {"language": "lua", "path": "service.lua"}}
         (root / "ui.lua").write_text(UI)
         (root / "service.lua").write_text(SERVICE)
-        def emit(name, version=1, busy=False):
+        def emit(name, version=1, worker=None):
             selected = copy.deepcopy(service)
             components = [copy.deepcopy(ui), selected]
-            if busy:
+            if worker:
                 selected.pop("sensor_api"); selected["permissions"].remove("sensors.temperature")
-                selected["logic"]["path"] = "busy.lua"; components = [selected]
+                selected["logic"]["path"] = worker; components = [selected]
             project = {"id": "test." + name, "name": name, "publisher": "tests", "version": version,
                 "components": components}
             suffix = "-v2" if version == 2 else ""
             (root / (name + suffix + ".ignit")).write_bytes(compile_project(project, root))
         (root / "busy.lua").write_text(BUSY)
-        emit("a"); emit("a", 2); emit("b"); emit("busy-a", busy=True); emit("busy-b", busy=True)
-        for i in range(10):
-            emit(f"page-{i}", busy=True)
+        (root / "load-fault.lua").write_text("while true do end")
+        emit("a"); emit("a", 2); emit("b")
+        emit("busy-a", worker="busy.lua"); emit("busy-b", worker="busy.lua")
+        emit("load-fault", worker="load-fault.lua")
+        for i in range(17):
+            emit(f"page-{i}", worker="busy.lua")
         # The next firmware can reserve a previously installed service ID for a UI-only package.
         reserved = {"id": "test.page-0", "name": "Reserved", "publisher": "tests",
                     "version": 1, "components": [copy.deepcopy(ui)]}

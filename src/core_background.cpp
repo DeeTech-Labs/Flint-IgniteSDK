@@ -42,6 +42,13 @@ bool disableAuto(Values &settings, std::string_view id, uint64_t generation) {
     entry->second = std::to_string(generation) + ":0";
     return true;
 }
+ServiceReason faultReason(Error error) {
+    if (error == Error::execution_limit || error == Error::quota_exceeded)
+        return ServiceReason::quota;
+    if (error == Error::resource_exhausted)
+        return ServiceReason::resources;
+    return ServiceReason::error;
+}
 bool validValue(const IpcValue &value) {
     if (unsigned(value.kind) > unsigned(IpcValueKind::text))
         return false;
@@ -299,16 +306,18 @@ Error Core::startService(std::string_view package, std::string_view component) {
         : platform_.memory;
     if (!fits(selected->budget, available))
         return Error::resource_exhausted;
-    size_t record = b.recordCount;
-    for (size_t i = 0; i < b.recordCount; ++i)
-        if (std::string_view(b.records[i].info.package.data()) == package) {
+    size_t record = b.records.size();
+    for (size_t i = 0; i < b.records.size(); ++i) {
+        const std::string_view name(b.records[i].info.package.data());
+        if (name == package) {
             record = i;
             break;
         }
-    if (record == b.recordCount && record == b.records.size())
+        if (name.empty() && record == b.records.size())
+            record = i;
+    }
+    if (record == b.records.size())
         return Error::quota_exceeded;
-    if (record == b.recordCount)
-        ++b.recordCount;
     auto &info = b.records[record];
     info = {};
     copyText(info.info.package, package);
@@ -321,24 +330,28 @@ Error Core::startService(std::string_view package, std::string_view component) {
     slot.host.key = {100 + free, ++b.serial};
     slot.host.closing = false;
     slot.inbox.reset(slot.host.key);
+    const auto failStart = [&](Error failure) {
+        slot.host.closing = true;
+        info.info.state = ServiceState::faulted;
+        info.info.error = failure;
+        info.info.reason = faultReason(failure);
+        if (slot.runtime) {
+            slot.runtime->stop(info.info.reason);
+            slot.runtime.reset();
+        }
+        return failure;
+    };
     slot.runtime.reset(new (std::nothrow) ServiceRuntime);
     if (!slot.runtime)
-        return Error::resource_exhausted;
+        return failStart(Error::resource_exhausted);
     info.info.state = ServiceState::starting;
     info.info.instance = slot.host.key;
     error = slot.runtime->launch(installed, component, available, platform_.capabilities,
         slot.host.key, instanceHost(slot.host));
     if (error == Error::ok && slot.runtime->packageIdentity() != generation)
         error = Error::integrity_failed;
-    if (error != Error::ok) {
-        slot.host.closing = true;
-        slot.runtime->stop(ServiceReason::error);
-        slot.runtime.reset();
-        info.info.state = ServiceState::faulted;
-        info.info.error = error;
-        info.info.reason = ServiceReason::resources;
-        return error;
-    }
+    if (error != Error::ok)
+        return failStart(error);
     if (selected->capabilities & CapComponentIpc) {
         BackgroundState::Shared *state = nullptr;
         for (auto &entry : b.shared)
@@ -357,13 +370,8 @@ Error Core::startService(std::string_view package, std::string_view component) {
                     }
                     break;
                 }
-        if (!state) {
-            slot.host.closing = true;
-            slot.runtime->stop(ServiceReason::resources);
-            slot.runtime.reset();
-            info.info.state = ServiceState::faulted;
-            return Error::resource_exhausted;
-        }
+        if (!state)
+            return failStart(Error::resource_exhausted);
         if (state->pending)
             loadSharedState(package);
     }
@@ -397,8 +405,7 @@ Error Core::stopService(std::string_view package, ServiceReason reason) {
             slot.runtime.reset();
             if (error != Error::ok) {
                 record.info.state = ServiceState::faulted;
-                record.info.reason =
-                    error == Error::execution_limit ? ServiceReason::quota : ServiceReason::error;
+                record.info.reason = faultReason(error);
                 record.info.error = error;
                 if (disableAuto(settings_, package, record.packageGeneration))
                     (void)persistSettings();
@@ -410,11 +417,7 @@ Error Core::stopService(std::string_view package, ServiceReason reason) {
 void Core::faultService(std::string_view package, Error error) {
     if (!background_)
         return;
-    const auto reason = error == Error::execution_limit || error == Error::quota_exceeded
-        ? ServiceReason::quota
-        : error == Error::resource_exhausted ? ServiceReason::resources
-                                             : ServiceReason::error;
-    (void)stopService(package, reason);
+    (void)stopService(package, faultReason(error));
     for (auto &record : background_->records)
         if (std::string_view(record.info.package.data()) == package) {
             record.info.state = ServiceState::faulted;
@@ -427,6 +430,22 @@ void Core::faultService(std::string_view package, Error error) {
 void Core::stopPackageServices(std::string_view package, ServiceReason reason) {
     if (background_)
         (void)stopService(package, reason);
+}
+void Core::clearPackageAutostart(std::string_view id) {
+    settings_.erase(autoKey(id));
+}
+void Core::forgetPackageServices(std::string_view id) {
+    if (!background_)
+        return;
+    auto &b = *background_;
+    if (b.flush && b.flush->package == id)
+        b.flush.reset();
+    for (auto &state : b.shared)
+        if (state && std::string_view(state->package.data()) == id)
+            state.reset();
+    for (auto &record : b.records)
+        if (std::string_view(record.info.package.data()) == id)
+            record = {};
 }
 void Core::reconcileServices() {
     if (!background_)
@@ -902,10 +921,10 @@ void Core::describeService(const Installed &package, const ComponentInfo &compon
     copyText(out.label, uiText(package.manifest.name, 180));
     const auto generation = installedGeneration(package);
     if (background_)
-        for (size_t i = 0; i < background_->recordCount; ++i)
-            if (std::string_view(background_->records[i].info.package.data()) == package.manifest.id &&
-                background_->records[i].packageGeneration == generation)
-                out = background_->records[i].info;
+        for (const auto &record : background_->records)
+            if (std::string_view(record.info.package.data()) == package.manifest.id &&
+                record.packageGeneration == generation)
+                out = record.info;
     Caller target{&package.manifest, &component,
         {identityHash(package.manifest.id), identityHash(package.manifest.publisher), generation},
         {}, true, true, package.factory};

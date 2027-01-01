@@ -76,6 +76,7 @@ Error Core::postInput(InputEvent event) {
                 Frame{installRequest_.method, installRequest_.id, true, std::move(payload.data)};
             install_.reset();
         }
+        discardInvalidTransfer(Error::cancelled);
     }
     const bool clock = notice_ && noticeKey_ == "app_error";
     presentation_.reset();
