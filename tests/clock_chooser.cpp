@@ -1,0 +1,258 @@
+#include "spark_screen.h"
+#include <filesystem>
+#include <flint/core.h>
+#include <fstream>
+#include <iostream>
+
+using namespace flint;
+namespace fs = std::filesystem;
+#define CHECK(x)                                                                                   \
+    do {                                                                                           \
+        if (!(x)) {                                                                                \
+            std::cerr << __LINE__ << ": " #x "\n";                                                 \
+            return 1;                                                                              \
+        }                                                                                          \
+    } while (false)
+
+int main(int argc, char **argv) {
+    CHECK(argc >= 4);
+    const fs::path root(argv[1]), output(argv[2]), store = root / "store";
+    const auto factory = (root / "factory").string();
+    uint64_t at = 1000;
+    Platform platform;
+    platform.system_ui = true;
+    platform.read_only_factory = true;
+    platform.capabilities |= CapTouchEvents;
+    platform.monotonic = [&] { return at; };
+    platform.microseconds = [&] { return at * 1000; };
+    auto available = platform.memory;
+    platform.available_memory = [&] { return available; };
+    Session session{true, true, 1};
+    std::unique_ptr<Core> core;
+    const auto boot = [&] {
+        core.reset();
+        core = std::make_unique<Core>(store.string(), factory, platform);
+        if (core->begin() != Error::ok)
+            return false;
+        core->tick();
+        return true;
+    };
+    const auto call = [&](Method method, Writer &writer) {
+        const auto reply = core->handle({method, 1, false, writer.data}, session);
+        return Error(u16(reply.payload.data()));
+    };
+    const auto select = [&](Role role, const std::string &target) {
+        Writer writer;
+        writer.n(unsigned(role), 1);
+        writer.text(target);
+        return call(Method::role_set, writer);
+    };
+    const auto touch = [&](InputKind kind, int x, int y, uint8_t pointer = 0) {
+        return core->postInput({kind, 0, core->runtime().generation(), int16_t(x), int16_t(y),
+                   pointer, at}) == Error::ok;
+    };
+    const auto down = InputKind::touch_down, up = InputKind::touch_up;
+    const auto tap = [&](int x, int y) { return touch(down, x, y) && touch(up, x, y); };
+    const auto hold = [&] {
+        if (!touch(down, 200, 201))
+            return false;
+        at += 600;
+        return core->tick() && touch(up, 200, 201);
+    };
+    const auto text = [&]() -> std::string {
+        FlintRender::Scene scene;
+        if (core->scene(scene) != Error::ok)
+            return {};
+        return {reinterpret_cast<const char *>(scene.data), scene.used};
+    };
+    const auto frame = [&](const std::string &name, bool menu = true) {
+        FlintRender::Scene scene;
+        std::vector<uint16_t> pixels(280 * 240);
+        if (core->scene(scene) != Error::ok || !scene.valid || scene.width != 280 ||
+            scene.height != 240)
+            return std::vector<uint16_t>{};
+        if (menu) {
+            // A package name may legitimately elide. All system labels must fit.
+            for (unsigned i = 0; i < scene.count; ++i) {
+                const auto &op = scene.ops[i];
+                if (op.kind == FlintRender::Text && op.y != 65 &&
+                    FlintRender::textWidth(op.font, scene.data + op.offset, op.length) > op.w) {
+                    std::cerr << name << " clipped at " << op.x << "," << op.y << '\n';
+                    return std::vector<uint16_t>{};
+                }
+            }
+        }
+        FlintRender::Canvas canvas(pixels.data(), 280, 240);
+        core->paint(scene, canvas);
+        if (menu && !clearSparkCorners(canvas, scene.ops[0].color, 2))
+            return std::vector<uint16_t>{};
+        std::ofstream file(output / (name + ".ppm"), std::ios::binary);
+        file << "P6\n280 240\n255\n";
+        for (auto pixel : pixels) {
+            const char rgb[]{char((pixel >> 11) * 255 / 31), char(((pixel >> 5) & 63) * 255 / 63),
+                char((pixel & 31) * 255 / 31)};
+            file.write(rgb, 3);
+        }
+        return file ? pixels : std::vector<uint16_t>{};
+    };
+    const auto install = [&](const fs::path &path) {
+        auto &packages = core->packages();
+        fs::copy_file(path, packages.staging(), fs::copy_options::overwrite_existing);
+        std::string id;
+        return packages.commit(packages.staging(), id) == Error::ok;
+    };
+    const auto target = [&] {
+        return core->runtime().manifest().id + "/" + core->runtime().component().id;
+    };
+    const std::string stock = "system.clock/main";
+    CHECK(boot() && target() == stock);
+    CHECK(select(Role::locale, "system.locale/en") == Error::ok);
+    CHECK(install(root / "other.ignit"));
+    CHECK(select(Role::clock, "test.other/face-0") != Error::ok);
+    core->tick();
+    Writer seconds;
+    seconds.text("show_seconds");
+    seconds.text("1");
+    CHECK(call(Method::settings_set, seconds) == Error::ok);
+    core->tick();
+    const auto clock = text();
+    CHECK(clock.find("--:--:--") != std::string::npos);
+    CHECK(touch(down, 110, 120) && core->nextWake() == at + 600);
+    at += 599;
+    core->tick();
+    CHECK(text() == clock && touch(up, 110, 120));
+    for (auto kind : {InputKind::touch_cancel, InputKind::focus_lost, InputKind::touch_move}) {
+        CHECK(touch(down, 110, 120) && touch(kind, 110, 129));
+        at += 601;
+        core->tick();
+        CHECK(touch(up, 110, 120) && text() == clock);
+    }
+    CHECK(hold() && text().find("1/1") != std::string::npos);
+    CHECK(!frame("only-stock").empty());
+    CHECK(tap(140, 150) && text() == clock);
+    CHECK(tap(201, 200) && text().find("Watch faces") != std::string::npos);
+    CHECK(tap(31, 28) && text() == clock);
+    CHECK(touch(down, 100, 100));
+    at += 600;
+    CHECK(touch(up, 100, 100) && text().find("Current") != std::string::npos);
+    CHECK(touch(InputKind::focus_lost, 0, 0) && text() == clock);
+    for (int i = 3; i < argc; ++i)
+        CHECK(install(argv[i]));
+    std::vector<std::string> targets;
+    core->packages().visit([&](const Installed &p) {
+        for (const auto &component : p.manifest.components)
+            if (component.role == Role::clock && component.type == Component::watchface)
+                targets.push_back(p.manifest.id + "/" + component.id);
+        return true;
+    });
+    CHECK(targets.size() == (argc == 4 ? 15 : 9) && targets.front() == stock);
+    Writer epoch;
+    epoch.n(1700000000, 8);
+    CHECK(call(Method::time_set, epoch) == Error::ok);
+    core->tick();
+    const auto current = core->runtime().generation();
+    CHECK(hold() && touch(down, 240, 90) && touch(up, 82, 91));
+    const auto first = text();
+    CHECK(first.find("2/") != std::string::npos && !frame("candidate").empty());
+    CHECK(touch(down, 200, 201) && !frame("pressed").empty());
+    CHECK(touch(up, 200, 201, 1) && touch(InputKind::touch_move, 210, 201) && touch(up, 200, 201));
+    CHECK(text() == first && core->runtime().generation() == current);
+    CHECK(tap(140, 150) && tap(220, 202) && text() == first);
+    CHECK(tap(32, 28) && target() == stock && core->runtime().generation() == current);
+    CHECK(hold() && tap(250, 88));
+    const auto blocked = store / "settings.bin.tmp";
+    CHECK(fs::create_directory(blocked));
+    CHECK(tap(205, 204) && target() == stock && text().find("Storage error") != std::string::npos);
+    CHECK(!frame("write-error").empty() && fs::remove(blocked));
+    CHECK(boot() && target() == stock);
+    CHECK(select(Role::locale, "system.locale-ru/ru") == Error::ok);
+    const auto stockPixels = frame("stock", false);
+    CHECK(!stockPixels.empty());
+    CHECK(hold() && text().find("Циферблаты") != std::string::npos);
+    CHECK(!frame("stock-ru").empty());
+    CHECK(tap(140, 151) && text().find("Циферблаты") == std::string::npos);
+    CHECK(!frame("stock-preview", false).empty() && tap(140, 150));
+    CHECK(tap(30, 85) && text().find(std::to_string(targets.size()) + "/") != std::string::npos);
+    CHECK(tap(65, 202) && text().find("1/") != std::string::npos);
+    CHECK(tap(30, 29));
+    for (size_t i = 1; i < targets.size(); ++i) {
+        CHECK(hold() && text().find("Текущий") != std::string::npos);
+        CHECK(tap(246, 89) && text().find(std::to_string(i + 1) + "/") != std::string::npos);
+        CHECK(!frame("menu-" + std::to_string(i)).empty());
+        CHECK(tap(142, 151));
+        const auto pixels = frame("preview-" + std::to_string(i), false);
+        CHECK(!pixels.empty() && target() == targets[i - 1]);
+        CHECK(tap(204, 202) && target() == targets[i - 1]);
+        CHECK(tap(204, 202) && target() == targets[i]);
+        CHECK(frame("active-" + std::to_string(i), false) == pixels);
+    }
+    CHECK(boot() && target() == targets.back());
+    CHECK(hold() && tap(65, 202) && target() == targets.back());
+    CHECK(tap(203, 202) && target() == stock);
+    CHECK(boot() && target() == stock);
+    CHECK(hold() && tap(250, 88));
+    available.internal_bytes = 0;
+    CHECK(tap(205, 204) && target() == stock);
+    available = platform.memory;
+    CHECK(tap(205, 204) && target() == targets[1]);
+    Installed removed;
+    CHECK(core->packages().locate(core->runtime().manifest().id, removed) == Error::ok);
+    fs::copy_file(removed.path, root / "reinstall.ignit");
+    Writer remove;
+    remove.text(core->runtime().manifest().id);
+    CHECK(call(Method::remove, remove) == Error::ok && target() == stock);
+    CHECK(boot() && target() == stock);
+    CHECK(hold() && touch(down, 200, 202));
+    CHECK(install(root / "reinstall.ignit"));
+    CHECK(!touch(up, 200, 202) && target() == stock);
+    CHECK(hold() && tap(250, 88));
+    Installed broken;
+    std::string victim;
+    core->packages().visit([&](const Installed &p) {
+        for (const auto &component : p.manifest.components)
+            if (!p.factory && component.role == Role::clock) {
+                victim = p.manifest.id + "/" + component.id;
+                broken = p;
+                return false;
+            }
+        return true;
+    });
+    CHECK(!victim.empty());
+    const auto backup = root / "backup";
+    fs::copy_file(broken.path, backup);
+    CHECK(writeAtomic(broken.path, Bytes{0, 1, 2}));
+    CHECK(tap(140, 150) && target() == stock && text().find("Циферблаты") != std::string::npos);
+    CHECK(tap(205, 204) && target() == stock);
+    fs::copy_file(backup, broken.path, fs::copy_options::overwrite_existing);
+    CHECK(tap(30, 29) && select(Role::clock, victim) == Error::ok);
+    core.reset();
+    CHECK(writeAtomic(broken.path, Bytes{0, 1, 2}));
+    CHECK(boot() && target() == stock && hold() && text().find("Текущий") != std::string::npos);
+    CHECK(!frame("recovered").empty());
+    CHECK(tap(204, 200) && target() == stock);
+    CHECK(readText((store / "settings.bin").string(), 8192).find(victim) == std::string::npos);
+#ifdef FLINT_ENABLE_LUA
+    CHECK(install(root / "script.ignit"));
+    CHECK(select(Role::clock, "test.interactive/main") == Error::ok);
+    CHECK(touch(down, 255, 100) && touch(InputKind::touch_move, 255, 140));
+    at += 600;
+    core->tick();
+    CHECK(touch(up, 255, 140));
+    core->tick();
+    CHECK(text() == "idle");
+    CHECK(touch(down, 120, 100));
+    at += 620;
+    core->tick();
+    CHECK(touch(up, 120, 100));
+    core->tick();
+    CHECK(text() == "released");
+    CHECK(touch(down, 255, 100));
+    at += 600;
+    CHECK(core->tick() && touch(up, 255, 100));
+    CHECK(text().find("Циферблаты") != std::string::npos);
+    CHECK(tap(140, 150) && text() == "idle");
+    CHECK(tap(120, 100) && tap(30, 28) && text() == "released");
+#endif
+    std::cout << "Checked " << targets.size()
+              << " clock faces, holds, previews, confirmation, persistence and recovery\n";
+}

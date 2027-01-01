@@ -325,9 +325,13 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
     const auto found = values->find(key);
     return found == values->end() ? Error::source_unavailable : reply.assign(found->second);
 }
+static bool systemClock(const Runtime &source) {
+    return source.component().type == Component::watchface &&
+        source.component().role == Role::clock && source.manifest().id == "system.clock" &&
+        source.component().id == "main";
+}
 bool Core::isSystemClock() const {
-    return runtime_.component().type == Component::watchface &&
-        runtime_.manifest().id == "system.clock" && runtime_.component().id == "main";
+    return systemClock(runtime_);
 }
 static constexpr std::array<unsigned, 5> ScreenTimeouts{5, 10, 15, 30, 60};
 static constexpr unsigned DefaultScreenTimeout = 15;
@@ -355,18 +359,21 @@ unsigned Core::nextScreenTimeout() const {
     return ScreenTimeouts.front();
 }
 bool Core::clockShowsSeconds() const {
-    if (presentation_ || runtime_.state() != State::active || !isSystemClock())
+    if (presentation_ || runtime_.state() != State::active)
+        return false;
+    if (!systemClock(chooser_ ? chooser_->view : runtime_))
         return false;
     const auto it = settings_.find("show_seconds");
     return it != settings_.end() && it->second == "1";
 }
 uint64_t Core::nextWake() const {
     const auto at = platform_.monotonic();
-    if (!pendingUiAction_.empty() || install_ || operationDirty_ || (edge_ && edge_->dirty) ||
-        !events_.empty())
+    if ((chooser_ && chooser_->dirty) || !pendingUiAction_.empty() || install_ || operationDirty_ ||
+        (edge_ && edge_->dirty) || !events_.empty())
         return at;
-    auto next = std::min({runtime_.nextWake(), sensors_.nextWake(foregroundBinding_.key),
-        backgroundNextWake(), systemNext_, nextEpochSave_, startupUntil_, operationUntil_});
+    auto next = std::min(
+        {clockHoldDeadline(), runtime_.nextWake(), sensors_.nextWake(foregroundBinding_.key),
+            backgroundNextWake(), systemNext_, nextEpochSave_, startupUntil_, operationUntil_});
     // Backend conversion/sampling deadlines must wake an otherwise idle Core. Do not use
     // Broker's combined wake here: a throttled service's pending event must wait for tokens.
     if (platform_.sensors)
@@ -644,7 +651,10 @@ Error Core::activateRole(Role role, std::string_view selection) {
                 const auto full = installed.manifest.id + "/" + component.id;
                 const bool choose = pass == 0 ? !selected.empty() && full == selected
                                               : installed.factory && component.role == role;
-                if (!choose || (installed.path == triedPath && component.id == triedComponent)) {
+                if (!choose ||
+                    (role == Role::clock &&
+                        (component.role != role || component.type != Component::watchface)) ||
+                    (installed.path == triedPath && component.id == triedComponent)) {
                     continue;
                 }
                 Values candidate;
@@ -653,6 +663,13 @@ Error Core::activateRole(Role role, std::string_view selection) {
                 } else {
                     result = runtime_.launch(
                         installed, component.id, platform_.memory, platform_.capabilities);
+                }
+                // Validate the first actual frame before committing a local clock change.
+                if (result == Error::ok && role == Role::clock && !selection.empty() && chooser_) {
+                    std::unique_ptr<FlintRender::Scene> frame(
+                        new (std::nothrow) FlintRender::Scene);
+                    result =
+                        frame ? runtime_.render(bindings(), *frame) : Error::resource_exhausted;
                 }
                 if (result == Error::ok) {
                     if (!selection.empty()) {
@@ -1016,9 +1033,12 @@ const Values &Core::bindings() {
     bindingsMinute_ = minute;
     bindingsCatalog_ = packages_.revision();
     bindingsMetrics_ = metrics;
-    auto &values = bindings_;
-    values.clear();
-    const auto &permissions = runtime_.component().permissions;
+    bindings_.clear();
+    fillBindings(bindings_, runtime_, epoch, metrics);
+    return bindings_;
+}
+void Core::fillBindings(Values &values, const Runtime &source, uint64_t epoch, bool metrics) {
+    const auto &permissions = source.component().permissions;
     const auto declares = [&](std::string_view permission) {
         return std::any_of(permissions.begin(), permissions.end(),
             [&](const Declaration &d) { return d.permission == permission; });
@@ -1049,7 +1069,7 @@ const Values &Core::bindings() {
                 localized == locale_.end() ? std::string_view("Sync time in Flare")
                                            : std::string_view(localized->second));
         }
-        if (isSystemClock()) {
+        if (systemClock(source)) {
             // The existing time.read binding remains HH:MM for every consumer.
             const bool seconds = clockShowsSeconds();
             const auto &time = values.at("time.read");
@@ -1078,7 +1098,6 @@ const Values &Core::bindings() {
         snprintf(b, sizeof(b), "CPU %.1f%%  RAM %.1f%%", companion_.cpu, companion_.ram);
         values.emplace("companion.pc.metrics", b);
     }
-    return values;
 }
 struct IconStyle {
     bool themed, dark;
@@ -1091,9 +1110,9 @@ static IconStyle iconStyle(const Values &theme) {
 bool Core::launcherIdle() const {
     if (launcherFirst_ || !platform_.read_only_factory || !platform_.system_ui ||
         !packages_.catalogIndexed() || launcherCatalog_ != packages_.revision() || presentation_ ||
-        install_ || edge_ || navigationContact_ || !events_.empty() || !pendingUiAction_.empty() ||
-        runtime_.state() != State::active || bindingsRuntime_ != runtime_.generation() ||
-        !isSystemClock())
+        install_ || edge_ || chooser_ || navigationContact_ || !events_.empty() ||
+        !pendingUiAction_.empty() || runtime_.state() != State::active ||
+        bindingsRuntime_ != runtime_.generation() || !isSystemClock())
         return false;
     return !platform_.available_memory ||
         platform_.available_memory().internal_bytes >= platform_.memory.internal_bytes;
@@ -1154,7 +1173,10 @@ bool Core::prewarmLauncherPreview(bool (*inputPending)()) {
 }
 Error Core::scene(FlintRender::Scene &scene) {
     TimingScope timing(platform_.microseconds, sceneTiming_);
+    if (chooser_ && !chooserValid())
+        closeChooser();
     auto error = presentation_ ? operationRender(scene)
+        : chooser_             ? chooserRender(scene)
         : edge_                ? edgeRender(scene)
                                : runtime_.render(bindings(), scene);
     if (error != Error::ok && presentation_) {
@@ -1195,8 +1217,9 @@ Error Core::scene(FlintRender::Scene &scene) {
         } else if (!iconsPrepared &&
             (scene.ops[i].kind == FlintRender::ResourceImage ||
                 (scene.ops[i].kind == FlintRender::Text && scene.ops[i].font >= 4))) {
-            // Catalog generations already incorporate the runtime generation.
-            scene.resourceRevision = runtime_.generation();
+            // Temporary previews own a separate generation sequence from the foreground.
+            scene.resourceRevision =
+                chooser_ ? ~chooser_->view.generation() : runtime_.generation();
         }
         auto &color = scene.ops[i].color;
         const char *key = color == 0xfffd ? "background"
@@ -1227,14 +1250,17 @@ Error Core::scene(FlintRender::Scene &scene) {
     }
     return Error::ok;
 }
+Runtime &Core::drawingRuntime() {
+    return chooser_ && chooser_->preview ? chooser_->view : runtime_;
+}
 void Core::paint(const FlintRender::Scene &scene, FlintRender::Canvas &canvas) {
     TimingScope timing(platform_.microseconds, paintTiming_);
     FlintRender::resourceContext = this;
     FlintRender::resourceMetrics = [](void *context, unsigned font, uint32_t cp) {
-        return static_cast<Core *>(context)->runtime_.resources().metrics(font, cp);
+        return static_cast<Core *>(context)->drawingRuntime().resources().metrics(font, cp);
     };
     FlintRender::resourceGlyph = [](void *context, unsigned font, uint32_t cp) {
-        return static_cast<Core *>(context)->runtime_.resources().glyph(font, cp);
+        return static_cast<Core *>(context)->drawingRuntime().resources().glyph(font, cp);
     };
     FlintRender::resourceImage = [](void *context, FlintRender::Canvas &c,
                                      const FlintRender::Op &op) {
@@ -1245,7 +1271,7 @@ void Core::paint(const FlintRender::Scene &scene, FlintRender::Canvas &canvas) {
                     core.runtime_.generation(), style.themed, style.dark))
                 core.events_.post({4, 0, core.runtime_.generation()});
         } else
-            core.runtime_.resources().image(c, op);
+            core.drawingRuntime().resources().image(c, op);
     };
     FlintRender::render(scene, canvas);
     FlintRender::resourceContext = nullptr;

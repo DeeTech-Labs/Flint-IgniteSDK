@@ -229,6 +229,34 @@ class Core {
     };
     static_assert(sizeof(std::optional<NavigationContact>) <= sizeof(std::optional<InputEvent>));
     std::optional<NavigationContact> navigationContact_;
+    struct ClockChooser {
+        struct Face {
+            std::string target, name;
+        };
+        // A single auxiliary runtime alternates between the factory widget and the face.
+        Runtime view;
+        std::array<Face, 12> page;
+        size_t first{}, count{}, index{}, stock{SIZE_MAX};
+        uint64_t owner{}, revision{};
+        std::string current;
+        Error error{Error::ok};
+        bool preview{}, dirty{true};
+        const Face &face() const {
+            return page[index - first];
+        }
+    };
+    std::unique_ptr<ClockChooser> chooser_;
+    uint64_t clockHoldDeadline() const;
+    Error openChooser();
+    bool chooserPage(size_t index);
+    Error chooserWidget();
+    Error chooserInput(InputEvent event);
+    void closeChooser();
+    bool chooserValid() const;
+    Error previewClock();
+    Error chooserRender(FlintRender::Scene &scene);
+    Runtime &drawingRuntime();
+    void fillBindings(Values &values, const Runtime &source, uint64_t epoch, bool metrics);
     Error homeInput(InputEvent event);
     Error edgeInput(InputEvent event);
     bool edgeTick();

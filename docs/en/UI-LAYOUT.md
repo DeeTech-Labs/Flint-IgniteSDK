@@ -20,6 +20,14 @@ Cards start 12 px from the edge. The palette uses `theme.surface` for cards,
   above the time. The bar at the right edge marks where the launcher slides in.
   Swipe left anywhere to open Apps. Reverse quickly to the
   right before lifting your finger to cancel.
+- **Watch faces.** Hold the clock for 0.6 seconds. On an interactive Lua
+  face, hold the right edge. Lift your finger and swipe left or right, or tap
+  the arrows to browse. **Current** marks the saved face. Tap **Preview** to
+  see the full screen, then tap once to return. Tap **Apply** to save, or use
+  the top-left arrow to leave without making changes. **Default** jumps to
+  the built-in face. Confirm with **Apply** to switch back. Core falls back to
+  the built-in clock if the selected package is removed or fails validation
+  at startup.
 - **Home.** Swipe up from the bottom edge of an app to return to the selected
   watchface. Start higher to scroll a list. This gesture cannot dismiss
   system confirmation prompts.

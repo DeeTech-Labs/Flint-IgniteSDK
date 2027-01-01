@@ -92,6 +92,11 @@ if(FLINT_PLATFORM_TESTS)
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_companion.py)
     add_test(NAME registry_validation COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_registry.py)
+    add_executable(clock_chooser_tests tests/clock_chooser.cpp)
+    target_link_libraries(clock_chooser_tests PRIVATE flint_platform)
+    add_test(NAME clock_chooser COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_clock_chooser.py $<TARGET_FILE:clock_chooser_tests>
+        ${CMAKE_CURRENT_BINARY_DIR}/chooser-previews)
     add_executable(flim_tests tests/flim.cpp)
     target_link_libraries(flim_tests PRIVATE flint_platform)
     add_test(NAME flim_decoder COMMAND flim_tests)

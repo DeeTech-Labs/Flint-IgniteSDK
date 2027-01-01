@@ -679,9 +679,11 @@ int main(int argc, char **argv) {
     CHECK(current.manifest.version == 2);
     CHECK(core.scene(scene) == Error::ok);
     CHECK(text(scene).find("CPU") == std::string::npos);
+    CHECK(core.packages().locate("system.clock", current) == Error::ok && current.factory);
+    const auto factoryClock = file(current.path);
     CHECK(install(root + "/spoof.ignit") == Error::permission_denied);
     CHECK(core.packages().locate("system.clock", current) == Error::ok);
-    CHECK(current.factory && current.manifest.version == 5);
+    CHECK(current.factory && !factoryClock.empty() && file(current.path) == factoryClock);
     CHECK(grant(true) == Error::ok);
     const auto v2Generation = core.runtime().generation();
     const auto grantsPath = root + "/store/grants.bin";

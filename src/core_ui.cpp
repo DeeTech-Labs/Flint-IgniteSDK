@@ -13,7 +13,7 @@ Error Core::postInput(InputEvent event) {
             runtime_.component().type == Component::watchface;
         const bool touch =
             event.kind >= InputKind::touch_down && event.kind <= InputKind::touch_cancel;
-        if (edge_ || (clock && (touch || event.kind == InputKind::focus_lost)))
+        if (edge_ || chooser_ || (clock && (touch || event.kind == InputKind::focus_lost)))
             return edgeInput(event);
         if (!clock && runtime_.component().type == Component::app &&
             (touch || event.kind == InputKind::focus_lost))
@@ -158,6 +158,7 @@ bool Core::presentation(std::string_view id, std::string_view component) {
     if (!platform_.system_ui)
         return false;
     edge_.reset();
+    chooser_.reset();
     navigationContact_.reset();
     if (presentation_ && presentation_->manifest().id == id &&
         presentation_->component().id == component)
