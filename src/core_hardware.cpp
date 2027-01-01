@@ -56,6 +56,8 @@ Error Core::systemSetting(std::string_view key, std::string_view value, bool man
         brightnessUntil_ = 0;
         luxValid_ = false;
         systemNext_ = 0;
+        if (key == "audio_muted" && ringing_)
+            operationDirty_ = true;
         if (key == "audio_muted" && platform_.mute_apply)
             muteError_ = platform_.mute_apply(
                 settings_.contains("audio_muted") && settings_.at("audio_muted") == "1");
@@ -73,6 +75,7 @@ void Core::systemTick(uint64_t at) {
             epoch_ = epoch;
             base_ = at;
             rtcBootAccepted_ = true;
+            alarmNext_ = 0;
             rtcState_ = 2;
             nextEpochSave_ = UINT64_MAX;
         }

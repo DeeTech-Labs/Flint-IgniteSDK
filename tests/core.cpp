@@ -446,7 +446,7 @@ int main(int argc, char **argv) {
     Core core(root + "/store", root + "/factory", platform);
     CHECK(core.begin() == Error::ok);
     CHECK(core.runtime().manifest().id == "system.clock");
-    CHECK(core.packages().list().size() == 9);
+    CHECK(core.packages().list().size() == 10);
     Session session{true, false, 7};
     uint32_t sequence = 0;
     auto request = [&](Method method, Bytes data = Bytes{}, Bytes *result = nullptr) {
@@ -536,13 +536,13 @@ int main(int argc, char **argv) {
     CHECK(chunk(v1, 101, 10) == Error::invalid_argument);
     CHECK(chunk(v1, 100, v1.size() - 100) == Error::ok);
     CHECK(request(Method::install_commit) == Error::ok);
-    CHECK(core.packages().list().size() == 10);
+    CHECK(core.packages().list().size() == 11);
     lowMemory = true;
     CHECK(core.launch("test.monitor", "main") == Error::resource_exhausted);
     CHECK(core.runtime().manifest().id == "system.clock");
-    CHECK(core.packages().list().size() == 10);
+    CHECK(core.packages().list().size() == 11);
     CHECK(core.packages().begin() == Error::ok);
-    CHECK(core.packages().list().size() == 10);
+    CHECK(core.packages().list().size() == 11);
     lowMemory = false;
     CHECK(core.launch("test.monitor", "main") == Error::ok);
     CHECK(core.scene(scene) == Error::ok);

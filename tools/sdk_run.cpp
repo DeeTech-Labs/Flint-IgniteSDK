@@ -35,7 +35,7 @@ bool stateFile(std::string_view name) {
         return flint::identifier(name.substr(0, name.size() - 9));
     if (name.ends_with(".tmp"))
         name.remove_suffix(4);
-    if (name == "epoch" || name == "settings.bin" || name == "grants.bin" ||
+    if (name == "epoch" || name == "alarms.bin" || name == "settings.bin" || name == "grants.bin" ||
         name == "incoming.part" || name == "incoming.part.meta")
         return true;
     if (name.ends_with(".ref.previous"))

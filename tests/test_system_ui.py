@@ -12,6 +12,9 @@ with tempfile.TemporaryDirectory() as directory:
     factory = root / 'factory'
     factory.mkdir()
     for source in (ROOT / 'system').glob('*.json'):
+        # This fixture exercises exactly two factory tiles before adding user apps.
+        if source.stem == 'alarms':
+            continue
         (factory / (source.stem + '.ignit')).write_bytes(compile_project(
             json.loads(source.read_text(encoding='utf-8')), source.parent))
     # Two example apps and an installed watchface exercise the user catalog.
@@ -120,7 +123,7 @@ with tempfile.TemporaryDirectory() as directory:
     empty = root / 'empty-factory'
     empty.mkdir()
     for source in (ROOT / 'system').glob('*.json'):
-        if source.stem in ('settings', 'services'):
+        if source.stem in ('settings', 'services', 'alarms'):
             continue
         project = json.loads(source.read_text(encoding='utf-8'))
         (empty / (source.stem + '.ignit')).write_bytes(compile_project(project, source.parent))

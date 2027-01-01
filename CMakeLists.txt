@@ -16,6 +16,7 @@ add_library(flint_platform STATIC
     src/service_runtime.cpp
     src/core_background.cpp
     src/core_hardware.cpp
+    src/core_alarms.cpp
     src/core_sensors.cpp
     src/core.cpp
     src/core_ui.cpp
@@ -113,6 +114,12 @@ if(FLINT_PLATFORM_TESTS)
     target_link_libraries(resource_tests PRIVATE flint_platform)
     add_test(NAME resource_rendering COMMAND resource_tests)
     if(FLINT_ENABLE_LUA)
+        add_executable(alarm_tests tests/alarms.cpp)
+        target_link_libraries(alarm_tests PRIVATE flint_platform)
+        add_test(NAME alarms COMMAND ${Python3_EXECUTABLE} -B
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_alarms.py $<TARGET_FILE:alarm_tests>
+            "${FLINT_FACTORY_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/alarm-previews")
+        set_tests_properties(alarms PROPERTIES TIMEOUT 45)
         add_executable(core_tests tests/core.cpp)
         target_link_libraries(core_tests PRIVATE flint_platform)
         add_executable(system_ui_tests tests/system_ui.cpp)

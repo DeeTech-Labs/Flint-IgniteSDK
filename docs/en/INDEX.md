@@ -4,6 +4,8 @@
 
 [Spark screens, gestures and layout](UI-LAYOUT.md) covers navigation, settings, services, rounded corners and text placement.
 
+[Alarms](ALARMS.md) covers local schedules, weekdays, snooze and system alerts.
+
 SDK owns shared API/permission/format documentation; OS owns firmware and hardware,
 Flare owns desktop workflows. Cross-repository links are checked against local
 checkouts; that does not assert that the new pages have been published on GitHub.
