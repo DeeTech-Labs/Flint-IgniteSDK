@@ -29,6 +29,7 @@
 - [Ресурсы и иконки](FLIM.md): подготовка PNG/SVG/шрифтов на компьютере.
 - [Датчики](SENSORS.md): subscriptions, freshness, диагностика и отсутствие оборудования.
 - [UI + service](BACKGROUND-SERVICES.md): отдельные VM, IPC, сохранение и autostart.
+- [Калькулятор Spark](CALCULATOR.md) — ввод чисел, точность и исправление ошибок.
 - [PC Monitor](PC-MONITOR.md): отдельная политика данных компьютера.
 
 ## Справочники и объяснения

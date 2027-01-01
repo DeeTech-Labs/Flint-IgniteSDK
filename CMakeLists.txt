@@ -216,6 +216,13 @@ if(FLINT_PLATFORM_TESTS AND FLINT_ENABLE_LUA)
     set_tests_properties(app_api PROPERTIES TIMEOUT 20)
 endif()
 if(FLINT_PLATFORM_TESTS AND FLINT_SDK_TOOLS AND FLINT_ENABLE_LUA)
+    add_executable(calculator_tests tests/calculator.cpp)
+    target_link_libraries(calculator_tests PRIVATE flint_platform)
+    add_test(NAME calculator COMMAND ${Python3_EXECUTABLE} -B
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_calculator.py
+        $<TARGET_FILE:calculator_tests> $<TARGET_FILE:ignite-check>
+        ${CMAKE_CURRENT_BINARY_DIR}/calculator-previews)
+    set_tests_properties(calculator PROPERTIES TIMEOUT 30)
     add_test(NAME sdk_scenarios COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_scenarios.py
         $<TARGET_FILE:ignite-run> $<TARGET_FILE:ignite-check>)
