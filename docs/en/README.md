@@ -48,6 +48,7 @@ The validator should report `"runtime_compatible": true`, and the scenario shoul
 | Write app logic | [Lua API](LUA-API.md), [complete counter source](../../examples/counter/main.lua) |
 | Add sensors or background collection | [Sensors](SENSORS.md), [background services](BACKGROUND-SERVICES.md) |
 | Embed or integrate the SDK | [Architecture, Core, and binary formats](ARCHITECTURE.md), [SDK integration](SDK.md) |
+| Compare OS and Flare factory packages | [Generation and byte comparison](SDK.md#factory) |
 
 ## Current limits
 

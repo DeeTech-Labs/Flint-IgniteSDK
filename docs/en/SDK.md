@@ -300,7 +300,7 @@ Host compilation supports `components[].logic.includes`: at most eight relative 
 
 In [factory Settings](UI-LAYOUT.md), the `screen_timeout` action selects the next idle interval. In an authenticated, compatible session, `settings_get` returns `screen_timeout_s` and `settings_set` accepts only the strings `5`, `10`, `15`, `30` or `60` for that key. Other values return `invalid_argument`. A failed write (`io_error`) preserves the previous interval and all other settings. If the key is missing or invalid at startup, Core uses 15 seconds.
 
-The OS adapter calls `unsigned Core::screenTimeoutSeconds() const` on the Core owner thread after `begin()`. It reads the current interval from memory. The OS tracks inactivity and controls the display.
+The OS adapter calls `unsigned Core::screenTimeoutSeconds() const` on the Core owner thread after `begin()`. It reads the current interval from memory. On the same thread, `bool Core::reducedMotion() const` returns `true` when `reduce_motion=1` without a Companion request. The OS tracks inactivity and controls the display.
 
 Persistent `show_seconds` and `reduce_motion` accept `0` or `1` via `settings_get/settings_set`. Both default to `0`. Seconds apply to the built-in clock. Reduced motion opens Apps on release without a sliding panel, disables scroll inertia and overscroll, and shows the boot mark immediately. Flare Preview and physical controllers need corresponding event adapters; SDK host tests inject events directly through Core.
 
@@ -329,9 +329,46 @@ python3 -B tools/build_system.py --output build/firmware-factory --skip-examples
 
 Unchanged outputs retain their timestamps. Changed files publish through individual atomic replacements; an input compilation failure leaves previous packages untouched. The entire package set is not an atomic transaction: consumers must wait for successful generator completion. One build owns each output directory; do not point it at source `factory/`, `examples/` or `include/`.
 
-`build_system_icons.py --output <dir>` and `build_builtin_fonts.py --font-dir <fonts> --output <dir>` also default to `build/generated/`. Updating maintained PNG/font sources requires a separate reviewed copy, never an implicit build side effect. Existing source factory/sample packages and headers remain snapshots for older consumers; new CMake builds neither refresh them nor use them instead of current generated artifacts.
+`build_system_icons.py --output <dir>` and `build_builtin_fonts.py --font-dir <fonts> --output <dir>` also default to `build/generated/`. Updating maintained PNG/font sources requires a separate reviewed copy, never an implicit build side effect.
 
-Current touch/UI contracts use `ContractRevision=0x20261115` with nominal Application API 1. Consume the matching SDK tree as a whole: headers, `core_ui.cpp`, `core_touch.cpp`, assets and system packages. Equal nominal API versions do not make older revisions compatible. OS and Flare consume build-local generated paths; source snapshots do not replace generation.
+Current touch/UI contracts use `ContractRevision=0x20261115` with nominal Application API 1. Consume the matching SDK tree as a whole: headers, `core_ui.cpp`, `core_touch.cpp`, assets and system packages. Equal nominal API versions do not make older revisions compatible. OS and Flare use the factory packages generated in their respective build directories.
 
 
 [Background services, FLM3 component budgets, IPC and atomic shared state](BACKGROUND-SERVICES.md).
+
+## Factory
+
+The factory sources live in `system/`. CMake calls `tools/build_system.py`
+through `cmake/FlintGenerate.cmake`. Each `system/*.json` project produces
+a matching `.ignit` file. FlinT OS packs these files into a LittleFS image
+and Flare embeds them in Qt resources. For manual simulator runs replace
+the old `factory/` path with a build output such as `build/generated/factory`.
+
+Finish both independent builds. Check the full `platform` submodule SHAs
+and the actual `FLINT_PLATFORM_DIR` paths in both `CMakeCache.txt` files.
+For a coordinated release use the same SDK commit for both products and
+the tool. Different commits can produce different packages even when the
+contract revision matches.
+
+From the SDK source checkout with Python 3.11+, pass the two package directories in
+OS, Flare order. This example assumes sibling repositories.
+
+```sh
+python3 -B tools/compare_factory.py \
+  ../flint_os/build/verified-spark/generated/sdk/factory \
+  ../flint_flare/build/flare-contracts/platform/generated/factory
+```
+
+The tool reads files without modifying them. It checks names against
+`system/*.json`, checks the header, file length, contract revision and embedded
+SHA-256, then compares bytes. It rejects invalid section counts, index offsets,
+nonzero reserved flags and index tables that extend past the end of the file.
+The checksum also catches identical damage in both copies.
+The report sorts filenames and shows whole-file SHA-256
+digests. Linked packages and files shared between builds are errors.
+
+Exit code `0` means a match, `1` indicates a catalog, integrity or content
+error, and `2` indicates invalid arguments or input directories. To check
+provenance, compare each build separately with fresh output from its SDK
+pin. The comparison covers files before image or resource packaging. Use
+`ignite check` for full format and compatibility checks.

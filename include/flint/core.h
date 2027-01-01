@@ -416,6 +416,8 @@ public:
     bool alarmRinging() const {
         return ringing_ != 0;
     }
+    // Owner thread. Current reduce_motion preference for the display adapter.
+    bool reducedMotion() const;
     uint64_t nextWake() const;
     Error lastLogicError() const {
         return lastLogicError_;
