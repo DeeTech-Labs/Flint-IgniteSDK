@@ -9,6 +9,8 @@ ROWS = (
     ("system-ui/ru-clock-synced", "chooser/collection/stock-ru", "quick/ru", "system-ui/themed/catalog/ru-sections"),
     ("system-ui/ru-settings", "services/list-ru", "services/detail-ru", "system-ui/states/ru-pairing"),
     ("alarm/ru-full", "alarm/ru-edit", "alarm/ru-ring", "system-ui/states/ru-removing"),
+    ("system-calendar/ru-marked", "system-calendar/ru-agenda",
+     "system-calendar/ru-edit", "system-calendar/ru-keys"),
     ("calendar/2", "calculator/22", "timer/ru-seconds", "stopwatch/ru/paused"),
     ("calendar/13", "calculator/20", "timer/en-maximum", "stopwatch/en/limit"),
     ("touch/apps-drag", "touch/settings-timeout-pressed", "quick/limited", "alarm/en-back-pressed"),

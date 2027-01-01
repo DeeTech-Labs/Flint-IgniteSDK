@@ -121,6 +121,12 @@ if(FLINT_PLATFORM_TESTS)
     target_link_libraries(resource_tests PRIVATE flint_platform)
     add_test(NAME resource_rendering COMMAND resource_tests)
     if(FLINT_ENABLE_LUA)
+        add_executable(system_calendar_tests tests/system_calendar.cpp)
+        target_link_libraries(system_calendar_tests PRIVATE flint_platform)
+        add_test(NAME system_calendar COMMAND ${Python3_EXECUTABLE} -B
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_clock_ui.py $<TARGET_FILE:system_calendar_tests>
+            "${FLINT_FACTORY_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/system-calendar-previews" calendar marked agenda edit keys)
+        set_tests_properties(system_calendar PROPERTIES TIMEOUT 45)
         add_executable(system_timer_tests tests/system_timer.cpp)
         target_link_libraries(system_timer_tests PRIVATE flint_platform)
         add_test(NAME system_timer COMMAND ${Python3_EXECUTABLE} -B

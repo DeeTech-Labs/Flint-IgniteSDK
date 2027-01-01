@@ -8,7 +8,9 @@
 
 [Countdown](SYSTEM-TIMER.md) runs across apps and can repeat on demand.
 
-[Spark Calendar](CALENDAR.md) covers month navigation, today’s date and time synchronization.
+[Calendar example](CALENDAR.md) covers month navigation, today’s date and time synchronization.
+
+[Events](SYSTEM-CALENDAR.md) lets you keep up to 16 events on the watch.
 
 SDK owns shared API/permission/format documentation; OS owns firmware and hardware,
 Flare owns desktop workflows. Cross-repository links are checked against local
