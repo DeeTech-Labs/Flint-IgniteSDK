@@ -65,6 +65,19 @@ build/docs-installed/bin/ignite doctor --json
   Сценарий задаёт шаги самостоятельно. Без новых параметров время и локаль Lua
   определяются прежними настройками симулятора и сценария.
 
+## Состав пакета и ограничения CI
+
+Из корня SDK запустите автономный отчёт для собранного пакета. Скрипт проверяет копию файла через `ignite-check` и читает индекс только после успешной проверки.
+
+```sh
+python3 tools/ignite_inspect.py build/my-clock.ignit --validator build/docs-sdk/ignite-check
+python3 tools/ignite_inspect.py build/my-clock.ignit --validator build/docs-sdk/ignite-check --json --max-package-bytes 65536 --max-resource-bytes 32768
+```
+
+Таблица показывает версии, компоненты, разрешения с областями действия, смещения и размеры секций. В `layout` отдельно учтены заголовок, индекс, полезные данные и промежутки между секциями. Размер ресурсов включает только секции `resource`. Бюджет пакета — максимум по каждому полю среди компонентов. Это объявленные значения, а не измеренные расходы.
+
+Задайте включительные пределы через `--max-package-bytes`, `--max-resource-bytes`, `--max-internal-bytes`, `--max-external-bytes` и `--max-instructions`. Действуют ограничения SDK в 1 МиБ на пакет и 4096 байт на манифест. Код 0 означает успех. При превышении лимитов код 1 сопровождается полным отчётом и списком `exceeded`. При ошибке чтения или проверки код 1 сопровождается полем `error` в JSON. Ошибка аргументов возвращает код 2.
+
 ## Приложение Lua
 
 `components[].logic: {"language":"lua","path":"main.lua"}` задаёт отдельную текстовую Lua section выбранного component. `budget`, `permissions`, `capabilities`, `app_api`, `sensor_api`, `ipc_api` также находятся внутри component; package union не даёт runtime неявных прав. UI app/watchface и не более одной службы могут иметь разные исходники и отдельные VM. Каждая Lua VM имеет 48..144 КиБ component budget, 1..100000 инструкций и исходник до 16 КиБ; service admission дополнительно ограничен model quantum/pool. FLM3 и точная ревизия `0x20261115` требуют пересборки всех packages/consumers. Envelope/API/Companion остаются версии 1. См. [фоновые службы и миграцию](BACKGROUND-SERVICES.md).

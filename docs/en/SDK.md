@@ -72,6 +72,19 @@ directory with the factory theme and both locales.
   their own steps. Without the new options, Lua keeps its existing simulator
   time and locale behavior.
 
+## Package contents and CI limits
+
+Run the standalone report from the SDK root on a built package. The script checks a snapshot with `ignite-check` and reads the index only after validation succeeds.
+
+```sh
+python3 tools/ignite_inspect.py build/my-clock.ignit --validator build/docs-sdk/ignite-check
+python3 tools/ignite_inspect.py build/my-clock.ignit --validator build/docs-sdk/ignite-check --json --max-package-bytes 65536 --max-resource-bytes 32768
+```
+
+The table shows versions, components, scoped permissions, section offsets and sizes. The `layout` object accounts separately for the header, index, payload and padding. Resource size counts only `resource` sections. Each package budget field is the maximum declared by any component. These declarations do not measure actual usage.
+
+Set inclusive limits with `--max-package-bytes`, `--max-resource-bytes`, `--max-internal-bytes`, `--max-external-bytes` and `--max-instructions`. The SDK limits of 1 MiB per package and 4096 bytes per manifest still apply. Exit code 0 indicates success. Exceeding a limit returns 1 with the complete report and an `exceeded` list. Read or validation failures return 1 with an `error` field in JSON. Invalid arguments return 2.
+
 ## Lua application
 
 `components[].logic: {"language":"lua","path":"main.lua"}` selects an explicit text Lua section for that component. `budget`, `permissions`, `capabilities`, `app_api`, `sensor_api` and `ipc_api` also belong to the component; the package union grants no implicit runtime privileges. UI app/watchface and at most one service can use distinct sources and separate VMs. Each Lua VM declares 48..144 KiB and 1..100000 instructions, with source limited to 16 KiB; service admission is additionally constrained by the model quantum/pool. FLM3 and exact revision `0x20261115` require rebuilding all packages/consumers. Envelope/API/Companion versions remain 1. See [background services and migration](BACKGROUND-SERVICES.md).
