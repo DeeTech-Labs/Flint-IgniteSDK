@@ -261,7 +261,8 @@ if(FLINT_PLATFORM_TESTS AND FLINT_SDK_TOOLS AND FLINT_ENABLE_LUA)
     add_executable(calendar_timer_budget_tests tests/calendar_timer_budget.cpp)
     target_link_libraries(calendar_timer_budget_tests PRIVATE flint_platform)
     add_test(NAME calendar_timer_budget COMMAND calendar_timer_budget_tests
-        "${FLINT_EXAMPLES_DIR}/calendar/sample.ignit" "${FLINT_EXAMPLES_DIR}/timer/sample.ignit")
+        "${FLINT_EXAMPLES_DIR}/calendar/sample.ignit" "${FLINT_EXAMPLES_DIR}/timer/sample.ignit"
+        "${FLINT_FACTORY_DIR}/calendar.ignit")
     foreach(_app IN ITEMS calendar calculator)
         add_executable(${_app}_tests tests/${_app}.cpp)
         target_link_libraries(${_app}_tests PRIVATE flint_platform)
