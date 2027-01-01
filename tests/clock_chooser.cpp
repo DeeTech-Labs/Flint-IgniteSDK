@@ -120,6 +120,27 @@ int main(int argc, char **argv) {
     core->tick();
     const auto clock = text();
     CHECK(clock.find("--:--:--") != std::string::npos);
+    // Both external entry points can replace the same face without a tick or scene.
+    // The first top-edge swipe belongs to the new clock, even during a preview.
+    for (bool preview : {false, true}) {
+        CHECK(hold());
+        CHECK(core->launch("test.missing", "main") != Error::ok);
+        CHECK(text().find("Watch faces") != std::string::npos);
+        if (preview)
+            CHECK(tap(140, 150) && text() == clock);
+        CHECK(touch(down, 200, 201));
+        const auto previous = core->runtime().generation();
+        CHECK((preview ? select(Role::clock, stock) : core->launch("system.clock", "main")) ==
+            Error::ok);
+        CHECK(touch(down, 140, 10));
+        CHECK(core->postInput({up, 0, previous, 200, 201, 0, at}) == Error::stale_handle);
+        CHECK(touch(up, 140, 95));
+        core->tick();
+        CHECK(text().find("Brightness") != std::string::npos);
+        CHECK(tap(31, 28));
+        core->tick();
+        CHECK(text() == clock);
+    }
     // Spark drains touch records before tick. Process both samples at 624 ms,
     // keeping the acquisition time of the first movement on either side of 600 ms.
     const auto delayedSwipe = [&](int x, unsigned firstMove, int distance) {

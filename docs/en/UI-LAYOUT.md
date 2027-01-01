@@ -30,7 +30,7 @@ and bottom endpoints.
 - Leave **3 px** clearance at each corner. Measure x and y from the outer edges
   of the pixel square to the nearest screen edges. When both are below 43,
   require `(43 − x)² + (43 − y)² ≤ 40²`. At x = 12 the last safe row at the
-  bottom is y = 221. Apps clips its scrolling list at this row. Include
+  bottom is y = 221. Check each horizontal position separately. Include
   antialiased edges of letters, icons and button surfaces in the raster check.
 - Start the title beside a chevron at x = 63 with a baseline at y = 35.
   Use built-in Body (0) for labels and TimeLarge (1) or TimeCompact (2) for time.
@@ -69,7 +69,7 @@ Inspect antialiasing and thin strokes visually as well.
 
 ### Launcher icons
 
-[Core launcher captures](icons.png) show the same nine apps in both Ignite
+[Core launcher captures](icons.png) show the same nine entries in both Ignite
 icon modes. The top row uses `themed` with A4 masks in `theme.accent`. The
 bottom row uses `normal` with INDEX8 artwork. The first two columns show the five
 system apps before and after scrolling by one row. The right column shows the four

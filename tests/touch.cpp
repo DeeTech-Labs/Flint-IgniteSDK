@@ -258,6 +258,15 @@ int main(int argc, char **argv) {
         return rows.size() < 4;
     });
     CHECK(rows.size() >= 4);
+    // Directory order varies. The picker opens over Apps and keeps the launcher alive.
+    const auto checkRowAndDismissPicker = [&](size_t index) {
+        if (rows[index] != "system.watchfaces")
+            return core.runtime().manifest().id == rows[index];
+        const auto chooser = text(core);
+        return inApps() && chooser.find("FlinT Spark") != std::string::npos &&
+            chooser.find("Preview") != std::string::npos && touch(InputKind::touch_down, 30, 28) &&
+            touch(InputKind::touch_up, 30, 28) && inApps() && listOffset() == 0;
+    };
     core.tick();
     CHECK(!text(core).empty() && core.prewarmLauncherPreview());
     for (int offset : {0, 8}) {
@@ -276,14 +285,20 @@ int main(int argc, char **argv) {
         CHECK(core.runtime().generation() == generation);
         CHECK(touch(InputKind::touch_up, x, 36, 2));
         frames(20);
-        CHECK(core.runtime().manifest().id == rows.front());
+        CHECK(checkRowAndDismissPicker(0));
         CHECK(core.postInput({InputKind::touch_up, 0, generation, int16_t(x), 36, 2, now}) ==
             Error::stale_handle);
         CHECK(core.launch("system.clock", "main") == Error::ok);
     }
 
-    // A small move can cross a row boundary even inside the tap tolerance.
+    // An external launch can replace Apps while the picker is open. Its very next
+    // down must start a swipe on the new face, before any tick or frame.
+    CHECK(core.launch("system.launcher", "main") == Error::ok);
+    CHECK(core.launch("system.watchfaces", "main") == Error::ok);
+    CHECK(text(core).find("Preview") != std::string::npos);
+    CHECK(core.launch("system.clock", "main") == Error::ok);
     CHECK(nearLauncher(0));
+    // A small move can cross a row boundary even inside the tap tolerance.
     CHECK(touch(InputKind::touch_down, 139, 63));
     CHECK(touch(InputKind::touch_move, 139, 64));
     CHECK(touch(InputKind::touch_move, 139, 63));
@@ -299,7 +314,7 @@ int main(int argc, char **argv) {
             CHECK(
                 core.postInput({kind, 0, core.runtime().generation(), 70, y, 0, now}) == Error::ok);
     frames(4);
-    CHECK(core.runtime().manifest().id == rows.front());
+    CHECK(checkRowAndDismissPicker(0));
     CHECK(core.launch("system.clock", "main") == Error::ok);
 
     // Moving away, even temporarily, invalidates the tap. A rebuilt catalog or
@@ -335,7 +350,7 @@ int main(int argc, char **argv) {
     CHECK(touch(InputKind::touch_move, 75, 36));
     CHECK(touch(InputKind::touch_up, 75, 36));
     frames(20);
-    CHECK(core.runtime().manifest().id == rows.front());
+    CHECK(checkRowAndDismissPicker(0));
     CHECK(core.launch("system.clock", "main") == Error::ok);
     // A selected provider that differs from the preview must never receive its
     // tap. A replay of the first row tap would activate Back in Settings.
@@ -395,7 +410,7 @@ int main(int argc, char **argv) {
         Error::stale_handle);
     CHECK(touch(InputKind::touch_down, 24, 24));
     CHECK(touch(InputKind::touch_up, 24, 24));
-    CHECK(core.runtime().manifest().id == rows.front());
+    CHECK(checkRowAndDismissPicker(0));
     CHECK(core.launch("system.clock", "main") == Error::ok);
     CHECK(touch(InputKind::touch_down, 268, 120));
     CHECK(touch(InputKind::touch_move, 190, 120));
@@ -421,7 +436,7 @@ int main(int argc, char **argv) {
         CHECK(touch(InputKind::touch_down, x, y));
         CHECK(inApps());
         CHECK(touch(InputKind::touch_up, x, y));
-        CHECK(core.runtime().manifest().id == rows[(y - 8) / 56]);
+        CHECK(checkRowAndDismissPicker((y - 8) / 56));
         CHECK(core.launch("system.launcher", "main") == Error::ok);
         core.tick();
     }
@@ -437,7 +452,7 @@ int main(int argc, char **argv) {
         CHECK(post(InputKind::touch_up, 100) == Error::ok);
         core.tick();
         CHECK(core.lastLogicError() == Error::ok);
-        CHECK(dx == 9 ? inApps() : core.runtime().manifest().id == rows.front());
+        CHECK(dx == 9 ? inApps() : checkRowAndDismissPicker(0));
     }
     CHECK(core.launch("system.launcher", "main") == Error::ok);
     core.tick();

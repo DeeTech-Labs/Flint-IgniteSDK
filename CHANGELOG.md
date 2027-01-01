@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Preserve the first swipe after an external launch or clock role change replaces the Spark watch face chooser or preview, even before the next tick or frame.
 - Keep stock Calendar dates and Calculator actions legible with alternate Ignite colours. Distinguish pending and held operations, show Timer reset and Stopwatch save presses, and name save failures in Russian.
 - Reject theme and locale values that exceed the runtime entry, byte or section limits during package compilation.
 - Shorten the Spark watch face preview action in both languages. Preview errors still replace the action label.

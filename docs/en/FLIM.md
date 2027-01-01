@@ -14,16 +14,22 @@ All integers are little-endian. The 16-byte header contains magic `FLIM` at 0, u
 
 Exact length is `16+3*paletteCount+stride*height`. RGB565 uses R5/G6/B5. Alpha is straight, A4 expands by 17. Alpha 0 skips the pixel, 255 directly writes; intermediate channels use `(src*a+dst*(255-a)+127)/255` in RGB565 code values, reading the actual canvas including byte-swapped storage. A4 uses the drawing color. Invalid types, sizes, indices, padding, lengths and truncations fail safely.
 
-Project `icons` optionally references resource IDs `main`, `mask`, `light`, `dark`. If any variant exists, main is required. Each icon must be 48×48; mask must be A4, other variants colored. FLM3 appends these four u32 IDs after components, always including zero for absent entries. Native manifest validation checks references; invalid image contents produce the standard launcher tile. A broken package hash still rejects installation.
+Project `icons` optionally references resource IDs `main`, `mask`, `light`, `dark`. If any variant exists, main is required. Each icon must be 48×48; mask must be A4, other variants colored. FLM3 appends these four u32 IDs after components, always including zero for absent entries. Native manifest validation checks references; invalid image contents produce the default launcher icon. A broken package hash still rejects installation.
 
-Theme `appearance=light|dark` defaults to light; `icons=normal|themed` defaults to normal. Normal selects light/dark if declared, otherwise main. Themed selects mask, otherwise main. Invalid/unavailable selected resources fall back to the standard tile. Mask tint is semantic `accent`; no color inversion occurs. Themes also expose surface/pressed/muted/background/text RGB565 colors.
+Theme `appearance=light|dark` defaults to light; `icons=normal|themed` defaults to normal. Normal selects light/dark if declared, otherwise main. Themed selects mask, otherwise main. Invalid/unavailable selected resources fall back to the default icon. Mask tint is semantic `accent`; no color inversion occurs. Themes also expose surface/pressed/muted/background/text RGB565 colors.
 
-The [Apps grid](UI-LAYOUT.md) uses two 124 px columns starting at x=12 and
-x=144 on a 280×240 canvas. The first row starts at y=56. Tiles are 82 px
-high with an 88 px row pitch. A lone final tile spans 256 px. Each tile
-centres a 48×48 icon above its UTF-8 label.
+The compiler stores the icon inside the app's `.ignit` file. For example,
+[Timer](../../examples/timer/project.json) maps `main` to resource 100
+(`icon.png`, INDEX8) and `mask` to 101 (`mask.png`, A4). To change the
+artwork, rebuild and update the app. The watch needs only the package.
+
+The [Apps list](UI-LAYOUT.md) displays four 56 px rows starting at y=8.
+The 48×48 icon starts at x=24, four pixels below the top of the row.
+The UTF-8 label starts at x=84 and has up to 164 px of space.
+[Compare the two icon modes](icons.png) on a 280×240 canvas.
+
 Scene kind 7 is `CatalogIcon` (`catalog_icon`). Its `extra` is the catalog index
-plus one. Zero selects the standard tile. It requires unscoped `packages.list`
+plus one. Zero selects the default icon. It requires unscoped `packages.list`
 and `CapInteractiveUi`. `ignite.set(ui.icon, 'catalog', index)` accepts 0…65534.
 `ignite.catalog(index)` returns `name, target, error`. `Scene.resourceRevision`
 is derived in RAM and is not serialized.
@@ -48,9 +54,10 @@ Default is RGB565+A8, with no automatic palette loss. Explicit INDEX8 preserves 
 
 ## Memory and flash I/O
 
-The [launcher](../../system/scripts/launcher.lua) reuses six cells.
+The [launcher](../../system/scripts/launcher.lua) reuses five rows. Four are visible at rest.
+During scrolling, the first and last rows can be partially visible.
 [Core](../../src/core.cpp) keeps names, launch targets and roles for eight
-adjacent entries to cover one extra row. While visiting the catalog, Core
+adjacent entries. While visiting the catalog, Core
 passes package paths and icon variant IDs to [IconCache](../../src/icons.cpp).
 If these hints are missing, a single `PackageManager::visit` resolves the
 requested entry and up to seven following entries. A package can contribute
@@ -86,7 +93,7 @@ not elapsed time or total bytes read.
   while retaining the paths and IDs. A catalog revision change or
   `IconCache::clear` invalidates both levels. Core closes files before package
   mutations. Direct `PackageManager` callers must do the same.
-- If a previously usable resource fails, the SDK paints the standard tile and
+- If a previously usable resource fails, the SDK paints the default icon and
   advances the cache generation. Core includes it in `Scene.resourceRevision`
   and requests a full frame even after a clipped repaint.
 
@@ -116,7 +123,7 @@ and palette. Standalone decoding outside `IconCache` still reads one row at a ti
 - `app_icons` covers variants, path reuse, theme and generation changes, clipping,
   fallback and package integrity.
 - `launcher_icons` covers 120 apps, long IDs, labels and navigation. Preview
-  without Core and catalog access draws the standard tile for `CatalogIcon`.
+  without Core and catalog access draws the default icon for `CatalogIcon`.
 
 [Measurements, methodology and reproduction commands](FLIM-BENCHMARK.md)
 separate cache reads, host decoder timings and ESP32-S3 object sizes.
