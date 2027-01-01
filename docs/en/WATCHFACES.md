@@ -1,0 +1,63 @@
+# FlinT Spark watchfaces
+
+[Index](INDEX.md) · [Русский](../ru/WATCHFACES.md)
+
+Install each watchface as a separate Ignite package. These Core screenshots
+show 23:59 local time on 29 February 2024. The table follows the rows from
+left to right. Select a name to open its source.
+
+![Eight watchfaces on a 280×240 display](../watchfaces.png)
+
+| Watchface | What you see |
+| --- | --- |
+| [Ember](../../examples/face-ember/project.json) | Large dark digits on orange and the FlinT wordmark |
+| [Mono](../../examples/face-mono/project.json) | Light background, black digits and a contrasting date strip |
+| [Terminal](../../examples/face-terminal/project.json) | Green command-line style date and time |
+| [Essential](../../examples/face-essential/project.json) | Just the time on black |
+| [Midnight](../../examples/face-midnight/project.json) | Compact digits and a crescent moon on navy |
+| [Dusk](../../examples/face-dusk/project.json) | A lakeside sunset above the time and date |
+| [Pulse](../../examples/face-pulse/project.json) | Digits with a two-tone shadow |
+| [Dashboard](../../examples/face-dashboard/project.json) | Device profile, language code and UTC offset in minutes |
+
+The moon, sunset and patterns are decorative. All faces use `${time.read}`
+for local time in HH:MM format. The Seconds setting applies to the factory
+clock. If Core has no time yet, you will see `--:--`. All faces except
+Essential use `${time.date}` to show “Sync time in Flare” in place of the
+date until time is available. Sync the clock in Flare. If the time is off by
+whole hours, check the UTC offset in Settings.
+
+## Install and select
+
+1. Get the `.ignit` file for your chosen face from a compatible SDK build.
+   For Ember, use `build/docs-sdk/generated/examples/face-ember/sample.ignit`.
+2. Connect the watch to Flare, check compatibility and install the file in
+   Ignite Hub. Open the face by name in Apps.
+3. To see it when returning home, assign its `main` component to the `clock`
+   role in a client that supports role selection. Use `flint.face.ember/main`
+   for Ember. Select `system.clock/main` to restore the factory clock.
+   Installation alone preserves your previous choice.
+
+All eight packages use `ui.render` and `time.read`. Dusk also reads its own
+landscape through `ui.resources`. Dashboard uses `system.info`,
+`system.locale.read` and `system.settings.read`. All these permissions are automatic.
+
+## Build and preview on a computer
+
+Prepare the [SDK environment](APP-QUICKSTART.md). Run the following commands
+from the SDK root on Linux with Python 3 and Pillow.
+
+```sh
+mkdir -p temp
+export TMPDIR="$PWD/temp"
+cmake -S . -B build/docs-sdk -DCMAKE_BUILD_TYPE=Debug
+cmake --build build/docs-sdk --target ignite-check watchface_tests --parallel 1
+ctest --test-dir build/docs-sdk -R '^watchfaces$' --output-on-failure
+```
+
+CMake builds the packages at configure time. The test installs them in a
+local Core store and saves frames to `build/docs-sdk/watchface-previews/<name>/`.
+Open `unset-en.ppm` or `unset-ru.ppm` for the unsynchronized state,
+`before.ppm` and `after.ppm` for midnight, and `offset.ppm` for a changed
+UTC offset. The frame in `rtc-unavailable.ppm` shows a restart with an
+unavailable real-time clock. The test covers the SDK renderer. Check readability on the
+physical display separately.

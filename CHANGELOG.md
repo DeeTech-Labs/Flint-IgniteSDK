@@ -6,6 +6,8 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Keep all five Spark guides usable after relocation by installing the projects, previews and both font licenses with the SDK.
+- Find bundled preview packages when launching `ignite-run` directly through PATH.
 - Find the installed validator and simulator next to the actual CLI script when invoking `ignite` through a symbolic link.
 - Keep Spark running when the Python Companion client reopens its built-in USB Serial/JTAG port on Linux. The client no longer pulses the reset lines during connection.
 - Preview declarative apps and watchfaces with `ignite run`, including the project from `ignite init`. Select a component, initial time and English or Russian locale. The SDK ships the preview theme and locale packages alongside `ignite-run`. Synthetic frame presses remain limited to Lua.
@@ -34,10 +36,14 @@ The format follows Keep a Changelog.
 - Keep revocation denied in RAM if durable persistence fails, suppress pending readings after revoke, and distinguish saved output policy from failed hardware acknowledgement.
 
 ### Added
-- Install the Calendar and Timer source projects and illustrated guides with the SDK. Lua builds include runnable packages under `share/FlintIgniteSDK/examples/`.
+- Install prebuilt Spark packages under `share/FlintIgniteSDK/examples/` for eight watchfaces and, in Lua builds, four apps.
 - Run `ignite doctor` in a checkout or installed SDK to diagnose Python, Pillow, package compilation, native tools, registry fingerprints and counts, contract revisions, simulator capabilities and bundled preview packages. Use `--json` for CI.
 - Choose a 5, 10, 15, 30 or 60 second screen timeout in factory Settings or through authenticated Companion settings. The default is 15 seconds. OS adapters can read the saved preference with `Core::screenTimeoutSeconds()`.
 - Provide a JSON Schema for editor completion and validation of Ignite projects, with regression checks against example and system projects.
+- Add eight installable [Spark watchfaces](docs/en/WATCHFACES.md) with local time, an explicit unset state and Core-rendered previews.
+- Add the [Spark Calculator](docs/en/CALCULATOR.md) Ignite example with a touch keypad, decimal arithmetic, editable input and English and Russian error messages.
+- Add the [Stopwatch example](docs/en/STOPWATCH.md) with touch controls, eight lap times and a saved result that can be resumed after relaunch.
+- Profile declarative and Lua screens with `ignite profile` using the same component, clock and locale as `ignite run`. Compare dirty area, paint operations and memory with `ignite profile-diff`. Both commands can create a JSON report without overwriting existing files.
 - Documentation checks for local/cross-repository links, anchors, config examples, generated registry drift and compiled/replayed examples.
 - Add the [Spark Calendar](docs/en/CALENDAR.md) Ignite example with Monday-first months, a local date highlight, a Today button and a time sync prompt.
 - Isolated per-component background Lua services, explicit execute/autostart consent, model-bounded memory and one fixed shared service CPU pool, independent of foreground budgets.

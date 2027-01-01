@@ -1,10 +1,12 @@
 """Prove that a relocated SDK works without its source checkout or Flare."""
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from generated_paths import EXAMPLES_DIR
 
 build = Path(sys.argv[1]).resolve()
 cmake = sys.argv[2]
@@ -37,35 +39,76 @@ with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
                              "--time", "12:34", "--locale", "ru", "--image", image).stdout)
     assert preview["pixel_hash"] == 937573920 and preview["lua_peak_bytes"] == 0
     assert image.read_bytes().startswith(b"P6\n280 240\n255\n")
+    # On POSIX exercise the installed script through a PATH symlink outside bin.
+    # Windows uses the documented Python entry point for the extensionless script.
+    environment = dict(os.environ)
+    environment["PATH"] = os.pathsep.join([str(root), str(prefix / "bin"), os.environ["PATH"]])
+    command = ["ignite"] if os.name != "nt" else [sys.executable, str(sdk)]
+
+    def installed(*args):
+        return subprocess.run([*command, *args], check=True, capture_output=True,
+                              text=True, cwd=root, env=environment).stdout
+
+    assert json.loads(installed("doctor", "--json"))["ok"]
+    inputs = ["clock.ignit", "--time", "12:34", "--locale", "ru"]
+    profile = json.loads(installed("profile", *inputs))
+    assert profile["pixel_hash"] == preview["pixel_hash"]
+    assert profile["metrics"]["paint_count"] == 1 and not profile["scripted"]
+    installed("profile", *inputs, "--output", "sample.json")
+    diff = json.loads(installed("profile-diff", "sample.json", "sample.json"))
+    assert not any(diff["delta"].values()) and not diff["pixel_hash_changed"]
+    runner = "ignite-run" if os.name != "nt" else str(prefix / "bin/ignite-run.exe")
+    native = subprocess.run([runner, "clock.ignit", "120", "0", "-", "--profile",
+                             "--time", "12:34", "--locale", "ru"], check=True,
+                            capture_output=True, text=True, cwd=root, env=environment)
+    assert json.loads(native.stdout)["pixel_hash"] == preview["pixel_hash"]
+    assert not (root / "-").exists()
+
+    # Every Spark guide and project must be usable after relocation.
     data = prefix / "share/FlintIgniteSDK"
+    examples = data / "examples"
+    apps = ("calculator", "calendar", "stopwatch", "timer")
     for language in ("en", "ru"):
-        assert (data / "docs" / language / "timer.png").is_file()
-        for suffix in (".png", "-unset.png"):
-            assert (data / "examples/calendar" / (language + suffix)).is_file()
-    assert (data / "examples/calendar/Lato-LICENSE.txt").is_file()
-    assert (data / "examples/calendar/Lato-Calendar.ttf").is_file()
-    for name in ("calendar", "timer"):
-        example = data / "examples" / name
-        for filename in ("project.json", "main.lua", "scenario.json"):
-            assert (example / filename).is_file()
-        sample = example / "sample.ignit"
-        assert sample.is_file() == doctor["simulator"]["lua"]
-        if not sample.is_file():
+        for guide in (*apps, "watchfaces"):
+            page = data / "docs" / language / (guide.upper() + ".md")
+            for link in re.findall(r"\]\(([^)]+)\)", page.read_text(encoding="utf-8")):
+                assert (page.parent / link).is_file(), (page, link)
+    for name in ("calculator", "calendar"):
+        assert (examples / name / "Lato-LICENSE.txt").read_bytes() == (
+            data / "third_party/Lato/Lato-LICENSE.txt").read_bytes()
+
+    faces = sorted(examples.glob("face-*/project.json"))
+    assert len(faces) == 8
+    for source in [*faces, *(examples / name / "project.json" for name in apps)]:
+        name = source.parent.name
+        package = root / (name + ".ignit")
+        sample = source.parent / "sample.ignit"
+        supported = name not in apps or doctor["simulator"]["lua"]
+        assert sample.is_file() == supported, name
+        if supported:
+            installed("build", source, package)
+            assert sample.read_bytes() == package.read_bytes(), name
+        else:
+            # The compiler still works when the installed validator rejects Lua.
+            run(sys.executable, sdk.resolve().parent / "compile_ignite.py", source, package)
+        assert package.read_bytes() == (EXAMPLES_DIR / name / "sample.ignit").read_bytes(), name
+        if name not in apps:
             continue
-        compiled = root / (name + ".ignit")
-        run(sys.executable, sdk, "build", example / "project.json", compiled)
-        assert compiled.read_bytes() == sample.read_bytes()
-        result = json.loads(run(sys.executable, sdk, "run", sample, "--image", image,
-                                 "--scenario", example / "scenario.json").stdout)
+        scenario = source.parent / "scenario.json"
+        assert scenario.is_file() and (source.parent / "main.lua").is_file(), name
+        if not supported:
+            continue
+        result = json.loads(installed("run", sample, "--image", image, "--scenario", scenario))
         assert 0 < result["lua_peak_bytes"] <= 32768
         if name == "calendar":
             month = root / "month.json"
             month.write_text(json.dumps({"steps": [
                 {"op": "expect_text", "text": "Январь 2025"},
                 {"op": "expect_text", "text": "Сегодня · 01.01"}]}), encoding="utf-8")
-            dated = json.loads(run(sys.executable, sdk, "run", sample, "--time", "12:34",
-                                    "--locale", "ru", "--scenario", month, "--image", image).stdout)
+            dated = json.loads(installed("run", sample, "--time", "12:34", "--locale", "ru",
+                                         "--scenario", month, "--image", image))
             assert dated["pixel_hash"] != result["pixel_hash"]
+
     consumer = root / "consumer"
     consumer.mkdir()
     (consumer / "CMakeLists.txt").write_text('''cmake_minimum_required(VERSION 3.21)
@@ -77,5 +120,6 @@ target_link_libraries(consumer PRIVATE Flint::Platform)
     (consumer / "main.cpp").write_text('''#include <flint/runtime.h>
 int main() { flint::Runtime runtime; return int(runtime.stop()); }
 ''')
-    run(cmake, "-S", consumer, "-B", root / "build", f"-DCMAKE_PREFIX_PATH={prefix}")
-    run(cmake, "--build", root / "build", "--config", configuration)
+    with tempfile.TemporaryDirectory(prefix="sdk-consumer-", dir=build) as binary:
+        run(cmake, "-S", consumer, "-B", binary, f"-DCMAKE_PREFIX_PATH={prefix}")
+        run(cmake, "--build", binary, "--config", configuration, "--parallel", "1")

@@ -1,0 +1,113 @@
+{
+    "id": "flint.face.dashboard",
+    "name": "Dashboard",
+    "publisher": "deetech",
+    "version": 1,
+    "components": [
+        {
+            "id": "main",
+            "type": "watchface",
+            "role": "clock",
+            "capabilities": 1,
+            "permissions": [
+                "ui.render",
+                "time.read",
+                "system.info",
+                "system.locale.read",
+                "system.settings.read"
+            ],
+            "budget": {
+                "internal": 16384,
+                "external": 0,
+                "instructions": 32
+            },
+            "ui": [
+                {
+                    "kind": "rect",
+                    "w": 280,
+                    "h": 240,
+                    "color": "#081820"
+                },
+                {
+                    "kind": "rounded",
+                    "x": 15,
+                    "y": 16,
+                    "w": 250,
+                    "h": 40,
+                    "color": "#163648",
+                    "extra": 16
+                },
+                {
+                    "kind": "text",
+                    "x": 34,
+                    "y": 42,
+                    "text": "${system.info}",
+                    "color": "#91d9fa"
+                },
+                {
+                    "kind": "rounded",
+                    "x": 211,
+                    "y": 22,
+                    "w": 43,
+                    "h": 28,
+                    "color": "#acec76",
+                    "extra": 12
+                },
+                {
+                    "kind": "text",
+                    "x": 232,
+                    "y": 42,
+                    "text": "${locale:language_code}",
+                    "color": "#0b282c",
+                    "center": true
+                },
+                {
+                    "kind": "text",
+                    "x": 140,
+                    "y": 125,
+                    "text": "${time.read}",
+                    "color": "#edfcff",
+                    "font": 2,
+                    "center": true
+                },
+                {
+                    "kind": "text",
+                    "x": 20,
+                    "y": 139,
+                    "w": 240,
+                    "h": 24,
+                    "overflow": "ellipsis",
+                    "center": true,
+                    "text": "${time.date}",
+                    "color": "#a9d9ed"
+                },
+                {
+                    "kind": "rect",
+                    "x": 22,
+                    "y": 175,
+                    "w": 236,
+                    "h": 1,
+                    "color": "#346279"
+                },
+                {
+                    "kind": "text",
+                    "x": 29,
+                    "y": 207,
+                    "text": "${locale:offset}",
+                    "color": "#91d9fa"
+                },
+                {
+                    "kind": "text",
+                    "x": 176,
+                    "y": 189,
+                    "text": "${settings:utc_offset}",
+                    "color": "#acec76",
+                    "center": true,
+                    "w": 80,
+                    "h": 24,
+                    "overflow": "ellipsis"
+                }
+            ]
+        }
+    ]
+}

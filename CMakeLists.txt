@@ -140,9 +140,21 @@ endif()
 
 if(FLINT_PLATFORM_TESTS AND FLINT_SDK_TOOLS)
     set(_flint_sdk_lua_arg)
+    set(_flint_profile_filter)
     if(NOT FLINT_ENABLE_LUA)
         set(_flint_sdk_lua_arg --without-lua)
+        set(_flint_profile_filter -k declarative)
     endif()
+    add_executable(watchface_tests tests/watchfaces.cpp)
+    target_link_libraries(watchface_tests PRIVATE flint_platform)
+    add_test(NAME watchfaces COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_watchfaces.py
+        $<TARGET_FILE:ignite-check> $<TARGET_FILE:watchface_tests>
+        ${CMAKE_CURRENT_BINARY_DIR}/watchface-previews ${_flint_sdk_lua_arg})
+
+    add_test(NAME sdk_ui_profile COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_ui_profile.py $<TARGET_FILE:ignite-run> ${_flint_profile_filter})
+    set_tests_properties(sdk_ui_profile PROPERTIES TIMEOUT 120)
     add_test(NAME sdk_workflow COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_sdk.py $<TARGET_FILE:ignite-check> ${_flint_sdk_lua_arg})
 endif()
@@ -172,7 +184,8 @@ if(FLINT_SDK_TOOLS)
     install(TARGETS ignite-check ignite-run RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
     install(FILES ${_ignite_preview_packages} DESTINATION ${CMAKE_INSTALL_BINDIR}/ignite-preview)
     install(PROGRAMS tools/ignite.py DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME ignite)
-    install(FILES tools/ignite_doctor.py tools/compile_ignite.py tools/build_package.py tools/flim.py
+    install(FILES tools/ignite_doctor.py tools/ui_profile.py
+        tools/compile_ignite.py tools/build_package.py tools/flim.py
         DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
 
@@ -206,13 +219,16 @@ if(FLINT_PLATFORM_TESTS AND FLINT_SDK_TOOLS AND FLINT_ENABLE_LUA)
     target_link_libraries(calendar_timer_budget_tests PRIVATE flint_platform)
     add_test(NAME calendar_timer_budget COMMAND calendar_timer_budget_tests
         "${FLINT_EXAMPLES_DIR}/calendar/sample.ignit" "${FLINT_EXAMPLES_DIR}/timer/sample.ignit")
-    add_executable(calendar_tests tests/calendar.cpp)
-    target_link_libraries(calendar_tests PRIVATE flint_platform)
-    add_test(NAME calendar COMMAND ${Python3_EXECUTABLE} -B
-        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_calendar.py
-        $<TARGET_FILE:calendar_tests> $<TARGET_FILE:ignite-check>
-        ${CMAKE_CURRENT_BINARY_DIR}/calendar-previews)
+    foreach(_app IN ITEMS calendar calculator)
+        add_executable(${_app}_tests tests/${_app}.cpp)
+        target_link_libraries(${_app}_tests PRIVATE flint_platform)
+        add_test(NAME ${_app} COMMAND ${Python3_EXECUTABLE} -B
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_${_app}.py
+            $<TARGET_FILE:${_app}_tests> $<TARGET_FILE:ignite-check>
+            ${CMAKE_CURRENT_BINARY_DIR}/${_app}-previews)
+    endforeach()
     set_tests_properties(calendar PROPERTIES TIMEOUT 90)
+    set_tests_properties(calculator PROPERTIES TIMEOUT 30)
     add_test(NAME lua_packages COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lua_packages.py
         $<TARGET_FILE:ignite-check> $<TARGET_FILE:ignite-run>)
@@ -229,23 +245,28 @@ endif()
 
 # Keep the mixed-license scope, legal originals and operative permissions together.
 install(FILES LICENSE NOTICE README.md DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK)
+install(FILES docs/watchfaces.png DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/docs)
 install(DIRECTORY LICENSES/ DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/LICENSES)
 install(DIRECTORY docs/ru docs/en
     DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/docs
-    FILES_MATCHING PATTERN "*.md" PATTERN "timer.png")
-# Install the source examples beside their guides. Only Lua builds can run the packages.
-foreach(_app IN ITEMS calendar timer)
-    set(_destination "${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/examples/${_app}")
-    install(FILES examples/${_app}/project.json examples/${_app}/main.lua
-        examples/${_app}/scenario.json DESTINATION "${_destination}")
-    if(FLINT_ENABLE_LUA)
-        install(FILES "${FLINT_EXAMPLES_DIR}/${_app}/sample.ignit" DESTINATION "${_destination}")
+    FILES_MATCHING PATTERN "*.md" PATTERN "stopwatch.png" PATTERN "timer.png")
+
+# Keep all Spark projects and guide assets together in a relocated SDK.
+# Ship prebuilt packages only when this SDK can run them.
+set(_spark_faces face-dashboard face-dusk face-ember face-essential
+    face-midnight face-mono face-pulse face-terminal)
+set(_spark_apps calculator calendar stopwatch timer)
+set(_spark_examples "${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/examples")
+foreach(_example IN LISTS _spark_faces _spark_apps)
+    install(DIRECTORY "examples/${_example}" DESTINATION "${_spark_examples}"
+        FILES_MATCHING PATTERN "project.json" PATTERN "scenario.json" PATTERN "*.lua"
+        PATTERN "*.png" PATTERN "Lato-Calculator.ttf" PATTERN "Lato-Calendar.ttf"
+        PATTERN "Lato-LICENSE.txt")
+    if(FLINT_ENABLE_LUA OR _example IN_LIST _spark_faces)
+        install(FILES "${FLINT_EXAMPLES_DIR}/${_example}/sample.ignit"
+            DESTINATION "${_spark_examples}/${_example}")
     endif()
 endforeach()
-install(FILES examples/calendar/Lato-Calendar.ttf examples/calendar/Lato-LICENSE.txt
-    examples/calendar/en.png examples/calendar/en-unset.png
-    examples/calendar/ru.png examples/calendar/ru-unset.png
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/examples/calendar)
 install(FILES third_party/lua/lua.h third_party/lua/README.flint
     DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/third_party/lua)
 install(FILES include/flint/graphics/fonts/Lato-LICENSE.txt
@@ -274,6 +295,14 @@ if(FLINT_PLATFORM_TESTS AND FLINT_SDK_TOOLS AND FLINT_ENABLE_LUA)
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_scenarios.py
         $<TARGET_FILE:ignite-run> $<TARGET_FILE:ignite-check>)
     set_tests_properties(sdk_scenarios PROPERTIES TIMEOUT 30)
+    add_executable(stopwatch_tests tests/stopwatch.cpp)
+    target_link_libraries(stopwatch_tests PRIVATE flint_platform)
+    add_test(NAME stopwatch COMMAND ${Python3_EXECUTABLE} -B
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stopwatch.py
+        $<TARGET_FILE:ignite-run> $<TARGET_FILE:ignite-check> $<TARGET_FILE:stopwatch_tests>
+        "${FLINT_FACTORY_DIR}" "${FLINT_EXAMPLES_DIR}/stopwatch/sample.ignit"
+        "${CMAKE_CURRENT_BINARY_DIR}/stopwatch-previews")
+    set_tests_properties(stopwatch PROPERTIES TIMEOUT 30)
 endif()
 
 if(FLINT_PLATFORM_TESTS AND FLINT_ENABLE_LUA)
