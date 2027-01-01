@@ -48,7 +48,7 @@ return {
                 -- or access to unrelated settings, even with a foreground app installed.
                 local setting = ignite.read('system.settings.read','show_seconds')
                 local result = ignite.storage_set('probe','denied')
-                ignite.value('touch',not setting and result == 4 and 'snapshot' or 'leak')
+                ignite.value('touch',not setting and result == 4 and 'snapshot ' .. zone or 'leak')
             end
             ignite.schedule(0)
         end
@@ -64,8 +64,11 @@ return {
         'permissions': ['ui.render', 'input.focused', 'time.timer.create', 'time.read',
                         'system.info', 'system.settings.read', 'storage.private'],
         'budget': {'internal': 49152, 'external': 0, 'instructions': 4096},
-        'ui': [{'kind': 'rect', 'w': 280, 'h': 240},
-               {'kind': 'text', 'x': 40, 'y': 120, 'text': '${app.touch}'}],
+        'ui': [{'kind': 'rect', 'w': 280, 'h': 240, 'color': '#101020'},
+               {'kind': 'text', 'x': 40, 'y': 60, 'text': '${app.touch}'},
+               {'kind': 'text', 'x': 40, 'y': 110, 'text': ' ${time.read} ${time.date}'},
+               {'kind': 'text', 'x': 40, 'y': 160,
+                'text': ' UTC ${settings:utc_offset} S ${settings:show_seconds}'}],
     }
     project = {'id': 'test.interactive', 'name': 'Interactive', 'publisher': 'tests',
                'version': 1, 'components': [component]}
