@@ -133,6 +133,70 @@ not represent steady-state FPS or pure interpreter time. `tools/companion.py` is
 explicit USB development client (requires pyserial), not an app-accessible API.
 
 
+## UI profiling
+
+Use the watchface built above to measure a date change. The 31st step
+crosses midnight. Repeat the workload as a control or rebuild the package
+with your UI change before the second run.
+
+```sh
+mkdir -p temp
+build/docs-installed/bin/ignite profile build/my-clock.ignit --component main --time 23:59:59 --locale ru --frames 31 --output temp/before.json
+build/docs-installed/bin/ignite profile build/my-clock.ignit --component main --time 23:59:59 --locale ru --frames 31 --output temp/after.json
+build/docs-installed/bin/ignite profile-diff temp/before.json temp/after.json
+```
+
+In a checkout, use `python3 tools/ignite.py profile` with
+`--runner build/docs-sdk/ignite-run`. After installation on POSIX you can
+put the SDK's `bin` directory on `PATH` and use `ignite profile` directly.
+Keep `ignite-preview` next to the native runner.
+
+Both commands print one JSON object to stdout by default. Use `--output FILE`
+to create a new UTF-8 report. Choose a fresh name on each run. Existing
+files, hard links and symlinks are rejected. Shell redirection with `>`
+can truncate an input before the CLI starts. Errors go to stderr with
+a nonzero exit code.
+
+Each `profile` run uses a fresh Core and temporary storage. Its
+`ignite.ui-profile.v1` report records the selected component and effective
+preview settings. As with `run`, `--component ID` selects an app or watchface.
+The default is the first Lua UI, then the first declarative UI if none uses Lua.
+Declarative profiles also work with Lua disabled. `--time HH:MM[:SS]` and
+`--locale en|ru` use the preview clock and bundled providers. The start
+date is January 1, 2025 at UTC+03:00. Declarative defaults are 10:09 and
+English. `simulation.local_seconds` counts seconds from local midnight,
+including zero. For Lua, omitted time and locale are recorded as `null`.
+`--frames` selects 1..3600 steps of 33 ms each (default 120).
+`--press-every N` injects a press on steps 0, N, 2N and so on for Lua
+components with `input.focused`. The range is 0..3600 with input disabled
+by default (0). Profiling does not accept scenarios or produce a PPM.
+
+| Report fields | Interpretation |
+| --- | --- |
+| `metrics.scene_count`, `invalidated_frames`, `paint_count` | The profiler requests a scene after every step. It counts refresh signals from `Core::tick` and calls to `Core::paint` for nonempty regions separately. |
+| `full_frames`, `unchanged_frames`, `dirty_pixels` | The first frame covers the screen. Subsequent frames use the screen-clipped bounding rectangle from `FlintRender::dirty`. Empty rectangles skip painting. The sum of areas can exceed the number of pixels that changed color. |
+| `rates.dirty_percent`, `rates.update_dirty_percent`, `metrics.max_update_pixels` | Average percentage of the screen over all steps and after the first step, including empty updates. The maximum area in pixels excludes the first frame. For a single frame the second percentage is `null` and the maximum is 0. |
+| `scene_ops`, `max_scene_ops`, `paint_ops` | Total and peak primitive counts across scenes. The last counter includes only primitives intersecting the paint clip, including the background. |
+| `logic_count`, `lua_used_bytes`, `lua_peak_bytes` | Calls to `Runtime::tick` for the active Lua VM, current and peak bytes tracked by its allocator. A tick can dispatch multiple handlers. |
+| `runtime_resident_bytes`, `runtime_native_heap_estimate`, `runtime_native_peak_estimate` | Host Runtime size and estimated current and peak native heap in bytes. Estimates exclude fragmentation and stack. |
+| `resource_read_count`, `resource_read_bytes`, `resource_read_errors` | Core resource read counters. The top-level `pixel_hash` covers the final RGB565 frame. |
+
+`rates.simulated_paints_per_second` divides paints by virtual duration.
+`--host-timings` adds variable `host_timings` totals and maxima in
+microseconds for scene construction, paint and logic (including native
+calls). `hardware_measured` is always `false`. Actual FPS, dropped frames,
+display transfer time, internal RAM and PSRAM require device measurements.
+These Core counters do not expose allocation counts or isolated interpreter time.
+
+`profile-diff` accepts two reports up to 16 KiB each with matching
+`simulation` settings (contract revision, pointer size, screen, steps, input,
+start time and locale). Use the same host build. In the `ignite.ui-profile-diff.v1`
+JSON response, `delta` gives the second run minus the first, with changes
+in percentages expressed in percentage points. Host timings are excluded.
+`pixel_hash_changed` compares final hashes. A static scene sampled at least
+twice should give `paint_count = 1` and `update_dirty_percent = 0` even
+when Lua keeps running.
+
 ## One source, pinned consumers
 
 OS and Flare mount this repository at `platform/` using Git submodules. Each parent

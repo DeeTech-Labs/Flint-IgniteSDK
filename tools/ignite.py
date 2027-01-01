@@ -157,6 +157,35 @@ def watchface_project(app_id, publisher):
     }
 
 
+def simulation_options(command, cli, press_every):
+    command.add_argument("package", type=Path)
+    command.add_argument("--component", help="app or watchface component ID")
+    command.add_argument("--time", metavar="HH:MM[:SS]", help="initial local time on 2025-01-01")
+    command.add_argument("--locale", choices=("en", "ru"), help="select a system locale")
+    command.add_argument("--frames", type=int, default=120)
+    command.add_argument("--press-every", type=int, default=press_every,
+                         help="Lua press interval in frames (0 disables)")
+    command.add_argument("--runner", type=Path, default=cli.with_name(
+        "ignite-run.exe" if os.name == "nt" else "ignite-run"))
+
+
+def simulation_command(args, destination):
+    from compile_ignite import identifier
+    if not 1 <= args.frames <= 3600 or not 0 <= args.press_every <= 3600:
+        raise ValueError("frames must be 1..3600; press interval 0..3600")
+    if args.time is not None and not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?", args.time):
+        raise ValueError("--time requires HH:MM or HH:MM:SS in 24-hour time")
+    if args.component is not None:
+        identifier(args.component)
+    command = [str(args.runner.resolve()), str(args.package.resolve()),
+               str(args.frames), str(args.press_every), destination]
+    for option in ("component", "time", "locale"):
+        value = getattr(args, option)
+        if value is not None:
+            command += ["--" + option, value]
+    return command
+
+
 def main(argv=None):
     cli = Path(__file__).resolve()
     parser = argparse.ArgumentParser(description=__doc__)
@@ -184,18 +213,19 @@ def main(argv=None):
         "inspect", help="show package contents and check declared budgets",
         description="Validate a package, list its sections and fail if any inclusive limit is exceeded."))
     run = commands.add_parser("run", help="preview a declarative or Lua app or watchface as PPM")
-    run.add_argument("package", type=Path)
-    run.add_argument("--component", help="app or watchface component ID")
-    run.add_argument("--time", metavar="HH:MM[:SS]", help="initial local time on 2025-01-01")
-    run.add_argument("--locale", choices=("en", "ru"), help="select a system locale")
-    run.add_argument("--frames", type=int, default=120)
-    run.add_argument("--press-every", type=int, default=24, help="Lua press interval in frames (0 disables)")
+    simulation_options(run, cli, press_every=24)
     run.add_argument("--image", type=Path, required=True)
     run.add_argument("--scenario", type=Path, help="replay bounded JSON steps through Core")
     run.add_argument("--storage", type=Path, help="parent directory for persistent simulator state (.ignite-simulator)")
     run.add_argument("--factory", type=Path, help="factory packages for recovery scenarios")
-    run.add_argument("--runner", type=Path, default=cli.with_name(
-        "ignite-run.exe" if os.name == "nt" else "ignite-run"))
+    profile = commands.add_parser("profile", help="measure UI rendering in the Core simulator")
+    simulation_options(profile, cli, press_every=0)
+    profile.add_argument("--host-timings", action="store_true", help="include variable host times")
+    diff = commands.add_parser("profile-diff", help="compare two saved UI profiles (after - before)")
+    diff.add_argument("before", type=Path)
+    diff.add_argument("after", type=Path)
+    for command in (profile, diff):
+        command.add_argument("--output", type=Path, help="create a new JSON file instead of stdout")
     args = parser.parse_args(argv)
     try:
         if args.command == "inspect":
@@ -204,6 +234,12 @@ def main(argv=None):
             sys.dont_write_bytecode = True
             from ignite_doctor import diagnose
             return diagnose(args, cli, watchface_project)
+        if args.command in ("profile", "profile-diff"):
+            from ui_profile import compare, measure, publish
+            report = (measure(args, simulation_command(args, "-"))
+                      if args.command == "profile" else compare(args))
+            publish(report, args.output)
+            return 0
         if args.command == "init":
             from compile_ignite import identifier
             identifier(args.id)
@@ -218,13 +254,7 @@ def main(argv=None):
             return 0
         if args.command == "run":
             from build_package import check_outputs
-            from compile_ignite import identifier
-            if not 1 <= args.frames <= 3600 or not 0 <= args.press_every <= 3600:
-                raise ValueError("frames must be 1..3600; press interval 0..3600")
-            if args.time is not None and not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?", args.time):
-                raise ValueError("--time requires HH:MM or HH:MM:SS in 24-hour time")
-            if args.component is not None:
-                identifier(args.component)
+            command = simulation_command(args, str(args.image.resolve()))
             if (args.storage or args.factory) and not args.scenario:
                 raise ValueError("--storage and --factory require --scenario")
             script = scenario_script(args.scenario) if args.scenario else None
@@ -233,12 +263,6 @@ def main(argv=None):
                 inputs.append(args.scenario)
             check_outputs(inputs, [args.image])
             with tempfile.TemporaryDirectory(prefix="ignite-scenario-") as directory:
-                command = [str(args.runner.resolve()), str(args.package.resolve()),
-                    str(args.frames), str(args.press_every), str(args.image.resolve())]
-                for option in ("component", "time", "locale"):
-                    value = getattr(args, option)
-                    if value is not None:
-                        command += ["--" + option, value]
                 if script is not None:
                     storage = args.storage.absolute() if args.storage else Path(directory) / "store"
                     factory = args.factory.resolve() if args.factory else ""
