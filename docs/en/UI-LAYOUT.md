@@ -22,7 +22,7 @@ and bottom endpoints.
 
 | Control | Artwork | Touch |
 | --- | --- | --- |
-| Back in [Settings](../../system/settings.json), [Services](../../system/services.json), [Alarms](../../system/alarms.json) and the watchface chooser | 38×38 circle at (14, 10), 16×16 chevron at (25, 21) | x ∈ [0, 58), y ∈ [0, 56) |
+| Back in [Settings](../../system/settings.json), [Services](../../system/services.json), [Alarms](../../system/alarms.json), [Countdown](SYSTEM-TIMER.md) and the watchface chooser | 38×38 circle at (14, 10), 16×16 chevron at (25, 21) | x ∈ [0, 58), y ∈ [0, 56) |
 | Close quick settings | Same circle with an upward chevron | x ∈ [0, 58), y ∈ [0, 56) |
 | [Apps](../../system/launcher.json) | Four 56 px rows. Icons are 48×48 at x = 24. Labels start at x = 84 and fit in 164 px | x ∈ [8, 272), y ∈ [8, 232). The first row starts at y = 8 |
 | Equal action pair, e.g. Stopwatch | Two 124 px buttons at x = 12 and 144 | The gap [136, 144) triggers neither action |
@@ -69,18 +69,18 @@ Inspect antialiasing and thin strokes visually as well.
 
 ### Launcher icons
 
-[Core launcher captures](icons.png) show the same eight entries in both Ignite
+[Core launcher captures](icons.png) show the same nine entries in both Ignite
 icon modes. The top row uses `themed` with A4 masks in `theme.accent`. The
-bottom row uses `normal` with INDEX8 artwork. The left column shows four system
-sections. The right column shows the same catalogue after scrolling to the four
+bottom row uses `normal` with INDEX8 artwork. The first two columns show the five
+system apps before and after scrolling by one row. The right column shows the four
 installed apps. Storage determines row order. Authors supply app names in
 the manifest. [Watch faces](../../system/watchfaces.json) uses the clock icon
 and lists all eight installed watch faces.
 
 The stock set uses 48×48 px canvases. Each 46×46 px tile has a 14 px radius
 and a 1 px inset. The main strokes are 3 px wide with round caps. Bells
-identify Alarms, a top button identifies Stopwatch and an hourglass identifies
-Timer.
+identify Alarms, a top button identifies Stopwatch and a circular arrow marks
+Countdown. The optional Timer example uses an hourglass.
 
 The source repository keeps editable SVGs beside the PNGs. Export the entire
 canvas for the colour image. For the mask, hide `tile` and export `symbol` on
@@ -154,12 +154,12 @@ on the panel or tap the chevron at the top left to return to the clock.
 These Core captures show [Auto with a simulated light sensor](../../.github/assets/quick-automatic.png)
 and [the panel without Lua or a light sensor](../../.github/assets/quick-no-lua.png).
 
-### When an alarm interrupts a gesture
+### When an alert interrupts a gesture
 
-An [alarm](ALARMS.md) closes the [face chooser](WATCHFACES.md) and quick
+An [alarm](ALARMS.md) or [countdown alert](SYSTEM-TIMER.md) closes the [face chooser](WATCHFACES.md) and quick
 settings. Lifting your finger after the interruption cannot change a setting
-or dismiss the alarm. During pairing and package operations the system prompt
-keeps control. When it closes, the alarm returns if its 30 seconds have not
+or dismiss the alert. During pairing and package operations the system prompt
+keeps control. When it closes, the alert returns if its 30 seconds have not
 elapsed. A hold only opens the chooser on the watch face. Tap a preview to
 return to the menu.
 
@@ -171,7 +171,7 @@ use `-R "^(spark_interaction|quick_settings|clock_chooser|watchfaces)$"` and ski
 overview.
 
 ```sh
-ctest --test-dir build/docs-sdk -C Debug -R "^(spark_interaction|quick_settings|clock_chooser|touch_navigation|system_ui|services_ui|alarms|calendar|calculator|timer|stopwatch|watchfaces|calendar_timer_budget)$" --output-on-failure
+ctest --test-dir build/docs-sdk -C Debug -R "^(spark_interaction|quick_settings|clock_chooser|touch_navigation|system_ui|services_ui|alarms|system_timer|calendar|calculator|timer|stopwatch|watchfaces|calendar_timer_budget)$" --output-on-failure
 python3 tests/spark_gallery.py build/docs-sdk
 ```
 
@@ -183,6 +183,7 @@ python3 tests/spark_gallery.py build/docs-sdk
 | `system_ui` | RU/EN, long names, empty list, UTC limits, package operations and pairing | `system-ui-previews/` |
 | `services_ui` | Service controls, cancelled touch, instance replacement and keyboard selection | `services-previews/` |
 | `alarms` | Unset time, three entries, repeats, ringing and snooze | `alarm-previews/` |
+| `system_timer` | Background countdown, repeat, alert priority and return to the app | `system-timer-previews/` |
 | `calendar`, `calculator`, `timer`, `stopwatch` | Month boundaries, extreme values, errors, presses and cancellation | `calendar-previews/`, `calculator-previews/`, `timer-previews/`, `stopwatch-previews/` |
 | `watchfaces` | Eight styles, unavailable RTC, leap day and midnight | `watchface-previews/` |
 

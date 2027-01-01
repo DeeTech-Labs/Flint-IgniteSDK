@@ -399,8 +399,28 @@ int main(int argc, char **argv) {
             CHECK(retry.packages().catalogIndexed());
             CHECK(retry.launch("system.launcher", "main") == Error::ok);
             FlintRender::Scene menu;
-            CHECK(
-                retry.scene(menu) == Error::ok && text(menu).find("Settings") != std::string::npos);
+            // The repaired entry can be outside the initial four rows. Locate it in the
+            // recovered catalog and check the real launcher label after bringing it into view.
+            int32_t index = 0;
+            bool found = false;
+            retry.packages().visit([&](const Installed &app) {
+                for (const auto &component : app.manifest.components) {
+                    if (!launcherApp(app, component))
+                        continue;
+                    if (app.factory && app.manifest.id == "system.settings") {
+                        found = true;
+                        return false;
+                    }
+                    ++index;
+                }
+                return true;
+            });
+            CHECK(found);
+            CHECK(retry.postInput({InputKind::rotate, index, retry.runtime().generation()}) ==
+                Error::ok);
+            retry.tick();
+            CHECK(retry.scene(menu) == Error::ok);
+            CHECK(text(menu).find("Settings") != std::string::npos);
         }
         Core startup(root + "/startup", root + "/factory", startupPlatform);
         CHECK(startup.begin() == Error::ok);
@@ -457,7 +477,8 @@ int main(int argc, char **argv) {
     Core core(root + "/store", root + "/factory", platform);
     CHECK(core.begin() == Error::ok);
     CHECK(core.runtime().manifest().id == "system.clock");
-    CHECK(core.packages().list().size() == 11);
+    const auto factoryCount = core.packages().list().size();
+    CHECK(factoryCount == 12);
     Session session{true, false, 7};
     uint32_t sequence = 0;
     auto request = [&](Method method, Bytes data = Bytes{}, Bytes *result = nullptr) {
@@ -547,13 +568,13 @@ int main(int argc, char **argv) {
     CHECK(chunk(v1, 101, 10) == Error::invalid_argument);
     CHECK(chunk(v1, 100, v1.size() - 100) == Error::ok);
     CHECK(request(Method::install_commit) == Error::ok);
-    CHECK(core.packages().list().size() == 12);
+    CHECK(core.packages().list().size() == factoryCount + 1);
     lowMemory = true;
     CHECK(core.launch("test.monitor", "main") == Error::resource_exhausted);
     CHECK(core.runtime().manifest().id == "system.clock");
-    CHECK(core.packages().list().size() == 12);
+    CHECK(core.packages().list().size() == factoryCount + 1);
     CHECK(core.packages().begin() == Error::ok);
-    CHECK(core.packages().list().size() == 12);
+    CHECK(core.packages().list().size() == factoryCount + 1);
     lowMemory = false;
     CHECK(core.launch("test.monitor", "main") == Error::ok);
     CHECK(core.scene(scene) == Error::ok);

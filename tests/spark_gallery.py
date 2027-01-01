@@ -62,6 +62,7 @@ if __name__ == "__main__":
     gallery(build, ROWS, "spark-ui.png")
     for language in ("ru", "en"):
         gallery(build, list(controls(language)), f"controls-{language}.png")
-        icons = [[f"system-ui/{mode}/catalog/{language}-{group}" for group in ("sections", "apps")]
+        icons = [[f"system-ui/{mode}/catalog/{language}-{group}"
+                  for group in ("sections", "sections-last", "apps")]
                  for mode in ("themed", "normal")]
         gallery(build, icons, f"icons-{language}.png")

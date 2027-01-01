@@ -173,7 +173,7 @@ int main(int argc, char **argv) {
     drag(245, 14, 25, 18);
     tick(100);
     CHECK(core.runtime().manifest().id == "system.launcher");
-    // A face contributes a choice, never an app. The one native tile uses the
+    // A face contributes a choice, never an app. The one native row uses the
     // same live view and selection as a long press. Package order is not fixed.
     unsigned apps{}, chooserIndex{};
     packages.visit([&](const Installed &installed) {
@@ -198,6 +198,7 @@ int main(int argc, char **argv) {
                 const auto &icon = scene.ops[i];
                 if (icon.kind == FlintRender::CatalogIcon && icon.extra == chooserIndex &&
                     icon.y >= 8 && icon.y + 48 <= 232) {
+                    frame(chooser, "apps");
                     tap(icon.x + 24, icon.y + 24);
                     frame(chooser);
                     frame("Dusk");
@@ -209,12 +210,9 @@ int main(int argc, char **argv) {
         }
         CHECK(false);
     };
-    if (apps == 4)
-        frame(chooser, "apps");
     openFromApps();
     tap(30, 28);
     CHECK(core.runtime().manifest().id == "system.launcher");
-    frame(chooser);
     openFromApps();
     tap(140, 150);
     CHECK(frame("06:59") == preview);
@@ -291,4 +289,32 @@ int main(int argc, char **argv) {
     prompt.code = -1;
     tick();
     frame("07:05");
+#ifdef FLINT_ENABLE_LUA
+    CHECK(core.launch("system.timer", "main") == Error::ok);
+    tick();
+    tap(40, 140);
+    drag(135, 220, 135, 80);
+    CHECK(core.runtime().manifest().id == dusk);
+    tick(59400);
+    input(down, 140, 10);
+    at += 624;
+    // The delayed top-edge move completes a hold before tick sees the expired timer.
+    input(InputKind::touch_move, 140, 95);
+    tick();
+    input(up, 140, 95);
+    CHECK(core.alarmRinging());
+    const auto repeat = ru ? "Повтор" : "Repeat";
+    frame(repeat);
+    input(down, 64, 190);
+    prompt.code = 445566;
+    input(up, 64, 190);
+    tick();
+    frame("445566");
+    prompt.code = -1;
+    tick();
+    frame(repeat);
+    tap(205, 190);
+    CHECK(!core.alarmRinging() && core.runtime().manifest().id == dusk);
+    frame("07:06");
+#endif
 }

@@ -31,7 +31,7 @@ Alarms follow local time. Core recalculates the next date after a UTC offset cha
 
 ## Integration
 
-Rebuild consumers with the updated Core header and factory packages from `system/`, including `system.alarms` and `system.status`. Add `src/core_alarms.cpp` to explicit source lists. The Lua editor requires a factory package. Scheduling runs inside Core and adds no protocol methods.
+Rebuild consumers with the updated Core header and factory packages from `system/`, including `system.alarms` and `system.status`. Add `src/core_alarms.cpp` and `src/core_timer.cpp` to explicit source lists. The Lua editor requires a factory package. Scheduling runs inside Core and adds no protocol methods.
 
 Drive `Core::tick()` according to `Core::nextWake()`. The display adapter can check `Core::alarmRinging()` on the owner thread. Hardware wake depends on the platform. The alert screen requires `Platform::system_ui`. Pairing and package operations keep input priority. When unmuted, Core requests a 1760 Hz tone through `Platform::beep` for up to 180 ms every 1.5 seconds.
 
