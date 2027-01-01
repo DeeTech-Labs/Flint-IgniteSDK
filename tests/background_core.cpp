@@ -211,17 +211,99 @@ static void serviceRemoval(const fs::path &fixtures, const std::string &factory)
     CHECK(h.install("a") == id);
     CHECK(!h.rows().at(id).autostart);
 }
-int main(int argc, char **argv) {
-    CHECK(argc == 3); Harness h(argv[1], argv[2]);
-    serviceRemoval(h.root, h.factory);
-    // Compare page contents with their individual rows, independent of directory order.
-    Harness catalog(h.root / "page-catalog", argv[2]);
-    catalog.platform.read_only_factory = catalog.platform.system_ui = true;
+static void checkAllIndexed(const PackageManager &packages, size_t count) {
+    const auto entries = packages.list();
+    CHECK(packages.catalogIndexed());
+    CHECK(entries.size() == count);
+    for (const auto &entry : entries) {
+        Installed selected;
+        File file;
+        Package package;
+        CHECK(packages.openKnownFactory(entry.manifest.id, Role::none, selected, file, package));
+        CHECK(selected.factory && selected.path == entry.path);
+    }
+}
+static void checkFactoryIndex(Harness &catalog, const fs::path &fixtures) {
+    // Put the launcher at the tail of the actual enumeration, without relying on
+    // filenames or creation order. Swap contents only in this private copy.
+    const fs::path source = catalog.factory;
+    const auto factory = catalog.root / "full-factory";
+    fs::copy(source, factory, fs::copy_options::recursive);
+    fs::path last;
+    size_t count = 0;
+    for (const auto &entry : fs::directory_iterator(factory)) {
+        if (entry.path().extension() != ".ignit")
+            continue;
+        last = entry.path();
+        ++count;
+    }
+    CHECK(count > 0);
+    Installed provider;
+    CHECK(catalog.core->packages().locate("system.launcher", provider) == Error::ok);
+    const auto launcher = factory / fs::path(provider.path).filename();
+    if (last != launcher) {
+        fs::copy_file(source / last.filename(), launcher, fs::copy_options::overwrite_existing);
+        fs::copy_file(source / launcher.filename(), last, fs::copy_options::overwrite_existing);
+    }
+    catalog.factory = factory.string();
     catalog.reboot();
+    auto &packages = catalog.core->packages();
+    CHECK(packages.catalogIndexed());
+    checkAllIndexed(packages, count);
+
+    // Only a successful indexed open reaches the input guard and enables a retry.
+    catalog.tick();
+    FlintRender::Scene scene;
+    CHECK(catalog.core->scene(scene) == Error::ok);
+    CHECK(catalog.core->prewarmLauncherPreview([] { return true; }));
+    CHECK(catalog.core->prewarmLauncherPreview());
+
+    // A damaged indexed package invalidates both hints and the catalog revision.
+    CHECK(writeAtomic(last.string(), Bytes{0, 1, 2}));
+    {
+        Installed selected;
+        File file;
+        Package package;
+        CHECK(!packages.openKnownFactory("system.launcher", Role::launcher, selected, file, package));
+        CHECK(!packages.catalogIndexed());
+    } // Close even a rejected file before replacing it on Windows.
+
+    // Grow the real catalog to the protection limit with distinct service IDs.
+    catalog.core.reset();
+    fs::copy_file(provider.path, last, fs::copy_options::overwrite_existing);
+    constexpr size_t limit = 32;
+    for (size_t i = count; i < limit; ++i) {
+        const auto name = "page-" + std::to_string(i - count) + ".ignit";
+        fs::copy_file(fixtures / name, factory / name);
+    }
+    // The boundary exercises storage directly, without booting the UI for each size.
+    PackageManager index((catalog.root / "index-store").string(), factory.string(),
+        catalog.platform.memory, catalog.platform.capabilities, true, true, true);
+    CHECK(index.begin() == Error::ok);
+    checkAllIndexed(index, limit);
+
+    fs::copy_file(fixtures / "busy-a.ignit", factory / "extra.ignit");
+    CHECK(index.begin() == Error::ok);
+    const auto expanded = index.list();
+    CHECK(expanded.size() == limit + 1 && !index.catalogIndexed());
+    const auto &tail = expanded.back();
+    Installed selected;
+    File file;
+    Package package;
+    CHECK(!index.openKnownFactory(tail.manifest.id, Role::none, selected, file, package));
+    CHECK(index.locate(tail.manifest.id, selected) == Error::ok && selected.path == tail.path);
+    catalog.factory = source.string();
+    catalog.reboot();
+}
+static void factoryIndex(const fs::path &fixtures, const std::string &factory) {
+    // Compare page contents with their individual rows, independent of directory order.
+    Harness catalog(fixtures / "page-catalog", factory);
+    catalog.platform.read_only_factory = catalog.platform.system_ui = true;
+    checkFactoryIndex(catalog, fixtures);
     CHECK(catalog.rows().empty()); // The first install must invalidate this empty count.
     for (unsigned i = 0; i < 10; ++i) {
         const auto name = "page-" + std::to_string(i);
-        fs::copy_file(h.root / (name + ".ignit"), catalog.root / (name + ".ignit"));
+        fs::copy_file(fixtures / (name + ".ignit"), catalog.root / (name + ".ignit"));
         const auto package = catalog.install(name);
         if (i % 2 == 0)
             CHECK(catalog.grant(package, "app.background.execute") == Error::ok);
@@ -244,20 +326,35 @@ int main(int argc, char **argv) {
     // A complete service-free factory can skip package reads but must still hide
     // a user service shadowed by a factory app. A factory service needs the normal scan.
     const auto upgraded = catalog.root / "upgraded";
-    fs::create_directory(upgraded);
-    fs::copy_file(fs::path(argv[2]) / "clock.ignit", upgraded / "clock.ignit");
-    fs::copy_file(h.root / "reserved.ignit", upgraded / "app.ignit");
+    fs::copy(factory, upgraded, fs::copy_options::recursive);
+    fs::copy_file(fixtures / "reserved.ignit", upgraded / "app.ignit");
     catalog.factory = upgraded.string();
     catalog.reboot();
+    CHECK(catalog.core->packages().catalogIndexed());
+    // Make a rescan observable: losing the protected ID would expose page-0.
+    CHECK(fs::remove(upgraded / "app.ignit"));
     auto visible = catalog.rows(0, 8);
     visible.merge(catalog.rows(8, 8));
     CHECK(visible.size() == 9 && !visible.contains("test.page-0"));
     catalog.core.reset();
-    fs::copy_file(h.root / "busy-a.ignit", upgraded / "service.ignit");
+    fs::copy_file(fixtures / "reserved.ignit", upgraded / "app.ignit");
+    fs::copy_file(fixtures / "busy-a.ignit", upgraded / "service.ignit");
     catalog.reboot();
     visible = catalog.rows(0, 8);
     visible.merge(catalog.rows(8, 8));
     CHECK(visible.size() == 10 && visible.contains("test.busy-a"));
+}
+int main(int argc, char **argv) {
+    if (argc == 4 && std::string_view(argv[3]) == "--factory-index") {
+        factoryIndex(argv[1], argv[2]);
+        return 0;
+    }
+    CHECK(argc == 3); Harness h(argv[1], argv[2]);
+    // Service churn needs a working clock, but no other factory providers.
+    const auto removalFactory = h.root / "removal-factory";
+    fs::create_directory(removalFactory);
+    fs::copy_file(fs::path(h.factory) / "clock.ignit", removalFactory / "clock.ignit");
+    serviceRemoval(h.root, removalFactory.string());
     const auto a = h.install("a"), b = h.install("b");
     const auto busyA = h.install("busy-a"), busyB = h.install("busy-b");
     CHECK(h.core->launch(a, "main") == Error::ok);
