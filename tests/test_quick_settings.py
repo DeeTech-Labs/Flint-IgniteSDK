@@ -1,0 +1,60 @@
+"""Run the native quick panel against the active build's generated factory."""
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from PIL import Image, ImageChops
+
+from generated_paths import FACTORY_DIR, ROOT
+
+sys.path.insert(0, str(ROOT / "tools"))
+from compile_ignite import compile_project
+
+# Count complete contacts to detect a missing replay or a leaked system gesture.
+FACE = """
+local down, up = 0, 0
+return {
+    update = function() ignite.value('counts', down..'/'..up) end,
+    event = function(kind)
+        if kind == 'touch_down' then down = down + 1 end
+        if kind == 'touch_up' then up = up + 1 end
+        ignite.value('counts', down..'/'..up)
+    end
+}
+"""
+project = {
+    "id": "test.face", "name": "Touch", "publisher": "tests", "version": 1,
+    "components": [{
+        "id": "main", "type": "watchface", "app_api": 1, "capabilities": 6337,
+        "ui": [{"kind": "rect", "w": 280, "h": 240},
+               {"kind": "text", "text": "${app.counts}"}],
+        "logic": {"language": "lua", "path": "face.lua"},
+        "budget": {"internal": 49152, "external": 0, "instructions": 4096},
+        "permissions": ["ui.render", "input.focused"],
+    }],
+}
+
+output = Path(sys.argv[2])
+output.mkdir(parents=True, exist_ok=True)
+(ROOT / "temp").mkdir(exist_ok=True)
+with tempfile.TemporaryDirectory(dir=ROOT / "temp") as store, \
+        tempfile.TemporaryDirectory(dir=output) as scratch:
+    root = Path(scratch)
+    factory = root / "factory"
+    shutil.copytree(FACTORY_DIR, factory)
+    (root / "face.lua").write_text(FACE, encoding="utf-8")
+    (factory / "face.ignit").write_bytes(compile_project(project, root))
+    subprocess.run([sys.argv[1], store, factory, output], check=True, timeout=25)
+
+screens = {"en": "en", "ru": "ru", "automatic": "automatic"} if sys.argv[3] == "1" else {"manual": "no-lua"}
+for name, asset in screens.items():
+    documented = ROOT / ".github" / "assets" / f"quick-{asset}.png"
+    with Image.open(output / f"{name}.ppm") as actual, Image.open(documented) as expected:
+        if actual.size != expected.size or actual.tobytes() != expected.convert("RGB").tobytes():
+            raise AssertionError(f"Quick settings frame differs from {documented}")
+
+for idle, down in (("en", "sound-pressed"), ("ru", "silent-pressed")):
+    with Image.open(output / f"{idle}.ppm") as before, Image.open(output / f"{down}.ppm") as pressed:
+        assert ImageChops.difference(before, pressed).getbbox() == (12, 141, 136, 227)

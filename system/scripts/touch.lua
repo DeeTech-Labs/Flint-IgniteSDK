@@ -1,6 +1,6 @@
 -- Launcher scroll in millipixels. The list owns a single contact.
-local pitch <const> = 88
-local viewport <const> = 176
+local pitch <const> = 86
+local viewport <const> = 2*pitch
 local function abs(x) return x<0 and -x or x end
 local function clamp(x,a,b) return x<a and a or x>b and b or x end
 local p,v,target,limit=0,0,0,0
@@ -20,8 +20,9 @@ local function seek(y)
 end
 
 local function hit(x,y)
+    if x<0 or y<0 then return -1 end
     if y<56 then return x<58 and -2 or -1 end
-    if y>=56+viewport or x<8 or x>=272 then return -1 end
+    if y>=222 or x<8 or x>=272 then return -1 end
     local row=(p//1000+y-56)//pitch
     if row<0 then return -1 end
     if count<=2 then return row<count and row or -1 end

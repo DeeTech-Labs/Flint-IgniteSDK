@@ -43,7 +43,7 @@ static int capture(Core &core, const fs::path &path, std::string_view time, std:
     std::vector<uint16_t> pixels(scene.width * scene.height);
     FlintRender::Canvas canvas(pixels.data(), scene.width, scene.height);
     core.paint(scene, canvas);
-    CHECK(clearSparkCorners(canvas, scene.ops[0].color, 3));
+    CHECK(clearSparkCorners(canvas, scene.ops[0].color));
     std::ofstream image(path, std::ios::binary);
     image << "P6\n280 240\n255\n";
     for (const auto pixel : pixels) {

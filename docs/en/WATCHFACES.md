@@ -2,7 +2,8 @@
 
 [Index](INDEX.md) · [Русский](../ru/WATCHFACES.md)
 
-Install each watchface as a separate Ignite package. These Core screenshots
+Install each watchface as a separate Ignite package. All installed faces appear
+in the Watch faces app. Each can be updated independently. These Core screenshots
 show 23:59 local time on 29 February 2024. The table follows the rows from
 left to right. Select a name to open its source.
 
@@ -31,11 +32,18 @@ whole hours, check the UTC offset in Settings.
 1. Get the `.ignit` file for your chosen face from a compatible SDK build.
    For Ember, use `build/docs-sdk/generated/examples/face-ember/sample.ignit`.
 2. Connect the watch to Flare, check compatibility and install the file in
-   Ignite Hub. Open the face by name in Apps.
-3. To see it when returning home, assign its `main` component to the `clock`
-   role in a client that supports role selection. Use `flint.face.ember/main`
-   for Ember. Select `system.clock/main` to restore the factory clock.
-   Installation alone preserves your previous choice.
+   Ignite Hub. Installation keeps your current choice.
+3. Open **Apps → Watch faces** or hold the face for 0.6 seconds.
+   Swipe left or right to browse.
+   Tap **Preview** for the full screen, then tap once to return.
+4. Tap **Apply** to see the face whenever you return home. Use the top-left
+   arrow to cancel. To restore the built-in face, tap **Default**, then **Apply**.
+
+![Selecting Dusk on Spark](chooser.png)
+
+In a client that supports roles, assign `flint.face.ember/main` to the `clock`
+role for Ember or `system.clock/main` for the built-in face.
+See [gestures and quick settings](UI-LAYOUT.md).
 
 All eight packages use `ui.render` and `time.read`. Dusk also reads its own
 landscape through `ui.resources`. Dashboard uses `system.info`,

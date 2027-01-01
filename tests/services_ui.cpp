@@ -81,7 +81,7 @@ void preview(FlintRender::Scene &scene, const Values &theme, const fs::path &fil
     std::vector<uint16_t> pixels(280 * 240);
     FlintRender::Canvas canvas(pixels.data(), 280, 240);
     FlintRender::render(scene, canvas);
-    CHECK(clearSparkCorners(canvas, scene.ops[0].color, 2));
+    CHECK(clearSparkCorners(canvas, scene.ops[0].color));
     if (file.empty())
         return;
     std::ofstream f(file, std::ios::binary);

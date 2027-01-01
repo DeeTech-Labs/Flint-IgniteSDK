@@ -118,11 +118,11 @@ end
 
 local function hit(x, y)
     if x < 12 or x >= 268 then return end
-    if y >= 5 and y < 48 and x >= 143 and paused and elapsed > 0 and not stored then return 'save' end
+    if y >= 5 and y < 51 and x >= 143 and paused and elapsed > 0 and not stored then return 'save' end
     if y >= 125 and y < 168 and #laps > 1 then return 'next' end
     if y >= 170 and y < 222 then
-        if x < 132 and (paused or (lastSample and #laps < capacity)) then return 'left' end
-        if x >= 140 and elapsed < limit then return 'right' end
+        if x < 136 and (paused or (lastSample and #laps < capacity)) then return 'left' end
+        if x >= 144 and elapsed < limit then return 'right' end
     end
 end
 

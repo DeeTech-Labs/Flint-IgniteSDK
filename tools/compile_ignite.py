@@ -21,11 +21,27 @@ COMPONENTS = {
 ROLES = {"none": 0, "clock": 1, "launcher": 2, "settings": 3, "theme": 4, "locale": 5}
 
 
-def text(value):
-    value = value.encode("utf-8")
-    if len(value) > 65535 or b"\0" in value:
+def text(value, max_bytes=65535):
+    if not isinstance(value, str) or "\0" in value:
         raise ValueError("invalid string")
-    return struct.pack("<H", len(value)) + value
+    data = value.encode("utf-8")
+    if len(data) > max_bytes:
+        raise ValueError(f"string exceeds {max_bytes} UTF-8 bytes")
+    return struct.pack("<H", len(data)) + data
+
+
+def encode_values(values):
+    if not isinstance(values, dict) or len(values) > 64:
+        raise ValueError("values must be an object with at most 64 entries")
+    if any(not isinstance(key, str) or not key for key in values):
+        raise ValueError("values keys must be nonempty strings")
+    data = bytearray(struct.pack("<H", len(values)))
+    for key, value in sorted(values.items()):
+        data.extend(text(key, 64))
+        data.extend(text(value, 192))
+        if len(data) > 4096:
+            raise ValueError("encoded values section exceeds 4096 bytes")
+    return bytes(data)
 
 
 def identifier(value):
@@ -325,8 +341,8 @@ def compile_project(project, root, *, project_path=None, output=None):
                 raise ValueError("UI node IDs require app_api=1")
             sections.append((section, "ui", scene(component["ui"])))
         elif "values" in component:
-            values = component["values"]
-            sections.append((section, "locale" if component["type"] == "locale" else "component", struct.pack("<H", len(values)) + b"".join(text(k) + text(v) for k, v in sorted(values.items()))))
+            kind = "locale" if component["type"] == "locale" else "component"
+            sections.append((section, kind, encode_values(component["values"])))
         else: raise ValueError("component requires declarative UI or values")
     resources = []
     for resource in project.get("resources", []):

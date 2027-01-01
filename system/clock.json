@@ -2,7 +2,7 @@
     "id": "system.clock",
     "name": "Clock",
     "publisher": "deetech",
-    "version": 5,
+    "version": 6,
     "components": [
         {
             "id": "main",

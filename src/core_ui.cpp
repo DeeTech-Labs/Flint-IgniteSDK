@@ -8,13 +8,30 @@ bool presentationButton(int x, int y) {
 }
 } // namespace
 Error Core::postInput(InputEvent event) {
+    // A raw release can arrive before the next tick refreshes a pairing code.
+    // Only synchronous modal actions need this check. Quick actions already wait for tick().
+    if (event.kind == InputKind::touch_up && event.generation == runtime_.generation() &&
+        platform_.system_ui && platform_.pairing_prompt &&
+        ((chooser_ && navigationContact_ && navigationContact_->pointer == event.pointer) ||
+            (presentation_ && notice_ && presentationPointer_ == event.pointer))) {
+        const auto code = platform_.pairing_prompt().code;
+        const bool pairing = presentation_ && notice_ && noticeKey_ == "pairing";
+        if (pairing ? code != pairingShown_ : code >= 0 && code <= 999999) {
+            navigationContact_.reset();
+            presentationPointer_ = -1;
+            operationDirty_ = true;
+            return Error::ok;
+        }
+    }
     if (!presentation_) {
         const bool clock = runtime_.component().role == Role::clock ||
             runtime_.component().type == Component::watchface;
         const bool touch =
             event.kind >= InputKind::touch_down && event.kind <= InputKind::touch_cancel;
-        if (edge_ || (clock && (touch || event.kind == InputKind::focus_lost)))
+        if (edge_ || chooser_)
             return edgeInput(event);
+        if (clock && (touch || event.kind == InputKind::focus_lost))
+            return platform_.system_ui ? clockInput(event) : edgeInput(event);
         if (!clock && runtime_.component().type == Component::app &&
             (touch || event.kind == InputKind::focus_lost))
             return homeInput(event);
@@ -25,14 +42,24 @@ Error Core::postInput(InputEvent event) {
     if (inputName(event.kind).empty() || event.pointer > 15 || event.x < -320 || event.x > 640 ||
         event.y < -320 || event.y > 640)
         return Error::invalid_argument;
+    if (quick_.owner)
+        return quickInput(event);
     if (event.kind == InputKind::touch_cancel || event.kind == InputKind::focus_lost) {
         if (presentationPointer_ >= 0)
             operationDirty_ = true;
         presentationPointer_ = -1;
         return Error::ok;
     }
+    const bool alarm = alarmVisible();
+    const auto button = [&](int x, int y) {
+        if (!alarm)
+            return int(presentationButton(x, y));
+        if (y < 168 || y >= 222)
+            return 0;
+        return x >= 12 && x < 136 ? 1 : x >= 144 && x < 268 ? 2 : 0;
+    };
     if (event.kind == InputKind::touch_down && presentationPointer_ == -1) {
-        if (!presentationButton(event.x, event.y))
+        if (!button(event.x, event.y))
             return Error::ok;
         presentationPointer_ = event.pointer;
         operationDirty_ = true;
@@ -41,7 +68,7 @@ Error Core::postInput(InputEvent event) {
         return Error::ok;
     }
     if (event.kind == InputKind::touch_move && presentationPointer_ == event.pointer) {
-        if (!presentationButton(event.x, event.y) ||
+        if (button(event.x, event.y) != button(presentationX_, presentationY_) ||
             std::abs(event.x - presentationX_) + std::abs(event.y - presentationY_) > 8) {
             presentationPointer_ = -1;
             operationDirty_ = true;
@@ -57,8 +84,10 @@ Error Core::postInput(InputEvent event) {
     if (presentationPointer_ >= 0)
         operationDirty_ = true;
     presentationPointer_ = -1;
-    if (!tapped || !presentationButton(event.x, event.y))
+    if (!tapped || button(event.x, event.y) != button(presentationX_, presentationY_))
         return Error::ok;
+    if (alarm)
+        return dismissAlarm(presentationX_ < 140);
     if (!notice_ &&
         (operationPhase_ == OperationPhase::publishing ||
             operationPhase_ == OperationPhase::removing))
@@ -157,7 +186,10 @@ std::string Core::uiText(std::string text, int width) {
 bool Core::presentation(std::string_view id, std::string_view component) {
     if (!platform_.system_ui)
         return false;
+    if (component != "quick")
+        closeQuick();
     edge_.reset();
+    chooser_.reset();
     navigationContact_.reset();
     if (presentation_ && presentation_->manifest().id == id &&
         presentation_->component().id == component)
@@ -185,10 +217,15 @@ bool Core::presentation(std::string_view id, std::string_view component) {
 }
 void Core::notice(
     std::string_view key, std::string subject, std::string detail, std::string scope) {
+    if (key != "pairing" &&
+        (alarmVisible() || (presentation_ && notice_ && noticeKey_ == "pairing")))
+        return;
     if (install_ || (presentation_ && !notice_ && operationPhase_ == OperationPhase::receiving))
         return;
     if (!presentation("system.status", key == "pairing" ? "pairing" : "main"))
         return;
+    // A fresh prompt may reuse the same component. Never reuse a press from the last one.
+    presentationPointer_ = -1;
     notice_ = true;
     noticeKey_ = key;
     noticeSubject_ = uiText(std::move(subject));
@@ -250,11 +287,26 @@ bool Core::operationTick() {
             operationDirty_ = true;
         }
     }
+    // Resolve ownership after pairing/operation expiry. A live alarm immediately reappears,
+    // and cancels even a released quick-setting action that has not yet been dispatched.
+    if (ringing_) {
+        closeQuick();
+        const bool replaceNotice = notice_ && noticeKey_ != "pairing" && !alarmVisible();
+        if ((!presentation_ || replaceNotice) && presentation("system.status", "alarm")) {
+            notice_ = true;
+            noticeKey_ = "alarm";
+            operationUntil_ = UINT64_MAX;
+            operationDirty_ = true;
+        }
+    } else if (quick_.owner)
+        quickTick();
     const bool dirty = operationDirty_;
     operationDirty_ = false;
     return dirty;
 }
 Error Core::operationRender(FlintRender::Scene &scene) {
+    if (quick_.owner)
+        return quickRender(scene);
     Values values;
     for (const auto &[key, value] : locale_)
         values["locale:" + key] = value;
@@ -262,7 +314,9 @@ Error Core::operationRender(FlintRender::Scene &scene) {
         const auto found = locale_.find(key);
         return found == locale_.end() ? fallback : found->second;
     };
-    if (notice_) {
+    if (alarmVisible()) {
+        alarmBindings(values);
+    } else if (notice_) {
         values["status.title"] = local(noticeKey_.c_str(), "Status");
         values["status.subject"] = noticeSubject_;
         values["status.detail"] = local(noticeDetail_.c_str(), noticeDetail_.c_str());
@@ -325,7 +379,7 @@ Error Core::operationRender(FlintRender::Scene &scene) {
     if (error == Error::ok && (disabled || presentationPointer_ >= 0)) {
         for (unsigned i = 0; i < scene.count; ++i) {
             auto &op = scene.ops[i];
-            if (op.y < 180)
+            if (alarmVisible() ? op.y < 168 || (op.x < 140) != (presentationX_ < 140) : op.y < 180)
                 continue;
             if (op.kind == FlintRender::Rounded)
                 op.color = disabled ? 0xfffb : 0xfffa;
@@ -341,5 +395,137 @@ Error Core::operationRender(FlintRender::Scene &scene) {
                 return Error::not_supported;
     operationPaintAt_ = platform_.monotonic();
     return error;
+}
+void Core::closeQuick() {
+    if (!quick_.owner)
+        return;
+    quick_ = {};
+    navigationContact_.reset();
+    presentation_.reset();
+    presentationPointer_ = -1;
+    operationUntil_ = UINT64_MAX;
+    operationDirty_ = true;
+    notice_ = false;
+}
+
+Core::QuickAction Core::quickHit(int x, int y) const {
+    if (x < 0 || x >= 280 || y < 0 || y >= 232)
+        return QuickAction::none;
+    if (y < 56)
+        return x < 58 ? QuickAction::close : QuickAction::none;
+    if (x < 12 || x >= 268)
+        return QuickAction::none;
+    if (y < 95)
+        return x >= 196 && quick_.automaticAvailable ? QuickAction::automatic : QuickAction::none;
+    if (y < 137)
+        return platform_.brightness_apply ? QuickAction::level : QuickAction::none;
+    if (x < 136 && platform_.mute_apply)
+        return QuickAction::sound;
+    if (x >= 144 && quick_.settingsAvailable)
+        return QuickAction::settings;
+    return QuickAction::none;
+}
+
+Error Core::quickInput(InputEvent event) {
+    if (quick_.owner != runtime_.consumerGeneration() || runtime_.state() != State::active) {
+        closeQuick();
+        return Error::stale_handle;
+    }
+    const auto now = platform_.monotonic();
+    if (event.at > now)
+        return Error::invalid_argument;
+    if (event.kind == InputKind::focus_lost) {
+        closeQuick();
+        return runtime_.scripted() ? runtime_.postInput(event) : Error::ok;
+    }
+    if (event.kind == InputKind::touch_cancel) {
+        if (navigationContact_ && navigationContact_->pointer == event.pointer) {
+            navigationContact_.reset();
+            quick_.pressed = QuickAction::none;
+            operationDirty_ = true;
+        }
+        return Error::ok;
+    }
+    if (quick_.pending != QuickAction::none)
+        return Error::ok;
+    const auto hit = quickHit(event.x, event.y);
+    if (event.kind == InputKind::touch_down && !navigationContact_) {
+        if (event.x < 0 || event.x >= 280 || event.y < 0 || event.y >= 240)
+            return Error::invalid_argument;
+        navigationContact_ = NavigationContact{
+            quick_.owner, event.at ? event.at : now, event.value, event.x, event.y, event.pointer};
+        quick_.pressed = hit;
+        operationDirty_ = true;
+    } else if (!navigationContact_ || navigationContact_->pointer != event.pointer ||
+        (event.kind != InputKind::touch_move && event.kind != InputKind::touch_up))
+        return Error::ok;
+    const auto &contact = *navigationContact_;
+    if (event.at && event.at < contact.at)
+        return Error::invalid_argument;
+    const int up = contact.y - event.y, dx = std::abs(event.x - contact.x);
+    if (hit != quick_.pressed || (hit != QuickAction::level && dx + std::abs(up) > 8)) {
+        operationDirty_ |= quick_.pressed != QuickAction::none;
+        quick_.pressed = QuickAction::none;
+    }
+    if (quick_.pressed == QuickAction::level) {
+        // Preview locally. Exactly one durable update on release, none on a cancelled drag.
+        const unsigned level = 5 + (std::clamp(event.x - 32, 0, 216) * 95 + 108) / 216;
+        operationDirty_ |= quick_.level != level;
+        quick_.level = level;
+    }
+    if (event.kind == InputKind::touch_up) {
+        navigationContact_.reset();
+        quick_.pending = up >= 48 && up * 2 >= dx * 3 ? QuickAction::close : quick_.pressed;
+        quick_.pressed = QuickAction::none;
+        operationDirty_ = true;
+    }
+    return Error::ok;
+}
+
+void Core::quickTick() {
+    if (quick_.owner != runtime_.consumerGeneration() || runtime_.state() != State::active ||
+        install_ || edge_) {
+        closeQuick();
+        return;
+    }
+    const auto action = quick_.pending;
+    quick_.pending = QuickAction::none;
+    if (action == QuickAction::open) {
+        if (!presentation("system.status", "quick")) {
+            closeQuick();
+            return;
+        }
+        notice_ = true;
+        noticeKey_ = "quick";
+        operationUntil_ = UINT64_MAX;
+        quick_.automaticAvailable = platform_.brightness_apply && autoBrightnessAvailable();
+        Installed settings;
+        quick_.settingsAvailable = (platform_.capabilities & CapLua) &&
+            packages_.locate("system.settings", settings) == Error::ok && settings.factory &&
+            (settings.manifest.capabilities & ~platform_.capabilities) == 0 &&
+            fits(settings.manifest.budget, platform_.memory) &&
+            std::any_of(settings.manifest.components.begin(), settings.manifest.components.end(),
+                [](const ComponentInfo &component) {
+                    return component.id == "main" && component.role == Role::settings;
+                });
+    } else if (action == QuickAction::close) {
+        closeQuick();
+    } else if (action == QuickAction::settings) {
+        closeQuick();
+        const auto error = launch("system.settings", "main");
+        if (error != Error::ok && !presentation_)
+            notice("action_error", "", "error_" + std::to_string(unsigned(error)));
+    } else if (action == QuickAction::level) {
+        quick_.error = systemSetting("brightness_manual", std::to_string(quick_.level), true);
+    } else if (action == QuickAction::automatic) {
+        const bool automatic =
+            settings_.contains("brightness_mode") && settings_.at("brightness_mode") == "automatic";
+        quick_.error = systemSetting("brightness_mode", automatic ? "manual" : "automatic");
+    } else if (action == QuickAction::sound) {
+        const bool muted = settings_.contains("audio_muted") && settings_.at("audio_muted") == "1";
+        // A failed acknowledgement leaves a durable policy. Retry it before toggling again.
+        const bool target = muteError_ == Error::ok ? !muted : muted;
+        quick_.error = systemSetting("audio_muted", target ? "1" : "0");
+    }
 }
 } // namespace flint

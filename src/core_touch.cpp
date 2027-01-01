@@ -4,6 +4,320 @@
 namespace flint {
 namespace {
 constexpr int TapSlop = 8; // Same Manhattan distance as the built-in list controls.
+enum class FaceAction { none, back, previous, next, preview, stock, apply };
+FaceAction faceAction(int x, int y) {
+    if (x < 0 || x >= 280 || y < 0 || y >= 240)
+        return FaceAction::none;
+    if (y < 56)
+        return x < 58 ? FaceAction::back : FaceAction::none;
+    if (y < 124)
+        return x < 56 ? FaceAction::previous : x >= 224 ? FaceAction::next : FaceAction::none;
+    if (x < 8 || x >= 272 || y >= 232)
+        return FaceAction::none;
+    if (y < 176)
+        return FaceAction::preview;
+    return x < 138 ? FaceAction::stock : x >= 142 ? FaceAction::apply : FaceAction::none;
+}
+bool clockFace(const ComponentInfo &component) {
+    return component.type == Component::watchface && component.role == Role::clock;
+}
+} // namespace
+uint64_t Core::clockHoldDeadline() const {
+    constexpr uint64_t delay = 600;
+    if (!navigationContact_ || navigationContact_->moved || navigationContact_->holdCancelled ||
+        chooser_ || presentation_ || quick_.owner || !(platform_.capabilities & CapTouchEvents) ||
+        (runtime_.scripted() && navigationContact_->x < 244) ||
+        navigationContact_->owner != runtime_.consumerGeneration() ||
+        runtime_.state() != State::active || runtime_.component().type != Component::watchface ||
+        navigationContact_->at > UINT64_MAX - delay)
+        return UINT64_MAX;
+    return navigationContact_->at + delay;
+}
+bool Core::chooserValid() const {
+    return chooser_ && chooser_->owner == runtime_.consumerGeneration() &&
+        chooser_->revision == packages_.revision() && runtime_.state() == State::active;
+}
+void Core::closeChooser() {
+    navigationContact_.reset();
+    chooser_.reset();
+    bindingsDirty_ = true;
+    events_.post({4, 0, runtime_.generation()});
+}
+Error Core::loadChooserApp() {
+    auto &c = *chooser_;
+    c.preview = false;
+    c.view.stop();
+    Installed app;
+    File file;
+    Package package;
+    auto error = packages_.locate("system.watchfaces", app, file, package);
+    if (error != Error::ok)
+        return error;
+    if (!app.factory ||
+        !std::any_of(app.manifest.components.begin(), app.manifest.components.end(),
+            [](const auto &component) {
+                return component.type == Component::app && component.id == "main" &&
+                    !component.logicSection;
+            }))
+        return Error::source_unavailable;
+    return c.view.launchValidated(
+        file, package, std::move(app.manifest), "main", platform_.memory, platform_.capabilities);
+}
+bool Core::chooserPage(size_t index) {
+    auto &c = *chooser_;
+    if (index < c.count && index >= c.first && index - c.first < c.page.size()) {
+        c.index = index;
+        return true;
+    }
+    // Keep names and component IDs for one page. No manifests, files or decoded images.
+    const bool opening = index == SIZE_MAX;
+    c.first = opening ? 0 : index / c.page.size() * c.page.size();
+    size_t count = 0, selected = SIZE_MAX;
+    c.stock = SIZE_MAX;
+    packages_.visit([&](const Installed &p) {
+        for (const auto &component : p.manifest.components) {
+            if (!clockFace(component))
+                continue;
+            const auto target = p.manifest.id + "/" + component.id;
+            if (p.factory && c.stock == SIZE_MAX)
+                c.stock = count;
+            if (target == c.current)
+                selected = count;
+            if (count >= c.first && count - c.first < c.page.size())
+                c.page[count - c.first] = {target, p.manifest.name};
+            ++count;
+        }
+        return true;
+    });
+    c.count = count;
+    if (!count || !chooserValid())
+        return false;
+    if (opening) {
+        if (selected == SIZE_MAX) {
+            if (c.stock == SIZE_MAX)
+                return false;
+            selected = c.stock;
+            c.current.clear();
+        }
+        if (!chooserPage(selected))
+            return false;
+        if (c.current.empty())
+            c.current = c.face().target;
+    } else {
+        if (index >= count)
+            return false;
+        c.index = index;
+    }
+    return true;
+}
+Error Core::openChooser() {
+    if (!(platform_.capabilities & CapTouchEvents))
+        return Error::not_supported;
+    if (presentation_ || runtime_.state() != State::active)
+        return Error::invalid_state;
+    navigationContact_.reset();
+    launcherPreview_.reset();
+    if (platform_.available_memory &&
+        platform_.available_memory().internal_bytes < sizeof(ClockChooser))
+        return Error::resource_exhausted;
+    chooser_.reset(new (std::nothrow) ClockChooser);
+    if (!chooser_)
+        return Error::resource_exhausted;
+    auto &c = *chooser_;
+    c.owner = runtime_.consumerGeneration();
+    c.revision = packages_.revision();
+    c.view.availableMemory(platform_.available_memory);
+    const auto saved = settings_.find("role1");
+    if (saved != settings_.end())
+        c.current = saved->second;
+    auto error = loadChooserApp();
+    if (error == Error::ok && !chooserPage(SIZE_MAX))
+        error = Error::source_unavailable;
+    if (error != Error::ok)
+        closeChooser();
+    return error;
+}
+Error Core::previewClock() {
+    auto &c = *chooser_;
+    const auto &target = c.face().target;
+    const auto split = target.find('/');
+    const auto id = std::string_view(target).substr(split + 1);
+    Installed face;
+    File file;
+    Package package;
+    const auto error =
+        packages_.locate(std::string_view(target).substr(0, split), face, file, package);
+    if (error != Error::ok)
+        return error;
+    if (!std::any_of(face.manifest.components.begin(), face.manifest.components.end(),
+            [&](const auto &component) { return component.id == id && clockFace(component); }))
+        return Error::source_unavailable;
+    // No foreground host or input. Scripts can only contribute an isolated initial frame.
+    // Declarative values are populated from the preview's own declarations.
+    c.view.stop();
+    return c.view.launchValidated(
+        file, package, std::move(face.manifest), id, platform_.memory, platform_.capabilities);
+}
+Error Core::chooserInput(InputEvent event) {
+    if (!chooserValid()) {
+        closeChooser();
+        return Error::stale_handle;
+    }
+    auto &c = *chooser_;
+    if (event.kind == InputKind::focus_lost) {
+        closeChooser();
+        return Error::ok;
+    }
+    if (event.kind == InputKind::touch_cancel) {
+        navigationContact_.reset();
+        c.dirty = true;
+        return Error::ok;
+    }
+    if (event.kind == InputKind::touch_down && !navigationContact_) {
+        navigationContact_ =
+            NavigationContact{c.owner, event.at, event.value, event.x, event.y, event.pointer};
+        c.dirty = true;
+        return Error::ok;
+    }
+    if (!navigationContact_ || navigationContact_->pointer != event.pointer ||
+        (event.kind != InputKind::touch_up && event.kind != InputKind::touch_move))
+        return Error::ok;
+    auto &press = *navigationContact_;
+    if (event.at < press.at) {
+        navigationContact_.reset();
+        c.dirty = true;
+        return Error::invalid_argument;
+    }
+    const int dx = event.x - press.x, dy = event.y - press.y;
+    if (!press.moved && std::abs(dx) + std::abs(dy) > TapSlop)
+        press.moved = c.dirty = true;
+    if (event.kind != InputKind::touch_up)
+        return Error::ok;
+    auto action = faceAction(press.x, press.y);
+    const bool tap = !press.moved && (c.preview || action == faceAction(event.x, event.y));
+    navigationContact_.reset();
+    c.dirty = true;
+    if (c.preview) {
+        if (tap && loadChooserApp() != Error::ok)
+            closeChooser();
+        return Error::ok;
+    }
+    if (std::abs(dx) >= 44 && std::abs(dx) > 2 * std::abs(dy))
+        action = dx < 0 ? FaceAction::next : FaceAction::previous;
+    else if (!tap)
+        return Error::ok;
+    c.error = Error::ok;
+    size_t index = c.index;
+    switch (action) {
+    case FaceAction::back:
+        closeChooser();
+        return Error::ok;
+    case FaceAction::previous:
+        index = index ? index - 1 : c.count - 1;
+        break;
+    case FaceAction::next:
+        index = (index + 1) % c.count;
+        break;
+    case FaceAction::stock:
+        index = c.stock;
+        break;
+    case FaceAction::preview:
+        c.error = previewClock();
+        c.preview = c.error == Error::ok;
+        if (!c.preview && loadChooserApp() != Error::ok)
+            closeChooser();
+        return Error::ok;
+    case FaceAction::apply: {
+        if (c.face().target == c.current &&
+            (!settings_.contains("role1") || settings_.at("role1") == c.current) &&
+            c.current == runtime_.manifest().id + "/" + runtime_.component().id) {
+            closeChooser();
+            return Error::ok;
+        }
+        const auto previous = runtime_.manifest().id;
+        const auto component = runtime_.component().id;
+        const auto result = activateRole(Role::clock, c.face().target);
+        if (result == Error::ok) {
+            closeChooser();
+            return Error::ok;
+        }
+        c.error = result;
+        // A failed launch or settings write may have replaced the foreground already.
+        if (runtime_.consumerGeneration() != c.owner) {
+            Installed old;
+            if (packages_.locate(previous, old) != Error::ok ||
+                runtime_.launch(old, component, platform_.memory, platform_.capabilities) !=
+                    Error::ok)
+                activateRole(Role::clock);
+            c.owner = runtime_.consumerGeneration();
+        }
+        return Error::ok;
+    }
+    default:
+        return Error::ok;
+    }
+    if (!chooserPage(index))
+        closeChooser();
+    return Error::ok;
+}
+Error Core::chooserRender(FlintRender::Scene &scene) {
+    auto &c = *chooser_;
+    if (c.preview) {
+        Values values;
+        fillBindings(values, c.view, now(), false);
+        c.error = c.view.render(values, scene);
+        if (c.error == Error::ok)
+            return Error::ok;
+        if (loadChooserApp() != Error::ok) {
+            closeChooser();
+            return runtime_.render(bindings(), scene);
+        }
+    }
+    const bool ru = locale_.contains("language_code") && locale_.at("language_code") == "ru";
+    const auto &face = c.face();
+    const bool current = face.target == c.current;
+    const bool active = face.target == runtime_.manifest().id + "/" + runtime_.component().id &&
+        (!settings_.contains("role1") || settings_.at("role1") == c.current);
+    const auto split = face.target.find('/');
+    const auto detail = current ? (ru ? "Текущий" : "Current")
+        : c.index == c.stock
+        ? (ru ? "Штатный" : "Default")
+        : uiText(face.target.ends_with("/main") ? face.target.substr(0, split)
+                                                : face.target.substr(split + 1),
+              166);
+    const auto key = "error_" + std::to_string(unsigned(c.error));
+    const auto preview = c.error == Error::ok
+        ? (ru ? "Посмотреть" : "Preview")
+        : (locale_.contains(key) ? uiText(locale_.at(key)) : (ru ? "Недоступно" : "Unavailable"));
+    auto page = std::to_string(c.index + 1);
+    if (c.count < 100)
+        page += "/" + std::to_string(c.count);
+    Values labels{{"chooser.title", ru ? "Циферблаты" : "Watch faces"},
+        {"chooser.page", std::move(page)},
+        {"chooser.name", c.index == c.stock ? "FlinT Spark" : face.name},
+        {"chooser.detail", detail}, {"chooser.preview", preview},
+        {"chooser.default", ru ? "Штатный" : "Default"},
+        {"chooser.apply",
+            current && active ? (ru ? "Готово" : "Done") : (ru ? "Выбрать" : "Apply")}};
+    if (c.view.render(labels, scene) != Error::ok) {
+        closeChooser();
+        return runtime_.render(bindings(), scene);
+    }
+    for (unsigned i = 0; i < scene.count; ++i) {
+        auto &op = scene.ops[i];
+        const auto button = faceAction(op.x + op.w / 2, op.y + op.h / 2);
+        if (c.count == 1 && (button == FaceAction::previous || button == FaceAction::next) &&
+            op.kind == FlintRender::Bitmap)
+            op.color = 0xfff9;
+        if (navigationContact_ && !navigationContact_->moved &&
+            button == faceAction(navigationContact_->x, navigationContact_->y)) {
+            if (op.kind == FlintRender::Rounded)
+                op.color = 0xfffa;
+            else if (op.kind == FlintRender::Text && button == FaceAction::apply)
+                op.color = 0xfffc;
+        }
+    }
+    return Error::ok;
 }
 void Core::launchPreview(
     Installed &launcher, File &file, Package &package, Runtime::LauncherCode *prepare) {
@@ -51,9 +365,89 @@ void Core::loadPreview() {
         launcher.factory)
         launchPreview(launcher, file, package);
 }
+// Reserve only the top 28 pixels. Until intent is clear, keep a single down sample.
+// Horizontal drags and taps take the normal Apps / scripted watchface path.
+Error Core::clockInput(InputEvent event) {
+    if (event.generation != runtime_.generation())
+        return Error::stale_handle;
+    const auto owner = runtime_.consumerGeneration();
+    if (navigationContact_ && navigationContact_->owner != owner)
+        navigationContact_.reset();
+    if (quick_.pending == QuickAction::open) {
+        if (event.kind == InputKind::focus_lost || event.kind == InputKind::touch_cancel)
+            closeQuick();
+        if (event.kind != InputKind::focus_lost || !runtime_.scripted())
+            return Error::ok;
+        return runtime_.postInput(event);
+    }
+    if (event.kind == InputKind::touch_down && !navigationContact_ && event.y >= 0 &&
+        event.y < 28 && event.x >= 0 && event.x < 280 && runtime_.state() == State::active) {
+        const auto now = platform_.monotonic();
+        if (event.pointer > 15 || event.at > now)
+            return Error::invalid_argument;
+        navigationContact_ = NavigationContact{
+            owner, event.at ? event.at : now, event.value, event.x, event.y, event.pointer};
+        return Error::ok;
+    }
+    if (!navigationContact_ || navigationContact_->y >= 28)
+        return edgeInput(event);
+    const auto down = navigationContact_->down(event.generation);
+    if (event.kind == InputKind::focus_lost) {
+        navigationContact_.reset();
+        return runtime_.scripted() ? runtime_.postInput(event) : Error::ok;
+    }
+    const auto now = platform_.monotonic();
+    if (event.pointer > 15 || event.x < -320 || event.x > 640 || event.y < -320 || event.y > 640 ||
+        (event.at && (event.at < down.at || event.at > now)))
+        return Error::invalid_argument;
+    if (event.pointer != down.pointer || event.kind == InputKind::touch_down)
+        return Error::ok;
+    if (event.kind == InputKind::touch_cancel) {
+        navigationContact_.reset();
+        return Error::ok;
+    }
+    // A batch may span the hold deadline. Only earlier samples can cancel an
+    // elapsed hold, even when the host drains the batch before the next tick.
+    if (!event.at)
+        event.at = now;
+    const auto deadline = clockHoldDeadline();
+    if (deadline != UINT64_MAX && event.at >= deadline)
+        return openChooser();
+    const int dy = event.y - down.y, dx = std::abs(event.x - down.x);
+    navigationContact_->holdCancelled |= dx + std::abs(dy) > TapSlop;
+    if (dy >= 12 && dy > dx)
+        navigationContact_->moved = true;
+    if (navigationContact_->moved) {
+        if (event.kind == InputKind::touch_up) {
+            navigationContact_.reset();
+            if (dy >= 48 && dy * 2 >= dx * 3) {
+                quick_.owner = owner;
+                quick_.pending = QuickAction::open;
+                operationDirty_ = true;
+            }
+        }
+        return Error::ok;
+    }
+    if (event.kind == InputKind::touch_move && dx < 12 && std::abs(dy) < 12)
+        return Error::ok;
+    const auto holdCancelled = navigationContact_->holdCancelled;
+    navigationContact_.reset();
+    if (!(platform_.capabilities & CapTouchEvents))
+        return Error::ok;
+    // A scripted watchface must receive both samples or neither.
+    if (runtime_.scripted() && down.x < 244 && runtime_.inputs_.size() - runtime_.inputSize_ < 2)
+        return Error::quota_exceeded;
+    const auto error = edgeInput(down);
+    if (navigationContact_)
+        navigationContact_->holdCancelled = holdCancelled;
+    return error == Error::ok ? edgeInput(event) : error;
+}
 Error Core::edgeInput(InputEvent event) {
+    if (navigationContact_ && navigationContact_->owner != runtime_.consumerGeneration())
+        navigationContact_.reset();
     // Scripted faces own their controls outside the reserved right edge.
-    if (!edge_ && runtime_.scripted() && (event.kind != InputKind::touch_down || event.x < 244))
+    if (!edge_ && !chooser_ && !navigationContact_ && runtime_.scripted() &&
+        (event.kind != InputKind::touch_down || event.x < 244))
         return runtime_.postInput(event);
     if (event.generation != runtime_.generation())
         return Error::stale_handle;
@@ -69,11 +463,13 @@ Error Core::edgeInput(InputEvent event) {
     if (!edge_ && event.kind == InputKind::touch_down &&
         (event.x < 0 || event.x >= 280 || event.y < 0 || event.y >= 240))
         return Error::invalid_argument;
+    if (chooser_) {
+        event.at = at;
+        return chooserInput(event);
+    }
     auto start = event;
-    if (!edge_ && !runtime_.scripted()) {
-        // A static face has no conflicting controls. Wait for intent before loading Apps.
-        if (navigationContact_ && navigationContact_->owner != runtime_.consumerGeneration())
-            navigationContact_.reset();
+    if (!edge_) {
+        // Resolve the same press as a hold or a swipe before loading either screen.
         if (event.kind == InputKind::touch_cancel || event.kind == InputKind::focus_lost) {
             navigationContact_.reset();
             return Error::ok;
@@ -89,15 +485,24 @@ Error Core::edgeInput(InputEvent event) {
         constexpr int threshold = 12;
         const int left = navigationContact_->x - event.x;
         const int vertical = std::abs(event.y - navigationContact_->y);
+        if (at < navigationContact_->at) {
+            navigationContact_.reset();
+            return Error::invalid_argument;
+        }
+        const auto deadline = clockHoldDeadline();
+        if (deadline != UINT64_MAX && at >= deadline)
+            return openChooser();
+        navigationContact_->moved |= std::abs(left) + vertical > TapSlop;
         if (left < threshold || left <= vertical) {
-            if (event.kind == InputKind::touch_up || vertical >= threshold || left <= -threshold)
+            // Keep a reserved-edge press paired until release on a scripted face.
+            // Otherwise its controls would receive a release with no matching down.
+            if (event.kind == InputKind::touch_up ||
+                (!runtime_.scripted() && (vertical >= threshold || left <= -threshold)))
                 navigationContact_.reset();
             return Error::ok;
         }
         start = navigationContact_->down(event.generation);
         navigationContact_.reset();
-        if (at < start.at)
-            return Error::invalid_argument;
     }
     if (!edge_) {
         edge_.reset(new (std::nothrow) EdgeNavigation);
@@ -112,8 +517,7 @@ Error Core::edgeInput(InputEvent event) {
         edge_->previewCatalog = packages_.revision();
         edge_->owner = runtime_.consumerGeneration();
         // Keep gesture recognition, but skip loading and moving the preview in this mode.
-        const auto motion = settings_.find("reduce_motion");
-        edge_->instant = motion != settings_.end() && motion->second == "1";
+        edge_->instant = reducedMotion();
         if (!edge_->instant)
             loadPreview();
     }
@@ -254,6 +658,18 @@ void Core::finishEdge(uint64_t at) {
 }
 bool Core::edgeTick() {
     launcherHandoff_ = {};
+    if (chooser_) {
+        if (!chooserValid()) {
+            closeChooser();
+            return true;
+        }
+        const bool dirty = chooser_->dirty;
+        chooser_->dirty = false;
+        return dirty;
+    }
+    const auto deadline = clockHoldDeadline();
+    if (deadline != UINT64_MAX && platform_.monotonic() >= deadline)
+        return openChooser() == Error::ok;
     if (!edge_)
         return false;
     if (runtime_.consumerGeneration() != edge_->owner || runtime_.state() != State::active) {

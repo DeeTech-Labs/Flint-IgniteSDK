@@ -1,3 +1,4 @@
+#include "spark_screen.h"
 #include <filesystem>
 #include <flint/core.h>
 #include <fstream>
@@ -12,7 +13,7 @@ using namespace flint;
             return 1;                                                                              \
         }                                                                                          \
     } while (false)
-static bool image(Core &core, const std::filesystem::path &path) {
+static bool image(Core &core, const std::filesystem::path &path, bool sliding = false) {
     FlintRender::Scene scene;
     const auto err = core.scene(scene);
     if (err != Error::ok) {
@@ -22,6 +23,9 @@ static bool image(Core &core, const std::filesystem::path &path) {
     std::vector<uint16_t> pixels(280 * 240);
     FlintRender::Canvas canvas(pixels.data(), 280, 240);
     core.paint(scene, canvas);
+    // The horizontal transition intentionally moves whole screens past the panel edges.
+    if (!sliding && !clearSparkCorners(canvas, scene.ops[0].color))
+        return false;
     std::ofstream file(path, std::ios::binary);
     file << "P6\n280 240\n255\n";
     for (auto c : pixels) {
@@ -373,15 +377,15 @@ int main(int argc, char **argv) {
     CHECK(core.runtime().manifest().id == "system.clock");
     CHECK(touch(InputKind::touch_down, 268, 120));
     CHECK(touch(InputKind::touch_move, 190, 120));
-    CHECK(image(core, output / "edge-01.ppm"));
+    CHECK(image(core, output / "edge-01.ppm", true));
     CHECK(core.runtime().manifest().id == "system.clock");
     CHECK(touch(InputKind::touch_down, 50, 90, 1)); // A second pointer cannot take over.
     CHECK(touch(InputKind::touch_move, 90, 120));
-    CHECK(image(core, output / "edge-02.ppm"));
+    CHECK(image(core, output / "edge-02.ppm", true));
     CHECK(touch(InputKind::touch_up, 90, 120));
     for (int i = 0; i < 12; ++i) {
         frames(1);
-        CHECK(image(core, output / ("edge-settle-0" + std::to_string(i) + ".ppm")));
+        CHECK(image(core, output / ("edge-settle-0" + std::to_string(i) + ".ppm"), true));
     }
     CHECK(core.runtime().manifest().id == "system.launcher");
     CHECK(image(core, output / "apps.ppm"));
@@ -395,14 +399,23 @@ int main(int argc, char **argv) {
         CHECK(image(core, output / ("apps-inertia-" + std::to_string(i) + ".ppm")));
     }
     CHECK(core.runtime().manifest().id == "system.launcher");
-    const auto before = position(core, 124, 82);
+    const auto before = position(core, 124, 80);
     CHECK(touch(InputKind::touch_down, 70, 120));
-    CHECK(position(core, 124, 82) == before); // Regrab cannot jump the list.
+    CHECK(position(core, 124, 80) == before); // Regrab cannot jump the list.
     CHECK(touch(InputKind::touch_cancel, 70, 120));
     frames(20);
-    // Header back target is 56x56.
-    CHECK(touch(InputKind::touch_down, 24, 24));
-    CHECK(touch(InputKind::touch_up, 24, 24));
+    CHECK(before != -9999);
+    // The margin below the list cannot launch a partially visible row.
+    CHECK(touch(InputKind::touch_down, 70, 222));
+    CHECK(touch(InputKind::touch_up, 70, 222));
+    CHECK(core.runtime().manifest().id == "system.launcher");
+    // The 58x56 header target extends beyond the painted circle.
+    CHECK(touch(InputKind::touch_down, 57, 55));
+    CHECK(image(core, output / "apps-back-pressed.ppm"));
+    CHECK(touch(InputKind::touch_up, 58, 55));
+    CHECK(core.runtime().manifest().id == "system.launcher");
+    CHECK(touch(InputKind::touch_down, 57, 55));
+    CHECK(touch(InputKind::touch_up, 57, 55));
     CHECK(core.runtime().manifest().id == "system.clock");
     // A short edge swipe cancels. No application launch occurs on pointer-down.
     CHECK(touch(InputKind::touch_down, 268, 120));
@@ -447,7 +460,8 @@ int main(int argc, char **argv) {
         return true;
     });
     CHECK(settingsIndex != UINT32_MAX);
-    CHECK(core.postInput({InputKind::rotate, int32_t(settingsIndex), core.runtime().generation()}) == Error::ok);
+    CHECK(core.postInput({InputKind::rotate, int32_t(settingsIndex),
+              core.runtime().generation()}) == Error::ok);
     core.tick();
     frames(20);
     FlintRender::Scene apps;

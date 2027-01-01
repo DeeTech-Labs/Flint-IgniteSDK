@@ -4,6 +4,8 @@
 
 [Spark screens, gestures and layout](UI-LAYOUT.md) covers navigation, settings, services, rounded corners and text placement.
 
+[Alarms](ALARMS.md) covers local schedules, weekdays, snooze and system alerts.
+
 [Spark Calendar](CALENDAR.md) covers month navigation, today’s date and time synchronization.
 
 SDK owns shared API/permission/format documentation; OS owns firmware and hardware,

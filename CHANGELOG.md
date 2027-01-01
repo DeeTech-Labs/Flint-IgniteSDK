@@ -6,13 +6,21 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Reject theme and locale values that exceed the runtime entry, byte or section limits during package compilation.
+- Shorten the Spark watch face preview action in both languages. Preview errors still replace the action label.
+- Use touch timestamps to open the Spark watch face chooser after a 600 ms hold even when a later swipe reaches Core before a delayed tick.
+- Show inactive Timer controls at both duration limits. Use Spark theme colors and consistent press feedback in Timer, Calculator and Calendar, and align Stopwatch actions with their touch targets.
+- Keep scrolling Apps tiles clear of Spark’s rounded corners and exclude the lower margin from taps. Align the alarm editor and watchface chooser with the system header and button grid.
 - Keep all five Spark guides usable after relocation by installing the projects, previews and both font licenses with the SDK.
+- Keep pairing and package prompts in control when an alarm interrupts a Spark gesture. Resume a live alert as soon as the prompt closes and discard interrupted touches.
 - Find bundled preview packages when launching `ignite-run` directly through PATH.
 - Resolve system temporary directory aliases for automatic scenario storage. Explicit `--storage` paths still reject symbolic links.
 - Isolate VS Code previews from saved packages. Build verifies package identity and rejects links before replacing an output. Enable the Ignite schema per project to keep unrelated JSON projects in mixed workspaces independent.
 - Find the installed validator and simulator next to the actual CLI script when invoking `ignite` through a symbolic link.
+- Recalculate pending local alarms after time zone and clock corrections, including a wrong year, and suppress repeat alerts on processed dates across restarts. The unreleased alarm file changes from `FLA1` to `FLA2`. [Back up and recreate development alarms](docs/en/ALARMS.md#integration) when upgrading.
 - Keep Spark running when the Python Companion client reopens its built-in USB Serial/JTAG port on Linux. The client no longer pulses the reset lines during connection.
 - Preview declarative apps and watchfaces with `ignite run`, including the project from `ignite init`. Select a component, initial time and English or Russian locale. The SDK ships the preview theme and locale packages alongside `ignite-run`. Synthetic frame presses remain limited to Lua.
+- Skip one-second alarm retries while waiting for valid time on adapters that set [`Platform::rtc_wakes_core`](docs/en/ALARMS.md#integration). Other adapters keep the existing schedule. Rebuild C++ consumers with the updated header.
 - Keep the clock unset on RTC-equipped devices until a valid reading or synchronization arrives. Report the source in diagnostics and apply small manual brightness changes exactly.
 - Validate a rollback target and stage its reference before changing permissions or stopping an app. Reload the selected theme and locale after rollback. Report failed factory role activation or rendering during recovery.
 - Discard corrupt and explicitly cancelled uploads while retaining interrupted transfers for resume. A retry of a rejected transfer starts at byte zero.
@@ -38,6 +46,12 @@ The format follows Keep a Changelog.
 - Keep revocation denied in RAM if durable persistence fails, suppress pending readings after revoke, and distinguish saved output policy from failed hardware acknowledgement.
 
 ### Added
+- Ship the matching factory packages, system sources and localized Spark screen captures in the installed SDK. Lua-free installations include only declarative factory packages.
+- Add a [Spark UI overview](docs/spark-ui.png) at native resolution and print density, with [layout and host checks](docs/en/UI-LAYOUT.md) for screen clearance, press feedback and touch targets.
+- Schedule up to three [local alarms](docs/en/ALARMS.md) with weekday repeats, five-minute snooze and mute-aware alerts across apps. Rebuild Core and factory packages together. Consumers with explicit source lists must add `src/core_alarms.cpp`.
+- Hold the Spark clock to browse installed clock faces, preview them full-screen, save a selection or return to the built-in face. The chooser works on touch-enabled builds with or without Lua.
+- Swipe down from the top of a Spark watchface to adjust brightness, toggle silent mode or open Settings. The quick panel works without Lua and disables controls that the host cannot provide. Rebuild the factory packages together with Core.
+- OS adapters can read the current reduced motion preference with `Core::reducedMotion()` on the Core owner thread.
 - Install prebuilt Spark packages under `share/FlintIgniteSDK/examples/` for eight watchfaces and, in Lua builds, four apps.
 - Compare generated OS and Flare factory directories with `tools/compare_factory.py`. The report identifies missing, unexpected, corrupt and byte-different packages.
   Both copies must pass the SDK header checks even when their bytes and checksums agree.
@@ -65,6 +79,7 @@ The format follows Keep a Changelog.
 - Regression coverage for malformed images, clipping, theme/cache invalidation, large catalogs, touch and generation isolation.
 
 ### Changed
+- Group installed watch faces in one Watch faces app. Open it from Apps or hold the current face. Installing another face no longer adds a separate launcher tile. Rebuild the factory partition alongside Core.
 - Project builds now write only the package, preventing image previews from overwriting unrelated files. Remove `resources[].preview` from `project.json` and use [`flim.py --preview`](docs/en/FLIM.md) separately. The compiler and editor schema reject the removed field.
 - Breaking change for simulator users with persistent storage. `ignite run` and `ignite-run` create a dedicated `.ignite-simulator` directory under the selected storage path. Existing files at the parent level are left untouched. Start a new simulation to initialize fresh state. See [simulator storage](docs/en/SDK.md).
 - Shorten the slide from Clock to Apps and request frames every 18 ms during settling. Reuse up to 8 KiB of locally compiled launcher code from the idle preview and buffer factory reads. Each opening still validates the package and starts a fresh Lua VM.

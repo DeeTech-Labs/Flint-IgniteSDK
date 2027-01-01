@@ -95,27 +95,25 @@ void Core::prepareLauncher(
             onPackage(installed);
         const auto &manifest = installed.manifest;
         for (const auto &component : manifest.components) {
-            // The legacy text binding also lists the launcher itself.
-            if (rebuild && !summaryFull &&
-                (component.type == Component::app || component.type == Component::watchface) &&
-                manifest.id != "system.boot" && manifest.id != "system.operations" &&
-                manifest.id != "system.status") {
+            if (!launcherApp(installed, component))
+                continue;
+            if (rebuild && !summaryFull) {
                 summaryFull = launcher_.size() + manifest.name.size() >= 170;
                 if (!summaryFull)
                     launcher_ += manifest.name + "  ";
             }
-            if (!launcherApp(installed, component))
-                continue;
             if (index >= first && index - first < launcherRows_.size()) {
                 auto &item = launcherRows_[index - first];
                 item.name = manifest.name;
                 item.target = manifest.id + "/" + component.id;
                 item.label = nullptr;
                 if (installed.factory) {
-                    if (component.role == Role::clock)
-                        item.label = "clock";
+                    if (manifest.id == "system.watchfaces")
+                        item.label = "watchfaces";
                     else if (component.role == Role::settings)
                         item.label = "settings";
+                    else if (manifest.id == "system.alarms")
+                        item.label = "alarms";
                     else if (manifest.id == "system.services")
                         item.label = "services";
                 }
@@ -152,6 +150,22 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
             return allowed;
         if (service == AppService::beep && authorize(host, "audio.background") != Error::ok)
             return Error::permission_denied;
+    }
+    const bool alarmReadRequest = service == AppService::settings && key.starts_with("alarm.");
+    if (alarmReadRequest || (service == AppService::system_action && value.starts_with("alarm."))) {
+        if (&host != &foregroundBinding_ || manifest.id != "system.alarms" ||
+            runtime_.component().id != "main")
+            return Error::permission_denied;
+        const auto owner = caller(host);
+        if (!owner.system || (!alarmReadRequest && !owner.active))
+            return Error::permission_denied;
+        if (alarmReadRequest)
+            return alarmRead(key, reply);
+        // Runtime already checked ui.navigation and focused release. Only the trusted
+        // local editor can change the schedule, never a package claiming a role.
+        if (presentation_ || install_ || !pendingUiAction_.empty() || ringing_)
+            return Error::invalid_state;
+        return alarmEdit(value);
     }
     if (service == AppService::beep || service == AppService::brightness) {
         unsigned first{}, second{};
@@ -222,7 +236,7 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
             if (label != locale_.end())
                 result = label->second;
         }
-        result = uiText(std::move(result), 114);
+        result = uiText(std::move(result), 122);
         if (row) {
             const auto limit = MaxAppString - item.target.size() - 4;
             if (result.size() > limit) {
@@ -325,9 +339,13 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
     const auto found = values->find(key);
     return found == values->end() ? Error::source_unavailable : reply.assign(found->second);
 }
+static bool systemClock(const Runtime &source) {
+    return source.component().type == Component::watchface &&
+        source.component().role == Role::clock && source.manifest().id == "system.clock" &&
+        source.component().id == "main";
+}
 bool Core::isSystemClock() const {
-    return runtime_.component().type == Component::watchface &&
-        runtime_.manifest().id == "system.clock" && runtime_.component().id == "main";
+    return systemClock(runtime_);
 }
 static constexpr std::array<unsigned, 5> ScreenTimeouts{5, 10, 15, 30, 60};
 static constexpr unsigned DefaultScreenTimeout = 15;
@@ -347,6 +365,10 @@ unsigned Core::screenTimeoutSeconds() const {
     const auto seconds = it == settings_.end() ? 0 : parseScreenTimeout(it->second);
     return seconds ? seconds : DefaultScreenTimeout;
 }
+bool Core::reducedMotion() const {
+    const auto it = settings_.find("reduce_motion");
+    return it != settings_.end() && it->second == "1";
+}
 unsigned Core::nextScreenTimeout() const {
     const auto current = screenTimeoutSeconds();
     for (const auto seconds : ScreenTimeouts)
@@ -355,18 +377,21 @@ unsigned Core::nextScreenTimeout() const {
     return ScreenTimeouts.front();
 }
 bool Core::clockShowsSeconds() const {
-    if (presentation_ || runtime_.state() != State::active || !isSystemClock())
+    if (presentation_ || runtime_.state() != State::active)
+        return false;
+    if (!systemClock(chooser_ ? chooser_->view : runtime_))
         return false;
     const auto it = settings_.find("show_seconds");
     return it != settings_.end() && it->second == "1";
 }
 uint64_t Core::nextWake() const {
     const auto at = platform_.monotonic();
-    if (!pendingUiAction_.empty() || install_ || operationDirty_ || (edge_ && edge_->dirty) ||
-        !events_.empty())
+    if ((chooser_ && chooser_->dirty) || !pendingUiAction_.empty() || install_ || operationDirty_ ||
+        (edge_ && edge_->dirty) || !events_.empty())
         return at;
-    auto next = std::min({runtime_.nextWake(), sensors_.nextWake(foregroundBinding_.key),
-        backgroundNextWake(), systemNext_, nextEpochSave_, startupUntil_, operationUntil_});
+    auto next = std::min({clockHoldDeadline(), runtime_.nextWake(),
+        sensors_.nextWake(foregroundBinding_.key), backgroundNextWake(), systemNext_, alarmNext_,
+        nextEpochSave_, startupUntil_, operationUntil_});
     // Backend conversion/sampling deadlines must wake an otherwise idle Core. Do not use
     // Broker's combined wake here: a throttled service's pending event must wait for tokens.
     if (platform_.sensors)
@@ -561,6 +586,11 @@ Error Core::begin() {
         muteError_ = platform_.mute_apply(
             settings_.contains("audio_muted") && settings_.at("audio_muted") == "1");
     systemTick(platform_.monotonic());
+    alarmStorage_ = loadAlarms();
+    alarmReadOnly_ = alarmStorage_ != Error::ok;
+    if (std::any_of(
+            alarms_.begin(), alarms_.end(), [](const auto &a) { return a.day || a.snoozeUtc; }))
+        alarmNext_ = 0;
     backgroundBegin();
     // Use the launcher's full pass to index factory providers before choosing the
     // initial roles. Configured services still share the first tick's catalog pass.
@@ -644,7 +674,10 @@ Error Core::activateRole(Role role, std::string_view selection) {
                 const auto full = installed.manifest.id + "/" + component.id;
                 const bool choose = pass == 0 ? !selected.empty() && full == selected
                                               : installed.factory && component.role == role;
-                if (!choose || (installed.path == triedPath && component.id == triedComponent)) {
+                if (!choose ||
+                    (role == Role::clock &&
+                        (component.role != role || component.type != Component::watchface)) ||
+                    (installed.path == triedPath && component.id == triedComponent)) {
                     continue;
                 }
                 Values candidate;
@@ -653,6 +686,13 @@ Error Core::activateRole(Role role, std::string_view selection) {
                 } else {
                     result = runtime_.launch(
                         installed, component.id, platform_.memory, platform_.capabilities);
+                }
+                // Validate the first actual frame before committing a local clock change.
+                if (result == Error::ok && role == Role::clock && !selection.empty() && chooser_) {
+                    std::unique_ptr<FlintRender::Scene> frame(
+                        new (std::nothrow) FlintRender::Scene);
+                    result =
+                        frame ? runtime_.render(bindings(), *frame) : Error::resource_exhausted;
                 }
                 if (result == Error::ok) {
                     if (!selection.empty()) {
@@ -681,6 +721,10 @@ Error Core::activateRole(Role role, std::string_view selection) {
 }
 
 Error Core::launch(std::string_view id, std::string_view component) {
+    // The factory chooser uses a separate view so Back restores the caller and its scroll
+    // position. A hold on a face enters the very same view.
+    if (id == "system.watchfaces" && component == "main")
+        return openChooser();
     Installed p;
     File file;
     Package package;
@@ -706,7 +750,8 @@ Error Core::launch(std::string_view id, std::string_view component) {
         notice("app_error", std::string(id), "error_" + std::to_string(unsigned(result)));
     }
     if (result == Error::ok) {
-        if (notice_ && noticeKey_ != "pairing") {
+        closeQuick();
+        if (notice_ && noticeKey_ != "pairing" && !alarmVisible()) {
             presentation_.reset();
             operationUntil_ = UINT64_MAX;
             operationDirty_ = true;
@@ -980,6 +1025,7 @@ bool Core::tick() {
         companion_.valid = false;
         events_.post({2, 0, runtime_.generation()});
     }
+    alarmTick(platform_.monotonic());
     const bool operationDirty = operationTick();
     const bool edgeDirty = edgeTick();
     bool dirty = logicDirty || operationDirty || edgeDirty;
@@ -1016,9 +1062,12 @@ const Values &Core::bindings() {
     bindingsMinute_ = minute;
     bindingsCatalog_ = packages_.revision();
     bindingsMetrics_ = metrics;
-    auto &values = bindings_;
-    values.clear();
-    const auto &permissions = runtime_.component().permissions;
+    bindings_.clear();
+    fillBindings(bindings_, runtime_, epoch, metrics);
+    return bindings_;
+}
+void Core::fillBindings(Values &values, const Runtime &source, uint64_t epoch, bool metrics) {
+    const auto &permissions = source.component().permissions;
     const auto declares = [&](std::string_view permission) {
         return std::any_of(permissions.begin(), permissions.end(),
             [&](const Declaration &d) { return d.permission == permission; });
@@ -1049,7 +1098,7 @@ const Values &Core::bindings() {
                 localized == locale_.end() ? std::string_view("Sync time in Flare")
                                            : std::string_view(localized->second));
         }
-        if (isSystemClock()) {
+        if (systemClock(source)) {
             // The existing time.read binding remains HH:MM for every consumer.
             const bool seconds = clockShowsSeconds();
             const auto &time = values.at("time.read");
@@ -1078,7 +1127,6 @@ const Values &Core::bindings() {
         snprintf(b, sizeof(b), "CPU %.1f%%  RAM %.1f%%", companion_.cpu, companion_.ram);
         values.emplace("companion.pc.metrics", b);
     }
-    return values;
 }
 struct IconStyle {
     bool themed, dark;
@@ -1091,9 +1139,9 @@ static IconStyle iconStyle(const Values &theme) {
 bool Core::launcherIdle() const {
     if (launcherFirst_ || !platform_.read_only_factory || !platform_.system_ui ||
         !packages_.catalogIndexed() || launcherCatalog_ != packages_.revision() || presentation_ ||
-        install_ || edge_ || navigationContact_ || !events_.empty() || !pendingUiAction_.empty() ||
-        runtime_.state() != State::active || bindingsRuntime_ != runtime_.generation() ||
-        !isSystemClock())
+        install_ || edge_ || chooser_ || navigationContact_ || !events_.empty() ||
+        !pendingUiAction_.empty() || runtime_.state() != State::active ||
+        bindingsRuntime_ != runtime_.generation() || !isSystemClock())
         return false;
     return !platform_.available_memory ||
         platform_.available_memory().internal_bytes >= platform_.memory.internal_bytes;
@@ -1110,8 +1158,7 @@ bool Core::prewarmLauncherPreview(bool (*inputPending)()) {
     if ((previewAttempt_ == packages_.revision() && !previewRetry_) || bindingsDirty_ ||
         bindingsCatalog_ != packages_.revision())
         return false;
-    const auto motion = settings_.find("reduce_motion");
-    if ((motion != settings_.end() && motion->second == "1") || !launcherIdle())
+    if (reducedMotion() || !launcherIdle())
         return false;
     const bool firstAttempt = previewAttempt_ != packages_.revision();
     previewAttempt_ = packages_.revision();
@@ -1154,10 +1201,17 @@ bool Core::prewarmLauncherPreview(bool (*inputPending)()) {
 }
 Error Core::scene(FlintRender::Scene &scene) {
     TimingScope timing(platform_.microseconds, sceneTiming_);
+    if (chooser_ && !chooserValid())
+        closeChooser();
+    if (quick_.owner &&
+        (runtime_.consumerGeneration() != quick_.owner || runtime_.state() != State::active))
+        closeQuick();
     auto error = presentation_ ? operationRender(scene)
+        : chooser_             ? chooserRender(scene)
         : edge_                ? edgeRender(scene)
                                : runtime_.render(bindings(), scene);
     if (error != Error::ok && presentation_) {
+        closeQuick();
         presentation_.reset();
         operationUntil_ = UINT64_MAX;
         error = runtime_.render(bindings(), scene);
@@ -1195,8 +1249,9 @@ Error Core::scene(FlintRender::Scene &scene) {
         } else if (!iconsPrepared &&
             (scene.ops[i].kind == FlintRender::ResourceImage ||
                 (scene.ops[i].kind == FlintRender::Text && scene.ops[i].font >= 4))) {
-            // Catalog generations already incorporate the runtime generation.
-            scene.resourceRevision = runtime_.generation();
+            // Temporary previews own a separate generation sequence from the foreground.
+            scene.resourceRevision =
+                chooser_ ? ~chooser_->view.generation() : runtime_.generation();
         }
         auto &color = scene.ops[i].color;
         const char *key = color == 0xfffd ? "background"
@@ -1227,14 +1282,17 @@ Error Core::scene(FlintRender::Scene &scene) {
     }
     return Error::ok;
 }
+Runtime &Core::drawingRuntime() {
+    return chooser_ && chooser_->preview ? chooser_->view : runtime_;
+}
 void Core::paint(const FlintRender::Scene &scene, FlintRender::Canvas &canvas) {
     TimingScope timing(platform_.microseconds, paintTiming_);
     FlintRender::resourceContext = this;
     FlintRender::resourceMetrics = [](void *context, unsigned font, uint32_t cp) {
-        return static_cast<Core *>(context)->runtime_.resources().metrics(font, cp);
+        return static_cast<Core *>(context)->drawingRuntime().resources().metrics(font, cp);
     };
     FlintRender::resourceGlyph = [](void *context, unsigned font, uint32_t cp) {
-        return static_cast<Core *>(context)->runtime_.resources().glyph(font, cp);
+        return static_cast<Core *>(context)->drawingRuntime().resources().glyph(font, cp);
     };
     FlintRender::resourceImage = [](void *context, FlintRender::Canvas &c,
                                      const FlintRender::Op &op) {
@@ -1245,7 +1303,7 @@ void Core::paint(const FlintRender::Scene &scene, FlintRender::Canvas &canvas) {
                     core.runtime_.generation(), style.themed, style.dark))
                 core.events_.post({4, 0, core.runtime_.generation()});
         } else
-            core.runtime_.resources().image(c, op);
+            core.drawingRuntime().resources().image(c, op);
     };
     FlintRender::render(scene, canvas);
     FlintRender::resourceContext = nullptr;
@@ -1535,6 +1593,8 @@ Frame Core::handle(const Frame &request, Session &session) {
             values["install_steps"] = std::to_string(installSteps_);
             values["install_active"] = install_ ? "1" : "0";
             values["install_publishing"] = install_ && install_->publishing() ? "1" : "0";
+            values["alarm_storage_error"] = std::to_string(unsigned(alarmStorage_));
+            values["alarm_audio_error"] = std::to_string(unsigned(alarmAudio_));
             values["epoch_durable_writes"] = std::to_string(epochWrites_);
             values["epoch_write_errors"] = std::to_string(epochWriteErrors_);
             values["time_source"] = trustedTimeSet_ ? "companion"
@@ -1879,6 +1939,8 @@ Frame Core::handle(const Frame &request, Session &session) {
                 epochFailures_ = 0;
                 lastSave_ = base_;
                 trustedTimeSet_ = true;
+                alarmNext_ = 0;
+                bindingsDirty_ = true;
                 nextEpochSave_ =
                     platform_.rtc_read || base_ > UINT64_MAX - 60000 ? UINT64_MAX : base_ + 60000;
                 if (platform_.rtc_set) {
@@ -1985,6 +2047,10 @@ Frame Core::handle(const Frame &request, Session &session) {
             error = persistSettings();
             if (error != Error::ok)
                 settings_ = std::move(old);
+            else {
+                alarmNext_ = 0;
+                bindingsDirty_ = true;
+            }
             break;
         }
         case Method::permissions_get: {

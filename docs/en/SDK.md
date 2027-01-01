@@ -13,6 +13,13 @@ Repository: https://github.com/DeeTech-Labs/Flint-IgniteSDK
 
 ## Build and install
 
+The install prefix contains system sources under `share/FlintIgniteSDK/system`
+and freshly built packages under `share/FlintIgniteSDK/factory`. Lua builds
+include the [alarm editor](ALARMS.md). Without Lua, only declarative packages
+are installed. The [face chooser](WATCHFACES.md), [quick settings](UI-LAYOUT.md)
+and previously scheduled alerts remain available. Ordinary simulator previews
+use a separate set of providers with the theme and two locales.
+
 Requires CMake3.21+, C/C++20, Python3.11+ and Pillow in the selected interpreter
 before configure, including factory generation without tests. Lua 5.4.9 is vendored with its upstream
 license and verified archive digest; builds do not download an interpreter.
@@ -80,6 +87,8 @@ directory with the factory theme and both locales.
   time and locale behavior.
 
 ## Package contents and CI limits
+
+A theme or locale component can provide up to 64 entries in `values`. Each key must contain 1–64 UTF-8 bytes and each value 0–192 bytes. The complete encoded section, including the count and length fields, must fit in 4096 bytes. The compiler enforces byte limits after encoding.
 
 Run `ignite inspect` to validate a snapshot with `ignite-check` and read the index after validation succeeds. The installed CLI finds the validator next to the script. In a checkout, specify its path with `--validator`. Lua packages require a Lua-enabled validator.
 
@@ -320,7 +329,7 @@ Host compilation supports `components[].logic.includes`: at most eight relative 
 
 In [factory Settings](UI-LAYOUT.md), the `screen_timeout` action selects the next idle interval. In an authenticated, compatible session, `settings_get` returns `screen_timeout_s` and `settings_set` accepts only the strings `5`, `10`, `15`, `30` or `60` for that key. Other values return `invalid_argument`. A failed write (`io_error`) preserves the previous interval and all other settings. If the key is missing or invalid at startup, Core uses 15 seconds.
 
-The OS adapter calls `unsigned Core::screenTimeoutSeconds() const` on the Core owner thread after `begin()`. It reads the current interval from memory. The OS tracks inactivity and controls the display.
+The OS adapter calls `unsigned Core::screenTimeoutSeconds() const` on the Core owner thread after `begin()`. It reads the current interval from memory. On the same thread, `bool Core::reducedMotion() const` returns `true` when `reduce_motion=1` without a Companion request. The OS tracks inactivity and controls the display.
 
 Persistent `show_seconds` and `reduce_motion` accept `0` or `1` via `settings_get/settings_set`. Both default to `0`. Seconds apply to the built-in clock. Reduced motion opens Apps on release without a sliding panel, disables scroll inertia and overscroll, and shows the boot mark immediately. Flare Preview and physical controllers need corresponding event adapters; SDK host tests inject events directly through Core.
 
@@ -328,7 +337,7 @@ Persistent `show_seconds` and `reduce_motion` accept `0` or `1` via `settings_ge
 
 See [FLIM.md](FLIM.md) for FLIM v2, FLM3 manifest resources, theme selection, converter commands and bounded memory. Example: `examples/icons/project.json`. `ignite.catalog(index)` returns `name, target, error`; the placeholder symbol is removed. `catalog_icon` nodes support `ignite.set(node, "catalog", index)`. All consumers and packages require revision `0x20261115`.
 
-[Clock, Settings and Services](UI-LAYOUT.md) include colour INDEX8 icons and separate A4 masks. Source PNGs live in [system/assets/](../../system/assets/). Run `python tools/build_system_icons.py` to generate six PNGs in `build/generated/system-icons/`. Review the results and copy the selected files into `system/assets/`, then rebuild the packages with `python tools/build_system.py`. Both tools run on a host with Pillow.
+[Clock, Settings and Services](UI-LAYOUT.md) and [Alarms](ALARMS.md) include colour INDEX8 icons and separate A4 masks. Source PNGs live in [system/assets/](../../system/assets/). Run `python tools/build_system_icons.py` to generate six PNGs for Clock, Settings and Services in `build/generated/system-icons/`. Review the results and copy the selected files into `system/assets/`, then rebuild the packages with `python tools/build_system.py`. Both tools run on a host with Pillow.
 
 Read-only numeric `utc_offset_minutes` under `system.settings.read` provides a typed UTC value; the original string `utc_offset` remains available.
 

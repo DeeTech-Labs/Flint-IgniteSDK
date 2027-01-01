@@ -74,6 +74,7 @@ static void checkScreenTimeout(const std::string &root, const Platform &platform
     };
     constexpr auto key = "screen_timeout_s";
     CHECK(core.screenTimeoutSeconds() == 15 && get(core).at(key) == "15");
+    CHECK(!core.reducedMotion() && get(core).at("reduce_motion") == "0");
     for (auto session : {Session{false, true, 124}, Session{true, false, 125}}) {
         const auto expected =
             session.authenticated ? Error::incompatible_contract : Error::permission_denied;
@@ -87,11 +88,14 @@ static void checkScreenTimeout(const std::string &root, const Platform &platform
         CHECK(set(key, value, owner) == Error::ok);
         CHECK(core.screenTimeoutSeconds() == seconds && get(core).at(key) == value);
     }
+    CHECK(set("reduce_motion", "1", owner) == Error::ok);
+    CHECK(set("reduce_motion", "2", owner) == Error::invalid_argument);
     allocations = 0;
     trackAllocations = true;
     const auto seconds = core.screenTimeoutSeconds();
+    const bool reduced = core.reducedMotion();
     trackAllocations = false;
-    CHECK(seconds == 60 && allocations == 0);
+    CHECK(seconds == 60 && reduced && allocations == 0);
 
     const auto saved = file(path);
     CHECK(!saved.empty());
@@ -102,12 +106,19 @@ static void checkScreenTimeout(const std::string &root, const Platform &platform
     CHECK(core.screenTimeoutSeconds() == 60 && file(path) == saved);
     CHECK(fs::create_directory(path + ".tmp"));
     CHECK(set(key, "10", owner) == Error::io_error);
+    CHECK(set("reduce_motion", "0", owner) == Error::io_error);
+    CHECK(core.reducedMotion());
     CHECK(fs::remove(path + ".tmp"));
     CHECK(core.screenTimeoutSeconds() == 60 && get(core).at(key) == "60");
     CHECK(file(path) == saved);
     Core restored(store, factory, platform);
     CHECK(restored.begin() == Error::ok && restored.screenTimeoutSeconds() == 60);
     CHECK(get(restored).at("utc_offset") == "-345");
+    CHECK(restored.reducedMotion() && get(restored).at("reduce_motion") == "1");
+    CHECK(set("reduce_motion", "0", owner) == Error::ok);
+    CHECK(!core.reducedMotion());
+    Core disabled(store, factory, platform);
+    CHECK(disabled.begin() == Error::ok && !disabled.reducedMotion());
 
     // Reject a noncanonical stored value independently of the other settings.
     Writer malformed;
@@ -446,7 +457,7 @@ int main(int argc, char **argv) {
     Core core(root + "/store", root + "/factory", platform);
     CHECK(core.begin() == Error::ok);
     CHECK(core.runtime().manifest().id == "system.clock");
-    CHECK(core.packages().list().size() == 9);
+    CHECK(core.packages().list().size() == 11);
     Session session{true, false, 7};
     uint32_t sequence = 0;
     auto request = [&](Method method, Bytes data = Bytes{}, Bytes *result = nullptr) {
@@ -536,13 +547,13 @@ int main(int argc, char **argv) {
     CHECK(chunk(v1, 101, 10) == Error::invalid_argument);
     CHECK(chunk(v1, 100, v1.size() - 100) == Error::ok);
     CHECK(request(Method::install_commit) == Error::ok);
-    CHECK(core.packages().list().size() == 10);
+    CHECK(core.packages().list().size() == 12);
     lowMemory = true;
     CHECK(core.launch("test.monitor", "main") == Error::resource_exhausted);
     CHECK(core.runtime().manifest().id == "system.clock");
-    CHECK(core.packages().list().size() == 10);
+    CHECK(core.packages().list().size() == 12);
     CHECK(core.packages().begin() == Error::ok);
-    CHECK(core.packages().list().size() == 10);
+    CHECK(core.packages().list().size() == 12);
     lowMemory = false;
     CHECK(core.launch("test.monitor", "main") == Error::ok);
     CHECK(core.scene(scene) == Error::ok);
@@ -679,9 +690,11 @@ int main(int argc, char **argv) {
     CHECK(current.manifest.version == 2);
     CHECK(core.scene(scene) == Error::ok);
     CHECK(text(scene).find("CPU") == std::string::npos);
+    CHECK(core.packages().locate("system.clock", current) == Error::ok && current.factory);
+    const auto factoryClock = file(current.path);
     CHECK(install(root + "/spoof.ignit") == Error::permission_denied);
     CHECK(core.packages().locate("system.clock", current) == Error::ok);
-    CHECK(current.factory && current.manifest.version == 5);
+    CHECK(current.factory && !factoryClock.empty() && file(current.path) == factoryClock);
     CHECK(grant(true) == Error::ok);
     const auto v2Generation = core.runtime().generation();
     const auto grantsPath = root + "/store/grants.bin";
@@ -778,6 +791,19 @@ int main(int argc, char **argv) {
     Writer remove;
     remove.text("test.monitor");
     CHECK(core.launch("system.launcher", "main") == Error::ok);
+    CHECK(core.scene(scene) == Error::ok);
+    // Installed apps can be beyond the first two rows of the factory catalog.
+    unsigned monitorIndex{};
+    core.packages().visit([&](const Installed &entry) {
+        if (entry.manifest.id == "test.monitor")
+            return false;
+        for (const auto &component : entry.manifest.components)
+            monitorIndex += launcherApp(entry, component);
+        return true;
+    });
+    CHECK(core.postInput({InputKind::rotate, int32_t(monitorIndex), core.runtime().generation()}) ==
+        Error::ok);
+    core.tick();
     CHECK(core.scene(scene) == Error::ok);
     CHECK(text(scene).find("PC Mon") != std::string::npos);
     CHECK(request(Method::remove, remove.data) == Error::ok);

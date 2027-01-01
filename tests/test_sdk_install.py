@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from generated_paths import EXAMPLES_DIR
+from generated_paths import EXAMPLES_DIR, FACTORY_DIR, ROOT
 
 build = Path(sys.argv[1]).resolve()
 cmake = sys.argv[2]
@@ -77,10 +77,23 @@ with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
 
     # Every Spark guide and project must be usable after relocation.
     data = prefix / "share/FlintIgniteSDK"
+    with_lua = doctor["simulator"]["lua"]
+    expected = set()
+    for source in (ROOT / "system").glob("*.json"):
+        assert source.read_bytes() == (data / "system" / source.name).read_bytes()
+        project = json.loads(source.read_text(encoding="utf-8"))
+        if with_lua or not any("logic" in item for item in project["components"]):
+            expected.add(source.stem + ".ignit")
+    assert ("alarms.ignit" in expected) == with_lua
+    assert {"clock.ignit", "watchfaces.ignit", "status.ignit"} <= expected
+    assert {p.name for p in (data / "factory").glob("*.ignit")} == expected
+    for name in expected:
+        assert (data / "factory" / name).read_bytes() == (FACTORY_DIR / name).read_bytes()
     examples = data / "examples"
+    assert (data / "docs/spark-ui.png").is_file()
     apps = ("calculator", "calendar", "stopwatch", "timer")
     for language in ("en", "ru"):
-        for guide in (*apps, "watchfaces"):
+        for guide in (*apps, "watchfaces", "ui-layout", "alarms"):
             page = data / "docs" / language / (guide.upper() + ".md")
             for link in re.findall(r"\]\(([^)]+)\)", page.read_text(encoding="utf-8")):
                 assert (page.parent / link).is_file(), (page, link)

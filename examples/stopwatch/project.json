@@ -2,7 +2,7 @@
     "id": "flint.stopwatch",
     "name": "Stopwatch",
     "publisher": "deetech",
-    "version": 1,
+    "version": 2,
     "components": [
         {
             "id": "main",
@@ -17,19 +17,19 @@
             "logic": {"language": "lua", "path": "main.lua"},
             "ui": [
                 {"kind": "rect", "w": 280, "h": 240, "color": "theme.background"},
-                {"kind": "text", "id": "status", "x": 140, "y": 33, "center": true, "text": "${app.status}", "color": "theme.accent"},
-                {"kind": "rounded", "id": "save", "x": 143, "y": 7, "w": 121, "h": 39, "extra": 19, "color": "theme.surface"},
-                {"kind": "text", "id": "save_label", "x": 203, "y": 33, "center": true, "text": "${app.save}", "color": "theme.accent"},
+                {"kind": "text", "id": "status", "x": 140, "y": 35, "center": true, "text": "${app.status}", "color": "theme.accent"},
+                {"kind": "rounded", "id": "save", "x": 143, "y": 10, "w": 121, "h": 38, "extra": 19, "color": "theme.surface"},
+                {"kind": "text", "id": "save_label", "x": 203, "y": 35, "center": true, "text": "${app.save}", "color": "theme.accent"},
                 {"kind": "text", "x": 122, "y": 109, "font": 1, "center": true, "text": "${app.time}", "color": "theme.text"},
                 {"kind": "text", "x": 244, "y": 73, "center": true, "text": "${app.hours}", "color": "theme.muted"},
                 {"kind": "text", "x": 243, "y": 108, "center": true, "text": "${app.fraction}", "color": "theme.accent"},
                 {"kind": "rect", "x": 16, "y": 120, "w": 248, "h": 3, "color": "theme.pressed"},
                 {"kind": "rect", "id": "progress", "x": 16, "y": 120, "w": 248, "h": 3, "color": "theme.accent"},
                 {"kind": "text", "id": "lap", "x": 140, "y": 153, "center": true, "text": "${app.lap}", "color": "theme.muted"},
-                {"kind": "rounded", "id": "left", "x": 12, "y": 170, "w": 120, "h": 50, "extra": 25, "color": "theme.surface"},
-                {"kind": "text", "id": "left_label", "x": 72, "y": 202, "center": true, "text": "${app.left}", "color": "theme.text"},
-                {"kind": "rounded", "id": "right", "x": 140, "y": 170, "w": 128, "h": 50, "extra": 25, "color": "theme.accent"},
-                {"kind": "text", "id": "right_label", "x": 204, "y": 202, "center": true, "text": "${app.right}", "color": "theme.background"}
+                {"kind": "rounded", "id": "left", "x": 12, "y": 170, "w": 124, "h": 50, "extra": 25, "color": "theme.surface"},
+                {"kind": "text", "id": "left_label", "x": 74, "y": 202, "center": true, "text": "${app.left}", "color": "theme.text"},
+                {"kind": "rounded", "id": "right", "x": 144, "y": 170, "w": 124, "h": 50, "extra": 25, "color": "theme.accent"},
+                {"kind": "text", "id": "right_label", "x": 206, "y": 202, "center": true, "text": "${app.right}", "color": "theme.background"}
             ]
         }
     ],

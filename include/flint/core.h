@@ -59,6 +59,9 @@ struct Platform {
     std::function<PairingPrompt()> pairing_prompt;
     // Opt in only if factory is immutable and user catalog changes go through PackageManager.
     bool read_only_factory{};
+    // Opt in only if publishing valid rtc_read data wakes the owner to call tick().
+    // Otherwise armed alarms retry an unavailable boot clock once per second.
+    bool rtc_wakes_core{};
 };
 struct Session {
     bool authenticated{}, compatible{};
@@ -132,7 +135,8 @@ class Core {
     uint8_t rtcState_{};
     bool rtcBootAccepted_{}, trustedTimeSet_{};
     void systemTick(uint64_t at);
-    Error systemSetting(std::string_view key, std::string_view value);
+    Error systemSetting(std::string_view key, std::string_view value, bool manual = false);
+    bool autoBrightnessAvailable() const;
     sensors::SourceId lightSource_{};
     double filteredLux_{};
     uint64_t lightSample_{}, lightGeneration_{};
@@ -142,6 +146,41 @@ class Core {
     uint64_t systemNext_{UINT64_MAX};
     Error brightnessError_{Error::ok};
     Error muteError_{Error::ok};
+
+    // Day numbers count local calendar days since 1970. A zero day is disarmed.
+    struct Alarm {
+        uint16_t minute{};
+        uint8_t days{}; // Monday = bit 0, zero = once.
+        bool present{};
+        uint32_t day{}; // Pending date, recalculated when the local clock moves.
+        uint64_t snoozeUtc{};
+        // Consecutive scheduled dates share one range, even for weekly alarms.
+        struct Range {
+            uint16_t first{}, last{};
+            bool operator==(const Range &) const = default;
+        };
+        std::array<Range, 8> processed{}; // Most recently extended range first.
+        static constexpr size_t RecordBytes = 16 + 4 * std::tuple_size_v<decltype(processed)>;
+        void remember(uint32_t date);
+        uint32_t nextPending(uint32_t first) const;
+        bool operator==(const Alarm &) const = default;
+    };
+    using Alarms = std::array<Alarm, 3>;
+    Alarms alarms_{};
+    uint64_t alarmNext_{UINT64_MAX}, ringUntil_{}, beepAt_{};
+    uint8_t ringing_{};
+    uint16_t ringMinute_{};
+    Error alarmStorage_{Error::ok}, alarmAudio_{Error::ok};
+    bool alarmReadOnly_{}, snoozeFailed_{};
+    Error loadAlarms();
+    Error commitAlarms(const Alarms &);
+    bool alarmClock(uint64_t at, uint64_t &utc, int &offset) const;
+    Error alarmRead(std::string_view, AppReply &);
+    Error alarmEdit(std::string_view);
+    void alarmTick(uint64_t);
+    bool alarmVisible() const;
+    Error dismissAlarm(bool snooze);
+    void alarmBindings(Values &) const;
     IconCache icons_{platform_.read_only_factory};
     Values settings_, theme_, locale_;
     EventBus events_;
@@ -222,13 +261,55 @@ class Core {
         int32_t value;
         int16_t x, y;
         uint8_t pointer;
-        bool moved{}, forwarded{};
+        bool moved{}, forwarded{}, holdCancelled{};
         InputEvent down(uint64_t generation) const {
             return {InputKind::touch_down, value, generation, x, y, pointer, at};
         }
     };
     static_assert(sizeof(std::optional<NavigationContact>) <= sizeof(std::optional<InputEvent>));
     std::optional<NavigationContact> navigationContact_;
+    struct ClockChooser {
+        struct Face {
+            std::string target, name;
+        };
+        // A single auxiliary runtime alternates between the factory widget and the face.
+        Runtime view;
+        std::array<Face, 12> page;
+        size_t first{}, count{}, index{}, stock{SIZE_MAX};
+        uint64_t owner{}, revision{};
+        std::string current;
+        Error error{Error::ok};
+        bool preview{}, dirty{true};
+        const Face &face() const {
+            return page[index - first];
+        }
+    };
+    std::unique_ptr<ClockChooser> chooser_;
+    uint64_t clockHoldDeadline() const;
+    Error openChooser();
+    bool chooserPage(size_t index);
+    Error loadChooserApp();
+    Error chooserInput(InputEvent event);
+    void closeChooser();
+    bool chooserValid() const;
+    Error previewClock();
+    Error chooserRender(FlintRender::Scene &scene);
+    Runtime &drawingRuntime();
+    void fillBindings(Values &values, const Runtime &source, uint64_t epoch, bool metrics);
+    enum class QuickAction : uint8_t { none, open, close, level, automatic, sound, settings };
+    struct QuickPanel {
+        uint64_t owner{};
+        QuickAction pressed{}, pending{};
+        unsigned level{};
+        bool automaticAvailable{}, settingsAvailable{};
+        Error error{};
+    } quick_;
+    Error clockInput(InputEvent event);
+    Error quickInput(InputEvent event);
+    void closeQuick();
+    void quickTick();
+    Error quickRender(FlintRender::Scene &scene);
+    QuickAction quickHit(int x, int y) const;
     Error homeInput(InputEvent event);
     Error edgeInput(InputEvent event);
     bool edgeTick();
@@ -343,6 +424,12 @@ public:
     bool continuesLauncherTouch(uint64_t previous, uint64_t at) const;
     // Owner thread. Validated idle interval for the OS display adapter, in seconds.
     unsigned screenTimeoutSeconds() const;
+    // Owner-thread signal for display policy. No hardware wake source is implied.
+    bool alarmRinging() const {
+        return ringing_ != 0;
+    }
+    // Owner thread. Current reduce_motion preference for the display adapter.
+    bool reducedMotion() const;
     uint64_t nextWake() const;
     Error lastLogicError() const {
         return lastLogicError_;

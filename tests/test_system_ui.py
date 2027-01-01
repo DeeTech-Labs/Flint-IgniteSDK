@@ -4,6 +4,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+from PIL import Image, ImageChops
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 from compile_ignite import compile_project
@@ -12,9 +14,12 @@ with tempfile.TemporaryDirectory() as directory:
     factory = root / 'factory'
     factory.mkdir()
     for source in (ROOT / 'system').glob('*.json'):
+        # This fixture exercises exactly two factory tiles before adding user apps.
+        if source.stem in ('alarms', 'watchfaces'):
+            continue
         (factory / (source.stem + '.ignit')).write_bytes(compile_project(
             json.loads(source.read_text(encoding='utf-8')), source.parent))
-    # Two example apps and an installed watchface exercise the user catalog.
+    # Two example apps, a standalone watchface and a mixed package exercise the catalog.
     # The short titles and bundled icons are test fixtures only.
     for example, title, icon in (
             ('pc-monitor', 'Монитор', ROOT / 'examples/icons/main.png'),
@@ -29,15 +34,24 @@ with tempfile.TemporaryDirectory() as directory:
                                  'representation': 'INDEX8'}]
         project['components'][0]['capabilities'] |= 2
         (root / f'{example}.ignit').write_bytes(compile_project(project, fixture))
-    face = json.loads((ROOT / 'system/clock.json').read_text(encoding='utf-8'))
-    face.update(id='test.watchface', name='Циферблат', publisher='tests')
-    ui = face['components'][0]['ui']
-    # User watchfaces use the public time binding independently of the factory seconds option.
-    ui[:] = [node for node in ui if node.get('text') != '${clock.seconds}']
-    for node in ui:
-        if node.get('text') == '${clock.minutes}':
-            node['text'] = '${time.read}'
-    (root / 'watchface.ignit').write_bytes(compile_project(face, ROOT / 'system'))
+    face = {
+        'id': 'main', 'type': 'watchface', 'role': 'clock', 'capabilities': 1,
+        'permissions': ['ui.render', 'time.read'],
+        'budget': {'internal': 16384, 'external': 0, 'instructions': 4096},
+        'ui': [{'kind': 'rect', 'w': 280, 'h': 240, 'color': '#102030'},
+               {'kind': 'text', 'x': 60, 'y': 120, 'text': '${time.read}', 'color': '#ffffff'}],
+    }
+    tool = {
+        'id': 'tool', 'type': 'app', 'capabilities': 1, 'permissions': ['ui.render'],
+        'budget': {'internal': 16384, 'external': 0, 'instructions': 4096},
+        'ui': [{'kind': 'rect', 'w': 280, 'h': 240, 'color': '#102030'}],
+    }
+    # The first component is intentionally not the launch target of the mixed package.
+    for package, title, components in (
+            ('watchface', 'Dial', [face]), ('mixed', 'Tools', [face, tool])):
+        project = {'id': 'test.' + package, 'name': title, 'publisher': 'tests',
+                   'version': 1, 'components': components}
+        (root / f'{package}.ignit').write_bytes(compile_project(project, root))
     subprocess.run([sys.argv[1], str(root / 'store'), str(factory), sys.argv[2],
                     str(root)], check=True)
 
@@ -120,12 +134,42 @@ with tempfile.TemporaryDirectory() as directory:
     empty = root / 'empty-factory'
     empty.mkdir()
     for source in (ROOT / 'system').glob('*.json'):
-        if source.stem in ('settings', 'services'):
+        if source.stem in ('settings', 'services', 'alarms', 'watchfaces'):
             continue
         project = json.loads(source.read_text(encoding='utf-8'))
         (empty / (source.stem + '.ignit')).write_bytes(compile_project(project, source.parent))
     subprocess.run([sys.argv[1], str(root / 'empty-store'), str(empty),
                     str(Path(sys.argv[2]) / 'empty')], check=True)
+    # Keep all 120 app rows independent of the factory app set and hidden watchfaces.
+    large = root / 'large-factory'
+    shutil.copytree(empty, large)
+    for index in range(120):
+        project = {'id': f'test.large-{index}', 'name': f'App {index}', 'publisher': 'tests',
+                   'version': 1, 'components': [tool]}
+        (large / f'large-{index}.ignit').write_bytes(compile_project(project, root))
+    subprocess.run([sys.argv[1], str(root / 'large-store'), str(large),
+                    str(Path(sys.argv[2]) / 'large')], check=True)
     shutil.copyfile(factory / 'settings.ignit', empty / 'settings.ignit')
     subprocess.run([sys.argv[1], str(root / 'single-store'), str(empty),
                     str(Path(sys.argv[2]) / 'single')], check=True)
+
+# Check rendered header pixels separately from touch targets exercised by the C++ drivers.
+frames = Path(sys.argv[2])
+with Image.open(frames / "en-launcher.ppm") as launcher:
+    back = launcher.crop((0, 0, 58, 56))
+    field = Image.new("RGB", back.size, back.getpixel((0, 0)))
+    assert ImageChops.difference(back, field).getbbox() == (14, 10, 52, 48)
+    for lang in ("en", "ru"):
+        for screen in ("launcher", "settings", "services"):
+            with Image.open(frames / f"{lang}-{screen}.ppm") as frame:
+                assert frame.crop((0, 0, 58, 56)).tobytes() == back.tobytes(), (lang, screen)
+
+for lang in ("en", "ru"):
+    with Image.open(frames / f"{lang}-settings.ppm") as enabled:
+        for zone, x in (("west", 178), ("east", 228)):
+            name = f"{lang}-settings-{zone}"
+            with Image.open(frames / f"{name}.ppm") as idle:
+                assert idle.getpixel((x, 107)) != enabled.getpixel((x, 107)), name
+                for phase in ("down", "up"):
+                    with Image.open(frames / f"{name}-{phase}.ppm") as contact:
+                        assert not ImageChops.difference(idle, contact).getbbox(), (name, phase)
