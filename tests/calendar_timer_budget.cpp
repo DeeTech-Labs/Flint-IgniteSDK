@@ -20,8 +20,13 @@ static bool exercise(const char *path, std::string_view language) {
     Manifest manifest;
     CHECK(file.open(path));
     CHECK(package.open(file.source()) == Error::ok);
-    CHECK(loadManifest(package, manifest) == Error::ok && manifest.components.size() == 1);
-    const auto &component = manifest.components.front();
+    CHECK(loadManifest(package, manifest) == Error::ok);
+    const bool editor = manifest.id == "system.calendar";
+    CHECK(manifest.components.size() == (editor ? 4 : 1));
+    const auto target = std::find_if(manifest.components.begin(), manifest.components.end(),
+        [&](const auto &item) { return item.id == (editor ? "edit" : "main"); });
+    CHECK(target != manifest.components.end());
+    const auto &component = *target;
     const auto read = [&](uint32_t id, Bytes &data) {
         Package::View view;
         CHECK(package.view(id, view) == Error::ok);
@@ -44,6 +49,14 @@ static bool exercise(const char *path, std::string_view language) {
             return Error::ok;
         if (service == AppService::time)
             out.number = 1735689600; // January 1, 2025 UTC
+        else if (service == AppService::settings && key == "calendar.selection")
+            out.number = 20250101;
+        else if (service == AppService::settings && key == "calendar.slot")
+            out.number = 1;
+        else if (service == AppService::settings && key == "calendar.when.1")
+            out.number = 202501010900;
+        else if (service == AppService::settings && key == "calendar.name.1")
+            return out.assign("Workshop");
         else if (service == AppService::settings && key == "utc_offset_minutes")
             out.number = 0;
         else if (service == AppService::monotonic)
@@ -62,7 +75,14 @@ static bool exercise(const char *path, std::string_view language) {
     CHECK(error == Error::ok);
     const bool ru = language == "ru";
     std::string_view title;
-    if (manifest.id == "flint.calendar") {
+    if (editor) {
+        InputEvent input{};
+        input.x = 60;
+        input.y = 200;
+        CHECK(app.event("touch_down", 0, &input) == Error::ok);
+        CHECK(app.event("touch_up", 0, &input) == Error::ok);
+        title = ru ? "Отмена" : "Cancel";
+    } else if (manifest.id == "flint.calendar") {
         CHECK(app.event("rotate", 8) == Error::ok && app.tick(1) == Error::ok);
         title = ru ? "Сентябрь 2025" : "September 2025";
     } else {
@@ -79,7 +99,7 @@ static bool exercise(const char *path, std::string_view language) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 3)
+    if (argc != 4)
         return 2;
     for (int i = 1; i < argc; ++i)
         for (auto language : {"en", "ru"})
