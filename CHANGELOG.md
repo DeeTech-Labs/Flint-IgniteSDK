@@ -35,6 +35,7 @@ The format follows Keep a Changelog.
 - Provide a JSON Schema for editor completion and validation of Ignite projects, with regression checks against example and system projects.
 - Add eight installable [Spark watchfaces](docs/en/WATCHFACES.md) with local time, an explicit unset state and Core-rendered previews.
 - Add the [Spark Calculator](docs/en/CALCULATOR.md) Ignite example with a touch keypad, decimal arithmetic, editable input and English and Russian error messages.
+- Add the [Stopwatch example](docs/en/STOPWATCH.md) with touch controls, eight lap times and a saved result that can be resumed after relaunch.
 - Documentation checks for local/cross-repository links, anchors, config examples, generated registry drift and compiled/replayed examples.
 - Isolated per-component background Lua services, explicit execute/autostart consent, model-bounded memory and one fixed shared service CPU pool, independent of foreground budgets.
 - Typed same-package IPC, atomic revision-checked RAM state, asynchronous globally throttled persistence and bounded six-reading thermometer history.

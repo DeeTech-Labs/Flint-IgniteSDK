@@ -227,6 +227,14 @@ if(FLINT_PLATFORM_TESTS AND FLINT_SDK_TOOLS AND FLINT_ENABLE_LUA)
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_scenarios.py
         $<TARGET_FILE:ignite-run> $<TARGET_FILE:ignite-check>)
     set_tests_properties(sdk_scenarios PROPERTIES TIMEOUT 30)
+    add_executable(stopwatch_tests tests/stopwatch.cpp)
+    target_link_libraries(stopwatch_tests PRIVATE flint_platform)
+    add_test(NAME stopwatch COMMAND ${Python3_EXECUTABLE} -B
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stopwatch.py
+        $<TARGET_FILE:ignite-run> $<TARGET_FILE:ignite-check> $<TARGET_FILE:stopwatch_tests>
+        "${FLINT_FACTORY_DIR}" "${FLINT_EXAMPLES_DIR}/stopwatch/sample.ignit"
+        "${CMAKE_CURRENT_BINARY_DIR}/stopwatch-previews")
+    set_tests_properties(stopwatch PROPERTIES TIMEOUT 30)
 endif()
 
 if(FLINT_PLATFORM_TESTS AND FLINT_ENABLE_LUA)
