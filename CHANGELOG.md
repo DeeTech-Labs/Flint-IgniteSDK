@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Shorten the Spark watch face preview action in both languages. Preview errors still replace the action label.
 - Use touch timestamps to open the Spark watch face chooser after a 600 ms hold even when a later swipe reaches Core before a delayed tick.
 - Show inactive Timer controls at both duration limits. Use Spark theme colors and consistent press feedback in Timer, Calculator and Calendar, and align Stopwatch actions with their touch targets.
 - Keep scrolling Apps tiles clear of Spark’s rounded corners and exclude the lower margin from taps. Align the alarm editor and watchface chooser with the system header and button grid.
