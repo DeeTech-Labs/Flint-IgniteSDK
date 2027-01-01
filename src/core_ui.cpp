@@ -8,6 +8,10 @@ bool presentationButton(int x, int y) {
 }
 } // namespace
 Error Core::postInput(InputEvent event) {
+    // A launch can precede input without an intervening tick or frame. Retire the old
+    // chooser here, outside activateRole(), which the chooser itself calls on Apply.
+    if (chooser_ && chooser_->owner != runtime_.consumerGeneration())
+        closeChooser();
     // A raw release can arrive before the next tick refreshes a pairing code.
     // Only synchronous modal actions need this check. Quick actions already wait for tick().
     if (event.kind == InputKind::touch_up && event.generation == runtime_.generation() &&

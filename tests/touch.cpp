@@ -291,8 +291,14 @@ int main(int argc, char **argv) {
         CHECK(core.launch("system.clock", "main") == Error::ok);
     }
 
-    // A small move can cross a row boundary even inside the tap tolerance.
+    // An external launch can replace Apps while the picker is open. Its very next
+    // down must start a swipe on the new face, before any tick or frame.
+    CHECK(core.launch("system.launcher", "main") == Error::ok);
+    CHECK(core.launch("system.watchfaces", "main") == Error::ok);
+    CHECK(text(core).find("Preview") != std::string::npos);
+    CHECK(core.launch("system.clock", "main") == Error::ok);
     CHECK(nearLauncher(0));
+    // A small move can cross a row boundary even inside the tap tolerance.
     CHECK(touch(InputKind::touch_down, 139, 63));
     CHECK(touch(InputKind::touch_move, 139, 64));
     CHECK(touch(InputKind::touch_move, 139, 63));
