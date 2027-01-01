@@ -48,6 +48,23 @@ physical USB/BLE or publisher signatures.
 
 ## 3. Project layout
 
+For completion and field validation in VS Code, add this mapping to your workspace
+settings. This example assumes the SDK is the workspace root. For a standalone
+project, use the absolute file URI of the [schema](../../spec/project.schema.json).
+
+```json
+{
+    "json.schemas": [
+        { "fileMatch": ["**/project.json"], "url": "./spec/project.schema.json" }
+    ]
+}
+```
+
+The compiler rejects a `$schema` field in `project.json`. Run `ignite build` and
+`ignite check` to verify references, unique identifiers, capability bits and byte
+limits. To test the schema, use Python `jsonschema` 4 with Draft 2020-12 support
+and run `python3 tests/test_project_schema.py` from the SDK root.
+
 [counter/project.json](../../examples/counter/project.json) is the complete buildable
 example. Root fields are `id/name/publisher/version/components`, resources and icons.
 Each component owns `type/budget/capabilities/permissions/logic` and UI if applicable.

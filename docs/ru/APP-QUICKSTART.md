@@ -49,6 +49,23 @@ build/docs-venv/Scripts/python tools/ignite.py run build/counter.ignit --scenari
 
 ## 3. Поймите project.json
 
+Для подсказок и проверки полей в VS Code добавьте в настройки рабочей области
+следующее сопоставление. Здесь корень рабочей области совпадает с корнем SDK.
+Для отдельного проекта укажите абсолютный URI файла [схемы](../../spec/project.schema.json).
+
+```json
+{
+    "json.schemas": [
+        { "fileMatch": ["**/project.json"], "url": "./spec/project.schema.json" }
+    ]
+}
+```
+
+Компилятор отклоняет поле `$schema` в самом `project.json`. Запустите `ignite build`
+и `ignite check` для проверки ссылок, уникальности идентификаторов, битов возможностей
+и лимитов в байтах. Для тестов схемы нужен пакет Python `jsonschema` версии 4
+с поддержкой Draft 2020-12. Из корня SDK выполните `python3 tests/test_project_schema.py`.
+
 [counter/project.json](../../examples/counter/project.json) — полный исполняемый
 образец. Корень содержит `id/name/publisher/version/components`, а каждый component —
 собственные `type`, `budget`, `capabilities`, `permissions`, `logic` и UI при наличии.
