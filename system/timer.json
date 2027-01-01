@@ -1,0 +1,270 @@
+{
+    "id": "system.timer",
+    "name": "Timer",
+    "publisher": "deetech",
+    "version": 1,
+    "components": [
+        {
+            "id": "main",
+            "type": "app",
+            "ui": [
+                {
+                    "kind": "rect",
+                    "w": 280,
+                    "h": 240,
+                    "color": "theme.background"
+                },
+                {
+                    "kind": "rounded",
+                    "x": 14,
+                    "y": 8,
+                    "w": 38,
+                    "h": 38,
+                    "extra": 19,
+                    "color": "theme.surface",
+                    "id": "back"
+                },
+                {
+                    "kind": "bitmap",
+                    "x": 25,
+                    "y": 19,
+                    "bits": "00000038007000e001c0038007000e000e000700038001c000e0007000380000",
+                    "scale": 1,
+                    "color": "theme.accent"
+                },
+                {
+                    "kind": "text",
+                    "x": 153,
+                    "y": 33,
+                    "text": "${app.title}",
+                    "color": "theme.text",
+                    "font": 0,
+                    "center": true
+                },
+                {
+                    "kind": "text",
+                    "x": 140,
+                    "y": 111,
+                    "text": "${app.clock}",
+                    "color": "theme.text",
+                    "font": 2,
+                    "center": true,
+                    "id": "clock"
+                },
+                {
+                    "kind": "rounded",
+                    "x": 18,
+                    "y": 120,
+                    "w": 244,
+                    "h": 7,
+                    "extra": 3,
+                    "color": "theme.surface",
+                    "id": "track"
+                },
+                {
+                    "kind": "rounded",
+                    "x": 18,
+                    "y": 120,
+                    "w": 244,
+                    "h": 7,
+                    "extra": 3,
+                    "color": "theme.accent",
+                    "id": "fill"
+                },
+                {
+                    "kind": "text",
+                    "x": 140,
+                    "y": 155,
+                    "text": "${app.detail}",
+                    "color": "theme.muted",
+                    "font": 0,
+                    "center": true,
+                    "id": "detail"
+                },
+                {
+                    "kind": "rounded",
+                    "x": 12,
+                    "y": 54,
+                    "w": 48,
+                    "h": 42,
+                    "extra": 17,
+                    "color": "theme.surface",
+                    "id": "button"
+                },
+                {
+                    "kind": "text",
+                    "x": 36,
+                    "y": 82,
+                    "text": "${app.b1}",
+                    "color": "theme.text",
+                    "font": 0,
+                    "center": true
+                },
+                {
+                    "kind": "rounded",
+                    "x": 12,
+                    "y": 54,
+                    "w": 48,
+                    "h": 42,
+                    "extra": 17,
+                    "color": "theme.surface"
+                },
+                {
+                    "kind": "text",
+                    "x": 36,
+                    "y": 82,
+                    "text": "${app.b2}",
+                    "color": "theme.text",
+                    "font": 0,
+                    "center": true
+                },
+                {
+                    "kind": "rounded",
+                    "x": 12,
+                    "y": 54,
+                    "w": 48,
+                    "h": 42,
+                    "extra": 17,
+                    "color": "theme.surface"
+                },
+                {
+                    "kind": "text",
+                    "x": 36,
+                    "y": 82,
+                    "text": "${app.b3}",
+                    "color": "theme.text",
+                    "font": 0,
+                    "center": true
+                },
+                {
+                    "kind": "rounded",
+                    "x": 12,
+                    "y": 54,
+                    "w": 48,
+                    "h": 42,
+                    "extra": 17,
+                    "color": "theme.surface"
+                },
+                {
+                    "kind": "text",
+                    "x": 36,
+                    "y": 82,
+                    "text": "${app.b4}",
+                    "color": "theme.text",
+                    "font": 0,
+                    "center": true
+                },
+                {
+                    "kind": "rounded",
+                    "x": 12,
+                    "y": 54,
+                    "w": 48,
+                    "h": 42,
+                    "extra": 17,
+                    "color": "theme.surface"
+                },
+                {
+                    "kind": "text",
+                    "x": 36,
+                    "y": 82,
+                    "text": "${app.b5}",
+                    "color": "theme.text",
+                    "font": 0,
+                    "center": true
+                },
+                {
+                    "kind": "rounded",
+                    "x": 12,
+                    "y": 54,
+                    "w": 48,
+                    "h": 42,
+                    "extra": 17,
+                    "color": "theme.surface"
+                },
+                {
+                    "kind": "text",
+                    "x": 36,
+                    "y": 82,
+                    "text": "${app.b6}",
+                    "color": "theme.text",
+                    "font": 0,
+                    "center": true
+                },
+                {
+                    "kind": "rounded",
+                    "x": 12,
+                    "y": 54,
+                    "w": 48,
+                    "h": 42,
+                    "extra": 17,
+                    "color": "theme.surface"
+                },
+                {
+                    "kind": "text",
+                    "x": 36,
+                    "y": 82,
+                    "text": "${app.b7}",
+                    "color": "theme.text",
+                    "font": 0,
+                    "center": true
+                },
+                {
+                    "kind": "rounded",
+                    "x": 12,
+                    "y": 54,
+                    "w": 48,
+                    "h": 42,
+                    "extra": 17,
+                    "color": "theme.surface"
+                },
+                {
+                    "kind": "text",
+                    "x": 36,
+                    "y": 82,
+                    "text": "${app.b8}",
+                    "color": "theme.text",
+                    "font": 0,
+                    "center": true
+                }
+            ],
+            "permissions": [
+                "ui.render",
+                "input.focused",
+                "ui.navigation",
+                "system.settings.read",
+                "system.locale.read",
+                "time.timer.create"
+            ],
+            "app_api": 1,
+            "capabilities": 6211,
+            "budget": {
+                "internal": 49152,
+                "external": 0,
+                "instructions": 4096
+            },
+            "logic": {
+                "language": "lua",
+                "path": "scripts/timer.lua"
+            }
+        }
+    ],
+    "icons": {
+        "main": 100,
+        "mask": 101
+    },
+    "resources": [
+        {
+            "id": 100,
+            "path": "assets/timer.png",
+            "format": "image",
+            "representation": "INDEX8"
+        },
+        {
+            "id": 101,
+            "path": "assets/timer-mask.png",
+            "format": "image",
+            "representation": "A4",
+            "mask": "alpha"
+        }
+    ]
+}

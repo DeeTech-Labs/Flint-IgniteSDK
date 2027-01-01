@@ -227,7 +227,20 @@ bool Core::alarmVisible() const {
 }
 
 Error Core::dismissAlarm(bool snooze) {
-    if (snooze) {
+    if (ringing_ == TimerRing) {
+        if (snooze) {
+            const auto result = timer_.run(platform_.monotonic(), timer_.duration);
+            if (result != Error::ok) {
+                snoozeFailed_ = operationDirty_ = true;
+                return result;
+            }
+        } else {
+            timer_.state = Countdown::State::ready;
+            timer_.remaining = timer_.duration;
+        }
+        if (runtime_.manifest().id == "system.timer")
+            runtime_.postInput({InputKind::touch_cancel, 0, runtime_.generation()});
+    } else if (snooze) {
         auto next = alarms_;
         uint64_t utc{};
         int offset{};
@@ -255,8 +268,14 @@ Error Core::dismissAlarm(bool snooze) {
 }
 
 void Core::alarmTick(uint64_t at) {
-    if (at < alarmNext_)
+    if (at < alarmNext_ && at < timer_.deadline)
         return;
+    if (timer_.state == Countdown::State::running && at >= timer_.deadline) {
+        timer_.state = Countdown::State::elapsed;
+        timer_.remaining = 0;
+        timer_.deadline = UINT64_MAX;
+        timer_.alertBudget = RingMs;
+    }
     if (ringing_ && at >= ringUntil_)
         dismissAlarm(false);
     alarmNext_ = UINT64_MAX;
@@ -318,6 +337,13 @@ void Core::alarmTick(uint64_t at) {
             alarmNext_ = wake == UINT64_MAX ? UINT64_MAX
                                             : after(at, (wake - utc) * 1000 - (at - base_) % 1000);
         if (due) {
+            if (ringing_ == TimerRing) {
+                // Give the alarm priority. Preserve the unspent countdown alert budget
+                // and cancel the contact so Repeat cannot turn into Snooze on release.
+                timer_.alertBudget = uint32_t(ringUntil_ - at);
+                presentationPointer_ = -1;
+                ringing_ = 0;
+            }
             ringing_ |= due;
             ringMinute_ = uint16_t((int64_t(utc) + offset) % Day / 60);
             ringUntil_ = after(at, RingMs);
@@ -326,6 +352,14 @@ void Core::alarmTick(uint64_t at) {
             alarmAudio_ = Error::ok;
             operationDirty_ = true;
         }
+    }
+    if (!ringing_ && timer_.state == Countdown::State::elapsed) {
+        ringing_ = TimerRing;
+        ringUntil_ = after(at, timer_.alertBudget);
+        beepAt_ = at;
+        snoozeFailed_ = false;
+        alarmAudio_ = Error::ok;
+        operationDirty_ = true;
     }
     if (!ringing_)
         return;
@@ -336,7 +370,7 @@ void Core::alarmTick(uint64_t at) {
         operationUntil_ = UINT64_MAX;
         operationDirty_ = true;
     }
-    if (at >= beepAt_) {
+    if (at >= beepAt_ && at < ringUntil_) {
         const auto muted = settings_.find("audio_muted");
         if (muted == settings_.end() || muted->second != "1") {
             const auto previous = alarmAudio_;
@@ -357,12 +391,14 @@ void Core::alarmBindings(Values &values) const {
     char clock[8];
     std::snprintf(
         clock, sizeof(clock), "%02u:%02u", unsigned(ringMinute_ / 60), unsigned(ringMinute_ % 60));
-    values["alarm.time"] = clock;
-    values["alarm.title"] = ru ? "Будильник" : "Alarm";
-    values["alarm.snooze"] = ru ? "Ещё 5 мин" : "Snooze 5m";
+    const bool timer = ringing_ == TimerRing;
+    values["alarm.time"] = timer ? "00:00" : clock;
+    values["alarm.title"] = timer ? (ru ? "Таймер" : "Timer") : (ru ? "Будильник" : "Alarm");
+    values["alarm.snooze"] = timer ? (ru ? "Повтор" : "Repeat") : (ru ? "Ещё 5 мин" : "Snooze 5m");
     values["alarm.stop"] = ru ? "Стоп" : "Stop";
     const auto muted = settings_.find("audio_muted");
-    values["alarm.note"] = snoozeFailed_ ? (ru ? "Не удалось отложить" : "Snooze failed")
+    values["alarm.note"] = snoozeFailed_ && timer ? (ru ? "Повтор недоступен" : "Repeat failed")
+        : snoozeFailed_                           ? (ru ? "Не удалось отложить" : "Snooze failed")
         : (muted != settings_.end() && muted->second == "1") || alarmAudio_ != Error::ok
         ? (ru ? "Без звука" : "Silent")
         : "";

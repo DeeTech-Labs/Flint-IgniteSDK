@@ -6,6 +6,8 @@
 
 [Alarms](ALARMS.md) covers local schedules, weekdays, snooze and system alerts.
 
+[Timer](TIMER.md) covers quick intervals, pause, reset and repeat.
+
 SDK owns shared API/permission/format documentation; OS owns firmware and hardware,
 Flare owns desktop workflows. Cross-repository links are checked against local
 checkouts; that does not assert that the new pages have been published on GitHub.

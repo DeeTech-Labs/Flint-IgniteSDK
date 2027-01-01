@@ -446,7 +446,8 @@ int main(int argc, char **argv) {
     Core core(root + "/store", root + "/factory", platform);
     CHECK(core.begin() == Error::ok);
     CHECK(core.runtime().manifest().id == "system.clock");
-    CHECK(core.packages().list().size() == 10);
+    const auto factoryCount = core.packages().list().size();
+    CHECK(factoryCount == 11);
     Session session{true, false, 7};
     uint32_t sequence = 0;
     auto request = [&](Method method, Bytes data = Bytes{}, Bytes *result = nullptr) {
@@ -536,13 +537,13 @@ int main(int argc, char **argv) {
     CHECK(chunk(v1, 101, 10) == Error::invalid_argument);
     CHECK(chunk(v1, 100, v1.size() - 100) == Error::ok);
     CHECK(request(Method::install_commit) == Error::ok);
-    CHECK(core.packages().list().size() == 11);
+    CHECK(core.packages().list().size() == factoryCount + 1);
     lowMemory = true;
     CHECK(core.launch("test.monitor", "main") == Error::resource_exhausted);
     CHECK(core.runtime().manifest().id == "system.clock");
-    CHECK(core.packages().list().size() == 11);
+    CHECK(core.packages().list().size() == factoryCount + 1);
     CHECK(core.packages().begin() == Error::ok);
-    CHECK(core.packages().list().size() == 11);
+    CHECK(core.packages().list().size() == factoryCount + 1);
     lowMemory = false;
     CHECK(core.launch("test.monitor", "main") == Error::ok);
     CHECK(core.scene(scene) == Error::ok);
@@ -778,6 +779,22 @@ int main(int argc, char **argv) {
     Writer remove;
     remove.text("test.monitor");
     CHECK(core.launch("system.launcher", "main") == Error::ok);
+    CHECK(core.scene(scene) == Error::ok);
+    // Factory additions can put the installed monitor below the initial viewport.
+    // Focus its actual catalog position before checking reactive removal.
+    int monitorIndex = 0;
+    core.packages().visit([&](const Installed &installed) {
+        for (const auto &component : installed.manifest.components)
+            if (launcherApp(installed, component)) {
+                if (installed.manifest.id == "test.monitor")
+                    return false;
+                ++monitorIndex;
+            }
+        return true;
+    });
+    CHECK(core.postInput({InputKind::rotate, monitorIndex, core.runtime().generation()}) ==
+        Error::ok);
+    core.tick();
     CHECK(core.scene(scene) == Error::ok);
     CHECK(text(scene).find("PC Mon") != std::string::npos);
     CHECK(request(Method::remove, remove.data) == Error::ok);
