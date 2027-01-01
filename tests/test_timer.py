@@ -1,0 +1,43 @@
+"""Run the packaged Timer in the SDK scenario runner and in the Spark input harness."""
+import json
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from PIL import Image, ImageChops
+
+from generated_paths import EXAMPLES_DIR, FACTORY_DIR, ROOT
+
+sys.path.insert(0, str(ROOT / "tools"))
+from compile_ignite import compile_project
+from ignite import validate
+
+validator, runner, harness, output = map(Path, sys.argv[1:])
+source = ROOT / "examples/timer"
+package = EXAMPLES_DIR / "timer/sample.ignit"
+project = json.loads((source / "project.json").read_text(encoding="utf-8"))
+assert compile_project(project, source) == package.read_bytes()
+report = validate(package, validator)
+assert report["id"] == "flint.timer" and report["components"] == [{"id": "main", "type": 1}]
+assert report["declared_budget"] == {"internal_bytes": 49152, "external_bytes": 0, "instructions": 4096}
+assert report["required_capabilities"] == 6337
+assert {(p["id"], p["scope"]) for p in report["permissions"]} == {
+    (name, "") for name in ("ui.render", "input.focused", "system.locale.read",
+                             "time.monotonic", "time.timer.create", "audio.play")}
+output.mkdir(parents=True, exist_ok=True)
+scenario = subprocess.run([sys.executable, ROOT / "tools/ignite.py", "run", package,
+                           "--runner", runner, "--scenario", source / "scenario.json",
+                           "--image", output / "scenario.ppm"], check=True, stdout=subprocess.PIPE)
+assert 0 < json.loads(scenario.stdout)["lua_peak_bytes"] <= 32768
+with tempfile.TemporaryDirectory(dir=ROOT / "temp") as directory:
+    subprocess.run([harness, directory, FACTORY_DIR, package, output], check=True)
+
+# Keep the guides and the renderer in sync for each language.
+for language in ("en", "ru"):
+    with Image.open(ROOT / "docs" / language / "timer.png") as guide:
+        assert guide.size == (840, 240)
+        for index, state in enumerate(("seconds", "running", "done")):
+            expected = guide.crop((280 * index, 0, 280 * (index + 1), 240))
+            with Image.open(output / f"{language}-{state}.ppm") as frame:
+                assert ImageChops.difference(frame, expected).getbbox() is None, (language, state)
