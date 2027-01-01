@@ -242,6 +242,11 @@ if(FLINT_PLATFORM_TESTS AND FLINT_ENABLE_LUA)
     add_test(NAME async_install COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_async_install.py $<TARGET_FILE:async_install_tests>)
     set_tests_properties(async_install PROPERTIES TIMEOUT 40)
+    add_executable(install_recovery_tests tests/install_recovery.cpp)
+    target_link_libraries(install_recovery_tests PRIVATE flint_platform)
+    add_test(NAME install_recovery COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_install_recovery.py $<TARGET_FILE:install_recovery_tests>)
+    set_tests_properties(install_recovery PROPERTIES TIMEOUT 40)
     add_executable(lua_tests tests/lua.cpp)
     target_link_libraries(lua_tests PRIVATE flint_platform)
     add_test(NAME lua_sandbox COMMAND lua_tests)

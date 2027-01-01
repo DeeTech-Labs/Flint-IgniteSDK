@@ -372,7 +372,9 @@ int main(int argc, char **argv) {
             values["zz_adapter_" + std::to_string(i)] = std::string(192, 'x');
         return values;
     };
-    platform.free_storage = [] { return uint64_t(2 * 1024 * 1024); };
+    constexpr uint64_t storageCapacity = 2 * 1024 * 1024;
+    uint64_t freeStorage = storageCapacity;
+    platform.free_storage = [&] { return freeStorage; };
     platform.capabilities |= CapResources;
     checkScreenTimeout(root, platform);
     checkFactoryLookup(root, platform);
@@ -525,7 +527,7 @@ int main(int argc, char **argv) {
     epoch.n(1793740000, 8);
     CHECK(request(Method::time_set, epoch.data) == Error::ok);
     CHECK(core.now() == 1793740000);
-    auto begin = [&](const Bytes &bytes) {
+    auto beginTransfer = [&](const Bytes &bytes, Bytes *reply = nullptr) {
         Sha256 sha;
         sha.update(bytes);
         std::string digest;
@@ -537,8 +539,11 @@ int main(int argc, char **argv) {
         Writer w;
         w.n(bytes.size());
         w.text(digest);
+        return request(Method::install_begin, w.data, reply);
+    };
+    auto begin = [&](const Bytes &bytes) {
         Bytes reply;
-        CHECK(request(Method::install_begin, w.data, &reply) == Error::ok);
+        CHECK(beginTransfer(bytes, &reply) == Error::ok);
         Reader r{reply};
         return uint32_t(r.n());
     };
@@ -549,15 +554,38 @@ int main(int argc, char **argv) {
         return request(Method::install_chunk, w.data);
     };
     auto v1 = file(root + "/v1.ignit");
+    const auto staging = core.packages().staging();
+    const auto metadata = staging + ".meta";
     auto invalidTransfer = v1;
     invalidTransfer.back() ^= 1;
     CHECK(begin(v1) == 0);
     CHECK(chunk(invalidTransfer, 0, invalidTransfer.size()) == Error::ok);
     CHECK(request(Method::install_commit) == Error::integrity_failed);
-    CHECK(!std::filesystem::exists(core.packages().staging()));
+    CHECK(!std::filesystem::exists(staging));
+
+    freeStorage = v1.size() + 8191;
+    CHECK(beginTransfer(v1) == Error::quota_exceeded);
+    CHECK(!std::filesystem::exists(staging) && !std::filesystem::exists(metadata));
+    freeStorage = storageCapacity;
+    CHECK(std::filesystem::create_directory(metadata + ".tmp"));
+    CHECK(beginTransfer(v1) == Error::io_error);
+    CHECK(!std::filesystem::exists(metadata));
+    CHECK(chunk(v1, 0, 100) == Error::invalid_state);
+    CHECK(request(Method::install_commit) == Error::invalid_state);
+    CHECK(!std::filesystem::exists(staging) || std::filesystem::file_size(staging) == 0);
+    CHECK(std::filesystem::remove(metadata + ".tmp"));
     CHECK(begin(v1) == 0);
     CHECK(chunk(v1, 0, 100) == Error::ok);
     CHECK(chunk(v1, 0, 100) == Error::ok);
+    // A rejected replacement and an early commit must leave the original upload resumable.
+    const auto savedMetadata = file(metadata);
+    CHECK(!savedMetadata.empty());
+    freeStorage = 0;
+    CHECK(beginTransfer(file(root + "/v2.ignit")) == Error::quota_exceeded);
+    CHECK(request(Method::install_commit) == Error::invalid_state);
+    CHECK(file(metadata) == savedMetadata && file(staging) == Bytes(v1.begin(), v1.begin() + 100));
+    CHECK(begin(v1) == 100);
+    freeStorage = storageCapacity;
     CHECK(core.tick());
     CHECK(!core.tick());
     core.disconnect(session);
