@@ -305,9 +305,10 @@ void Core::alarmTick(uint64_t at) {
             if (alarm.day)
                 wake = std::min(wake, uint64_t(int64_t(alarm.day * Day + second) - offset));
         }
-    } else if (platform_.rtc_read && !rtcBootAccepted_ && !trustedTimeSet_ &&
-        std::any_of(
-            alarms_.begin(), alarms_.end(), [](const auto &a) { return a.day || a.snoozeUtc; })) {
+    } else if (platform_.rtc_read && !platform_.rtc_wakes_core && !rtcBootAccepted_ &&
+        !trustedTimeSet_ && std::any_of(alarms_.begin(), alarms_.end(), [](const auto &a) {
+            return a.day || a.snoozeUtc;
+        })) {
         alarmNext_ = after(at, 1000);
     }
     if (next != alarms_ && (install_ || commitAlarms(next) != Error::ok)) {

@@ -35,6 +35,19 @@ Rebuild consumers with the updated Core header and factory packages from `system
 
 Drive `Core::tick()` according to `Core::nextWake()`. The display adapter can check `Core::alarmRinging()` on the owner thread. Hardware wake depends on the platform. The alert screen requires `Platform::system_ui`. Pairing and package operations keep input priority. When unmuted, Core requests a 1760 Hz tone through `Platform::beep` for up to 180 ms every 1.5 seconds.
 
+Set `Platform::rtc_wakes_core = true` if the RTC adapter signals successful reads.
+Publish a valid time through `rtc_read` before waking the Core owner thread to call
+`tick()`. Do this for the first valid sample and after recovery from an error,
+even while the display is off. A notification that arrives before the thread
+starts waiting must remain pending until handled.
+
+Core checks the RTC on startup and on each `tick()` until it accepts a valid
+reading or an explicit time sync. With the flag enabled, alarms schedule no
+extra polls while waiting for the RTC. The flag defaults to false. When
+`rtc_read` is available and an alarm is armed or snoozed, the default behavior
+schedules another check after one second. The first valid reading triggers
+schedule evaluation in the same `tick()`.
+
 The 152-byte `alarms.bin` file in the Core storage root carries an `FLA2` marker and CRC32. Core validates length, checksum and fields at startup. Before alerting, it atomically replaces the file with the occurrence consumed to prevent replay after restart. Diagnostics report `alarm_storage_error` and `alarm_audio_error`. Run `ctest --test-dir build/debug -R '^alarms$'` for simulated time and 280×240 frames.
 
 Core stores the pending date separately from processed dates. Each alarm holds eight ranges. Consecutive scheduled days, even for weekly alarms, share a single range. On the ninth disjoint range, replay protection drops the least recently updated range.

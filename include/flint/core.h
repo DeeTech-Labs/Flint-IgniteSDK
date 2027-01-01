@@ -59,6 +59,9 @@ struct Platform {
     std::function<PairingPrompt()> pairing_prompt;
     // Opt in only if factory is immutable and user catalog changes go through PackageManager.
     bool read_only_factory{};
+    // Opt in only if publishing valid rtc_read data wakes the owner to call tick().
+    // Otherwise armed alarms retry an unavailable boot clock once per second.
+    bool rtc_wakes_core{};
 };
 struct Session {
     bool authenticated{}, compatible{};
