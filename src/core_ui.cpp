@@ -8,6 +8,21 @@ bool presentationButton(int x, int y) {
 }
 } // namespace
 Error Core::postInput(InputEvent event) {
+    // A raw release can arrive before the next tick refreshes a pairing code.
+    // Only synchronous modal actions need this check. Quick actions already wait for tick().
+    if (event.kind == InputKind::touch_up && event.generation == runtime_.generation() &&
+        platform_.system_ui && platform_.pairing_prompt &&
+        ((chooser_ && navigationContact_ && navigationContact_->pointer == event.pointer) ||
+            (presentation_ && notice_ && presentationPointer_ == event.pointer))) {
+        const auto code = platform_.pairing_prompt().code;
+        const bool pairing = presentation_ && notice_ && noticeKey_ == "pairing";
+        if (pairing ? code != pairingShown_ : code >= 0 && code <= 999999) {
+            navigationContact_.reset();
+            presentationPointer_ = -1;
+            operationDirty_ = true;
+            return Error::ok;
+        }
+    }
     if (!presentation_) {
         const bool clock = runtime_.component().role == Role::clock ||
             runtime_.component().type == Component::watchface;
@@ -202,10 +217,15 @@ bool Core::presentation(std::string_view id, std::string_view component) {
 }
 void Core::notice(
     std::string_view key, std::string subject, std::string detail, std::string scope) {
+    if (key != "pairing" &&
+        (alarmVisible() || (presentation_ && notice_ && noticeKey_ == "pairing")))
+        return;
     if (install_ || (presentation_ && !notice_ && operationPhase_ == OperationPhase::receiving))
         return;
     if (!presentation("system.status", key == "pairing" ? "pairing" : "main"))
         return;
+    // A fresh prompt may reuse the same component. Never reuse a press from the last one.
+    presentationPointer_ = -1;
     notice_ = true;
     noticeKey_ = key;
     noticeSubject_ = uiText(std::move(subject));
@@ -257,9 +277,6 @@ bool Core::operationTick() {
         }
     }
 
-    // Pairing and package presentations always supersede uncommitted local input.
-    if (quick_.owner)
-        quickTick();
     if (presentation_ && platform_.monotonic() >= operationUntil_) {
         if (!notice_ && operationPhase_ == OperationPhase::receiving)
             operationUpdate(
@@ -270,6 +287,19 @@ bool Core::operationTick() {
             operationDirty_ = true;
         }
     }
+    // Resolve ownership after pairing/operation expiry. A live alarm immediately reappears,
+    // and cancels even a released quick-setting action that has not yet been dispatched.
+    if (ringing_) {
+        closeQuick();
+        const bool replaceNotice = notice_ && noticeKey_ != "pairing" && !alarmVisible();
+        if ((!presentation_ || replaceNotice) && presentation("system.status", "alarm")) {
+            notice_ = true;
+            noticeKey_ = "alarm";
+            operationUntil_ = UINT64_MAX;
+            operationDirty_ = true;
+        }
+    } else if (quick_.owner)
+        quickTick();
     const bool dirty = operationDirty_;
     operationDirty_ = false;
     return dirty;
@@ -381,7 +411,7 @@ void Core::closeQuick() {
 Core::QuickAction Core::quickHit(int x, int y) const {
     if (x < 0 || x >= 280 || y < 0 || y >= 232)
         return QuickAction::none;
-    if (y < 55)
+    if (y < 56)
         return x < 58 ? QuickAction::close : QuickAction::none;
     if (x < 12 || x >= 268)
         return QuickAction::none;

@@ -80,18 +80,30 @@
 Кадры Core на компьютере показывают [авторегулировку с имитацией датчика](../../.github/assets/quick-automatic.png)
 и [панель без Lua и без датчика освещённости](../../.github/assets/quick-no-lua.png).
 
+### Если во время выбора сработал будильник
+
+[Будильник](ALARMS.md) закрывает меню циферблатов и быстрый доступ.
+Прерванное касание не меняет настройку и не останавливает сигнал.
+Во время сопряжения или установки пакета управление остаётся у системного
+экрана. Когда он закроется, активный будильник снова появится, если его
+30 секунд ещё не истекли. Удержание открывает [выбор циферблата](WATCHFACES.md)
+только на экране часов. Касание в режиме просмотра возвращает к меню.
+
 ### Проверка на компьютере
 
 В собранном SDK с Lua запустите из корня репозитория следующие проверки.
-Замените `build/docs-sdk` своим каталогом сборки. Без Lua выберите только
-тест панели с помощью `-R "^quick_settings$"`.
+Замените `build/docs-sdk` своим каталогом сборки. Без Lua используйте
+`-R "^(spark_interaction|clock_chooser|quick_settings)$"`.
 
 ```sh
-ctest --test-dir build/docs-sdk -C Debug -R "^(quick_settings|touch_navigation|system_ui|services_ui)$" --output-on-failure
+ctest --test-dir build/docs-sdk -C Debug -R "^(spark_interaction|clock_chooser|alarms|quick_settings|touch_navigation|system_ui|services_ui)$" --output-on-failure
 ```
 
 | Проверка | Сценарии | Каталог PPM в сборке |
 | --- | --- | --- |
+| `spark_interaction` | Dusk, жесты, сопряжение, сигнал и возврат к часам | `spark-previews/` |
+| `clock_chooser` | Удержание, просмотр, выбор и восстановление | `chooser-previews/` |
+| `alarms` | Расписание, отложенный сигнал и редактор с Lua | `alarm-previews/` |
 | `quick_settings` | Яркость, звук, отмена, сбои и сопряжение с Lua и без Lua | `quick-previews/` |
 | `touch_navigation` | Включение, свайп, разворот, повторное касание, прокрутка, настройки и отключение анимаций | `touch-previews/` |
 | `system_ui` | Русский и английский интерфейс, длинные имена, пустая сетка, операции с пакетами, ошибки и сопряжение | `system-ui-previews/` |

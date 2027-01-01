@@ -159,6 +159,17 @@ int main(int argc, char **argv) {
     CHECK(text(core).find("100%") != std::string::npos);
     CHECK(text(core).find("Auto") != std::string::npos);
     capture(core, output / "en.ppm");
+    // The entire 58x56 header target is separate from the auto-brightness card.
+    tap(core, 57, 56);
+    tap(core, 58, 55);
+    tap(core, 196, 55);
+    CHECK(text(core).find("Brightness") != std::string::npos);
+    CHECK(settings(core).at("brightness_mode") == "manual");
+    swipe(core, 57, 55, 57, 56);
+    CHECK(text(core).find("Brightness") != std::string::npos);
+    tap(core, 57, 55);
+    CHECK(text(core) == face);
+    openPanel(core);
     input(core, InputKind::touch_down, 74, 180, 1);
     input(core, InputKind::touch_up, 74, 180, 2);
     CHECK(core.postInput({InputKind::touch_up, 0, generation, 74, 180, 1, now - 1}) ==
@@ -189,7 +200,7 @@ int main(int argc, char **argv) {
     now += 1000;
     core.tick();
     CHECK(brightness == 100);
-    tap(core, 224, 75);
+    tap(core, 196, 56);
     CHECK(settings(core).at("brightness_mode") == "automatic");
     now += 1000;
     core.tick();

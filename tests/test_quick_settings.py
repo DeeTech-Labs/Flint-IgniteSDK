@@ -5,6 +5,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from PIL import Image
+
 from generated_paths import FACTORY_DIR, ROOT
 
 sys.path.insert(0, str(ROOT / "tools"))
@@ -45,3 +47,10 @@ with tempfile.TemporaryDirectory(dir=ROOT / "temp") as store, \
     (root / "face.lua").write_text(FACE, encoding="utf-8")
     (factory / "face.ignit").write_bytes(compile_project(project, root))
     subprocess.run([sys.argv[1], store, factory, output], check=True, timeout=25)
+
+screens = {"en": "en", "ru": "ru", "automatic": "automatic"} if sys.argv[3] == "1" else {"manual": "no-lua"}
+for name, asset in screens.items():
+    documented = ROOT / ".github" / "assets" / f"quick-{asset}.png"
+    with Image.open(output / f"{name}.ppm") as actual, Image.open(documented) as expected:
+        if actual.size != expected.size or actual.tobytes() != expected.convert("RGB").tobytes():
+            raise AssertionError(f"Quick settings frame differs from {documented}")

@@ -76,18 +76,30 @@ on the panel or tap the chevron at the top left to return to the clock.
 These Core captures show [Auto with a simulated light sensor](../../.github/assets/quick-automatic.png)
 and [the panel without Lua or a light sensor](../../.github/assets/quick-no-lua.png).
 
+### When an alarm interrupts a gesture
+
+An [alarm](ALARMS.md) closes the [face chooser](WATCHFACES.md) and quick
+settings. Lifting your finger after the interruption cannot change a setting
+or dismiss the alarm. During pairing and package operations the system prompt
+keeps control. When it closes, the alarm returns if its 30 seconds have not
+elapsed. A hold only opens the chooser on the watch face. Tap a preview to
+return to the menu.
+
 ### Host checks
 
 For an SDK build with Lua, run these checks from the repository root.
-Replace `build/docs-sdk` with your build directory. Without Lua, select only
-the panel test with `-R "^quick_settings$"`.
+Replace `build/docs-sdk` with your build directory. Without Lua, use
+`-R "^(spark_interaction|clock_chooser|quick_settings)$"`.
 
 ```sh
-ctest --test-dir build/docs-sdk -C Debug -R "^(quick_settings|touch_navigation|system_ui|services_ui)$" --output-on-failure
+ctest --test-dir build/docs-sdk -C Debug -R "^(spark_interaction|clock_chooser|alarms|quick_settings|touch_navigation|system_ui|services_ui)$" --output-on-failure
 ```
 
 | Check | Scenarios | PPM directory in the build |
 | --- | --- | --- |
+| `spark_interaction` | Dusk, gestures, pairing, alarms and return to the clock | `spark-previews/` |
+| `clock_chooser` | Hold, preview, selection and recovery | `chooser-previews/` |
+| `alarms` | Scheduling, snooze and the Lua editor | `alarm-previews/` |
 | `quick_settings` | Brightness, sound, cancellation, errors and pairing with and without Lua | `quick-previews/` |
 | `touch_navigation` | Power-on, swipe, reversal, re-grab, scrolling, settings and reduced motion | `touch-previews/` |
 | `system_ui` | English and Russian screens, long names, empty grid, package operations, errors and pairing | `system-ui-previews/` |
