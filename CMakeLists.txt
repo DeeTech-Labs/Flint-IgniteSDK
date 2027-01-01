@@ -232,6 +232,20 @@ if(FLINT_PLATFORM_TESTS AND FLINT_SDK_TOOLS AND FLINT_ENABLE_LUA)
         --validator $<TARGET_FILE:ignite-check> --runner $<TARGET_FILE:ignite-run>)
     set_tests_properties(documentation_examples PROPERTIES TIMEOUT 60 ENVIRONMENT
         "PYTHONDONTWRITEBYTECODE=1;TMPDIR=${CMAKE_CURRENT_SOURCE_DIR}/temp;TEMP=${CMAKE_CURRENT_SOURCE_DIR}/temp;TMP=${CMAKE_CURRENT_SOURCE_DIR}/temp")
+    add_executable(calendar_timer_budget_tests tests/calendar_timer_budget.cpp)
+    target_link_libraries(calendar_timer_budget_tests PRIVATE flint_platform)
+    add_test(NAME calendar_timer_budget COMMAND calendar_timer_budget_tests
+        "${FLINT_EXAMPLES_DIR}/calendar/sample.ignit" "${FLINT_EXAMPLES_DIR}/timer/sample.ignit")
+    foreach(_app IN ITEMS calendar calculator)
+        add_executable(${_app}_tests tests/${_app}.cpp)
+        target_link_libraries(${_app}_tests PRIVATE flint_platform)
+        add_test(NAME ${_app} COMMAND ${Python3_EXECUTABLE} -B
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_${_app}.py
+            $<TARGET_FILE:${_app}_tests> $<TARGET_FILE:ignite-check>
+            ${CMAKE_CURRENT_BINARY_DIR}/${_app}-previews)
+    endforeach()
+    set_tests_properties(calendar PROPERTIES TIMEOUT 90)
+    set_tests_properties(calculator PROPERTIES TIMEOUT 30)
     add_test(NAME lua_packages COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lua_packages.py
         $<TARGET_FILE:ignite-check> $<TARGET_FILE:ignite-run>)
@@ -252,14 +266,24 @@ install(FILES docs/watchfaces.png DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgni
 install(DIRECTORY LICENSES/ DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/LICENSES)
 install(DIRECTORY docs/ru docs/en
     DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/docs
-    FILES_MATCHING PATTERN "*.md" PATTERN "stopwatch.png")
-# Keep the Spark guides usable in a relocated SDK, including the font license.
-install(DIRECTORY examples/calculator examples/stopwatch
-    examples/face-dashboard examples/face-dusk examples/face-ember examples/face-essential
-    examples/face-midnight examples/face-mono examples/face-pulse examples/face-terminal
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/examples
-    FILES_MATCHING PATTERN "project.json" PATTERN "scenario.json" PATTERN "*.lua"
-    PATTERN "*.png" PATTERN "Lato-Calculator.ttf" PATTERN "Lato-LICENSE.txt")
+    FILES_MATCHING PATTERN "*.md" PATTERN "stopwatch.png" PATTERN "timer.png")
+
+# Keep all Spark projects and guide assets together in a relocated SDK.
+# Ship prebuilt packages only when this SDK can run them.
+set(_spark_faces face-dashboard face-dusk face-ember face-essential
+    face-midnight face-mono face-pulse face-terminal)
+set(_spark_apps calculator calendar stopwatch timer)
+set(_spark_examples "${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/examples")
+foreach(_example IN LISTS _spark_faces _spark_apps)
+    install(DIRECTORY "examples/${_example}" DESTINATION "${_spark_examples}"
+        FILES_MATCHING PATTERN "project.json" PATTERN "scenario.json" PATTERN "*.lua"
+        PATTERN "*.png" PATTERN "Lato-Calculator.ttf" PATTERN "Lato-Calendar.ttf"
+        PATTERN "Lato-LICENSE.txt")
+    if(FLINT_ENABLE_LUA OR _example IN_LIST _spark_faces)
+        install(FILES "${FLINT_EXAMPLES_DIR}/${_example}/sample.ignit"
+            DESTINATION "${_spark_examples}/${_example}")
+    endif()
+endforeach()
 install(FILES third_party/lua/lua.h third_party/lua/README.flint
     DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/third_party/lua)
 install(FILES include/flint/graphics/fonts/Lato-LICENSE.txt
@@ -277,13 +301,13 @@ if(FLINT_PLATFORM_TESTS AND FLINT_ENABLE_LUA)
     set_tests_properties(app_api PROPERTIES TIMEOUT 20)
 endif()
 if(FLINT_PLATFORM_TESTS AND FLINT_SDK_TOOLS AND FLINT_ENABLE_LUA)
-    add_executable(calculator_tests tests/calculator.cpp)
-    target_link_libraries(calculator_tests PRIVATE flint_platform)
-    add_test(NAME calculator COMMAND ${Python3_EXECUTABLE} -B
-        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_calculator.py
-        $<TARGET_FILE:calculator_tests> $<TARGET_FILE:ignite-check>
-        ${CMAKE_CURRENT_BINARY_DIR}/calculator-previews)
-    set_tests_properties(calculator PROPERTIES TIMEOUT 30)
+    add_executable(timer_tests tests/timer.cpp)
+    target_link_libraries(timer_tests PRIVATE flint_platform)
+    add_test(NAME timer COMMAND ${Python3_EXECUTABLE} -B
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_timer.py
+        $<TARGET_FILE:ignite-check> $<TARGET_FILE:ignite-run> $<TARGET_FILE:timer_tests>
+        ${CMAKE_CURRENT_BINARY_DIR}/timer-previews)
+    set_tests_properties(timer PROPERTIES TIMEOUT 60)
     add_test(NAME sdk_scenarios COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_scenarios.py
         $<TARGET_FILE:ignite-run> $<TARGET_FILE:ignite-check>)

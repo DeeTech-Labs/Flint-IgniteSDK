@@ -1,0 +1,52 @@
+{
+    "id": "flint.calendar",
+    "name": "Calendar",
+    "publisher": "deetech",
+    "version": 1,
+    "resources": [
+        {"id": 4, "format": "font", "path": "Lato-Calendar.ttf", "size": 21, "characters": "0123456789\u2007\u2009"},
+        {"id": 5, "format": "font", "path": "Lato-Calendar.ttf", "size": 16, "characters": "0123456789.· /MoTuWeThFrSaSuПнВтСрЧтПтСбВсTodayСегодня"}
+    ],
+    "components": [{
+        "id": "main",
+        "type": "app",
+        "app_api": 1,
+        "capabilities": 6339,
+        "budget": {"internal": 49152, "external": 0, "instructions": 4096},
+        "permissions": ["ui.render", "ui.resources", "input.focused", "time.read", "time.timer.create", "system.settings.read", "system.locale.read"],
+        "logic": {"language": "lua", "path": "main.lua"},
+        "ui": [
+            {"kind": "rect", "w": 280, "h": 240, "color": "#0b101c"},
+
+            {"kind": "rounded", "id": "prev", "x": 14, "y": 11, "w": 38, "h": 38, "extra": 19, "color": "#202d43"},
+            {"kind": "bitmap", "id": "prev_mark", "x": 25, "y": 22, "bits": "00000038007000e001c0038007000e000e000700038001c000e0007000380000", "color": "#a6edff"},
+            {"kind": "rounded", "id": "next", "x": 228, "y": 11, "w": 38, "h": 38, "extra": 19, "color": "#202d43"},
+            {"kind": "bitmap", "id": "next_mark", "x": 239, "y": 22, "bits": "00001c000e000700038001c000e00070007000e001c0038007000e001c000000", "color": "#a6edff"},
+            {"kind": "text", "id": "title", "x": 140, "y": 26, "center": true, "text": "${app.title}", "color": "#ffffff"},
+            {"kind": "rounded", "id": "home", "x": 66, "y": 31, "w": 148, "h": 21, "extra": 10, "color": "#17304a"},
+            {"kind": "text", "x": 140, "y": 47, "center": true, "font": 5, "text": "${app.today}", "color": "#a6edff"},
+
+            {"kind": "rounded", "id": "weekend", "x": 196, "y": 56, "w": 68, "h": 174, "extra": 16, "color": "#231e32"},
+            {"kind": "text", "x": 32, "y": 71, "center": true, "font": 5, "text": "${app.w1}", "color": "#a7bbd4"},
+            {"kind": "text", "x": 68, "y": 71, "center": true, "font": 5, "text": "${app.w2}", "color": "#a7bbd4"},
+            {"kind": "text", "x": 104, "y": 71, "center": true, "font": 5, "text": "${app.w3}", "color": "#a7bbd4"},
+            {"kind": "text", "x": 140, "y": 71, "center": true, "font": 5, "text": "${app.w4}", "color": "#a7bbd4"},
+            {"kind": "text", "x": 176, "y": 71, "center": true, "font": 5, "text": "${app.w5}", "color": "#a7bbd4"},
+            {"kind": "text", "x": 212, "y": 71, "center": true, "font": 5, "text": "${app.w6}", "color": "#ffb7b7"},
+            {"kind": "text", "x": 248, "y": 71, "center": true, "font": 5, "text": "${app.w7}", "color": "#ffb7b7"},
+            {"kind": "rounded", "id": "mark", "x": 16, "y": 79, "w": 32, "h": 24, "extra": 12, "color": "#b53d54"},
+            {"kind": "text", "id": "first_row", "x": 20, "y": 99, "font": 4, "text": "${app.r1}"},
+            {"kind": "text", "x": 20, "y": 124, "font": 4, "text": "${app.r2}"},
+            {"kind": "text", "x": 20, "y": 149, "font": 4, "text": "${app.r3}"},
+            {"kind": "text", "x": 20, "y": 174, "font": 4, "text": "${app.r4}"},
+            {"kind": "text", "x": 20, "y": 199, "font": 4, "text": "${app.r5}"},
+            {"kind": "text", "x": 20, "y": 224, "font": 4, "text": "${app.r6}"},
+
+            {"kind": "rounded", "id": "clock", "x": 112, "y": 48, "w": 56, "h": 56, "extra": 28, "color": "#a6edff"},
+            {"kind": "rounded", "x": 116, "y": 52, "w": 48, "h": 48, "extra": 24, "color": "#0b101c"},
+            {"kind": "rounded", "x": 138, "y": 60, "w": 4, "h": 18, "extra": 2, "color": "#a6edff"},
+            {"kind": "rounded", "x": 138, "y": 74, "w": 15, "h": 4, "extra": 2, "color": "#a6edff"},
+            {"kind": "text", "id": "sync", "x": 140, "y": 169, "text": "${app.sync}", "center": true, "color": "#a6edff"}
+        ]
+    }]
+}

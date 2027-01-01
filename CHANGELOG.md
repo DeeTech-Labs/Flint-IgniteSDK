@@ -6,7 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
-- Install the Spark examples, previews and calculator font license with the SDK so the three guides also work after relocation.
+- Keep all five Spark guides usable after relocation by installing the projects, previews and both font licenses with the SDK.
 - Find bundled preview packages when launching `ignite-run` directly through PATH.
 - Find the installed validator and simulator next to the actual CLI script when invoking `ignite` through a symbolic link.
 - Keep Spark running when the Python Companion client reopens its built-in USB Serial/JTAG port on Linux. The client no longer pulses the reset lines during connection.
@@ -40,6 +40,7 @@ The format follows Keep a Changelog.
 - Hold the Spark clock to browse installed clock faces, preview them full-screen, save a selection or return to the built-in face. The chooser works on touch-enabled builds with or without Lua.
 - Swipe down from the top of a Spark watchface to adjust brightness, toggle silent mode or open Settings. The quick panel works without Lua and disables controls that the host cannot provide. Rebuild the factory packages together with Core.
 - OS adapters can read the current reduced motion preference with `Core::reducedMotion()` on the Core owner thread.
+- Install prebuilt Spark packages under `share/FlintIgniteSDK/examples/` for eight watchfaces and, in Lua builds, four apps.
 - Compare generated OS and Flare factory directories with `tools/compare_factory.py`. The report identifies missing, unexpected, corrupt and byte-different packages.
   Both copies must pass the SDK header checks even when their bytes and checksums agree.
 - Run `ignite doctor` in a checkout or installed SDK to diagnose Python, Pillow, package compilation, native tools, registry fingerprints and counts, contract revisions, simulator capabilities and bundled preview packages. Use `--json` for CI.
@@ -50,6 +51,7 @@ The format follows Keep a Changelog.
 - Add the [Stopwatch example](docs/en/STOPWATCH.md) with touch controls, eight lap times and a saved result that can be resumed after relaunch.
 - Profile declarative and Lua screens with `ignite profile` using the same component, clock and locale as `ignite run`. Compare dirty area, paint operations and memory with `ignite profile-diff`. Both commands can create a JSON report without overwriting existing files.
 - Documentation checks for local/cross-repository links, anchors, config examples, generated registry drift and compiled/replayed examples.
+- Add the [Spark Calendar](docs/en/CALENDAR.md) Ignite example with Monday-first months, a local date highlight, a Today button and a time sync prompt.
 - Isolated per-component background Lua services, explicit execute/autostart consent, model-bounded memory and one fixed shared service CPU pool, independent of foreground budgets.
 - Typed same-package IPC, atomic revision-checked RAM state, asynchronous globally throttled persistence and bounded six-reading thermometer history.
 - Bounded typed sensor contracts, a Core-owned Sensor Broker, asynchronous refresh/subscriptions, coherent snapshots and deterministic simulation/scenario controls.
@@ -58,6 +60,7 @@ The format follows Keep a Changelog.
 - FLIM v2 prepared images: A4 thematic masks, variable INDEX8 palettes with RGB565/A8 entries, and RGB565+A8 pixels; desktop conversion, preview and strict resource validation.
 - Application icon declarations, theme variant selection, bounded file cache and a 48 px launcher grid with standard-icon fallback.
 - Touch navigation, scrolling, interactive factory screens, operation progress and protected boot/status presentations.
+- Add an installable [Timer](docs/en/TIMER.md) with adjustable intervals, pause, repeat and an optional device tone while the app stays open.
 - Build-local, atomic and idempotent registry, factory-package and example generation shared by SDK and firmware builds.
 - Regression coverage for malformed images, clipping, theme/cache invalidation, large catalogs, touch and generation isolation.
 
