@@ -178,8 +178,9 @@ int main(int argc, char **argv) {
     Platform platform;
     uint64_t now = 1000;
     platform.monotonic = [&] { return now; };
-    const bool spark =
-        argc == 5 || std::filesystem::path(argv[3]).filename() == "system-ui-previews";
+    const auto fixture = std::filesystem::path(argv[3]).filename();
+    const bool iconGrid = fixture == "apps" || fixture == "sections";
+    const bool spark = argc == 5 || fixture == "system-ui-previews" || iconGrid;
     if (spark) {
         platform.microseconds = [&] { return now * 1000; };
         platform.background.maxServices = 2;
@@ -201,11 +202,16 @@ int main(int argc, char **argv) {
         selection.n(unsigned(Role::locale), 1);
         selection.text(std::string(locale) == "ru" ? "system.locale-ru/ru" : "system.locale/en");
         CHECK(request(Method::role_set, selection) == Error::ok);
+        if (iconGrid) {
+            CHECK(core.launch("system.launcher", "main") == Error::ok);
+            CHECK(menuFrame(core, fixture == "apps" ? 4 : 3, 0,
+                      std::filesystem::path(argv[3]) / (std::string(locale) + ".ppm")) == 0);
+            continue;
+        }
         for (const auto app : {"clock", "launcher", "settings", "boot", "services"}) {
             if (!spark && std::string_view(app) == "services")
                 continue;
-            if (std::filesystem::path(argv[3]).filename() == "empty" &&
-                std::string_view(app) == "settings")
+            if (fixture == "empty" && std::string_view(app) == "settings")
                 continue;
             CHECK(core.launch(std::string("system.") + app, "main") == Error::ok);
             if (std::string_view(app) == "services" || std::string_view(app) == "boot") {
@@ -217,8 +223,7 @@ int main(int argc, char **argv) {
                 FlintRender::Scene scene;
                 if (core.scene(scene) != Error::ok || !scene.valid)
                     return false;
-                if (std::filesystem::path(argv[3]).filename() == "empty" &&
-                    std::string_view(app) == "launcher") {
+                if (fixture == "empty" && std::string_view(app) == "launcher") {
                     const std::string content(
                         reinterpret_cast<const char *>(scene.data), scene.used);
                     const auto hint =
@@ -325,7 +330,7 @@ int main(int argc, char **argv) {
     }
     if (argc == 5)
         CHECK(checkMenu(core, now, argv[4], argv[3]) == 0);
-    else if (std::filesystem::path(argv[3]).filename() == "single")
+    else if (fixture == "single")
         CHECK(checkMenu(core, now, {}, std::filesystem::path(argv[3]).parent_path()) == 0);
     std::cout << "System UI: safe geometry, localized bindings and raster previews passed\n";
 }

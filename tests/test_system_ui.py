@@ -6,10 +6,13 @@ import tempfile
 from pathlib import Path
 
 from PIL import Image, ImageChops
-ROOT = Path(__file__).resolve().parents[1]
+
+from generated_paths import EXAMPLES_DIR, FACTORY_DIR, ROOT
+
 sys.path.insert(0, str(ROOT / 'tools'))
 from compile_ignite import compile_project
 from spark_colors import alternate, check_ink
+from flim import encode
 
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
@@ -163,3 +166,72 @@ for lang in ("en", "ru"):
     check_ink(frames, lang + "-settings", (63, 10, 207, 46), "text", "background")
     check_ink(frames, lang + "-settings-west", (157, 94, 199, 120), "muted", "background")
     check_ink(frames, lang + "-services", (14, 10, 52, 48), "accent", "surface")
+
+
+def expected_icon(path, themed, palette):
+    # Reproduce FLIM alpha compositing in the 5/6/5 channels before PPM expansion.
+    def channels(value):
+        n = int(palette[value], 16)
+        return n >> 11, (n >> 5) & 63, n & 31
+
+    paper, ink = channels("surface"), channels("accent")
+    with Image.open(path) as source:
+        assert source.size == (48, 48)
+        _, image = encode(source, "A4", "alpha") if themed else encode(source, "INDEX8")
+    pixels = bytearray()
+    for r, g, b, alpha in image.getdata():
+        front = ink if themed else (r >> 3, g >> 2, b >> 3)
+        for fg, bg, maximum in zip(front, paper, (31, 63, 31)):
+            channel = (fg * alpha + bg * (255 - alpha) + 127) // 255
+            pixels.append(channel * 255 // maximum)
+    return bytes(pixels)
+
+
+def check_icons(frame, expected):
+    # Filesystem order varies. Require every full 48x48 tile exactly once.
+    pending = expected.copy()
+    positions = [(50, 61), (182, 61)]
+    positions += [(116, 147)] if len(expected) == 3 else [(50, 147), (182, 147)]
+    with Image.open(frame) as image:
+        for x, y in positions:
+            tile = image.crop((x, y, x + 48, y + 48)).tobytes()
+            assert tile in pending, (frame, x, y, list(pending.values()))
+            del pending[tile]
+    assert not pending
+
+
+# Render real packages in two small catalogues. The stock clock is a watchface,
+# so its package icon does not add a launcher tile.
+for group, names in (("apps", ("calendar", "calculator", "timer", "stopwatch")),
+                     ("sections", ("settings", "services", "alarms"))):
+    with tempfile.TemporaryDirectory(dir=ROOT / "temp") as work:
+        directory = Path(work)
+        catalog = directory / "factory"
+        catalog.mkdir()
+        for name in ("clock", "locale", "locale-ru", "launcher", "theme"):
+            shutil.copyfile(FACTORY_DIR / (name + ".ignit"), catalog / (name + ".ignit"))
+        assets = {}
+        for name in names:
+            if group == "apps":
+                package = EXAMPLES_DIR / name / "sample.ignit"
+                base = ROOT / "examples" / name
+                assets[name] = {"normal": base / "icon.png", "themed": base / "mask.png"}
+            else:
+                package = FACTORY_DIR / (name + ".ignit")
+                base = ROOT / "system/assets"
+                assets[name] = {"normal": base / (name + ".png"),
+                                "themed": base / (name + "-mask.png")}
+            shutil.copyfile(package, catalog / (name + ".ignit"))
+        theme = json.loads((ROOT / "system/theme.json").read_text(encoding="utf-8"))
+        palette = theme["components"][0]["values"]
+        for mode in ("themed", "normal"):
+            palette["icons"] = mode
+            (catalog / "theme.ignit").write_bytes(compile_project(theme, directory))
+            themed = mode == "themed"
+            expected = {expected_icon(paths[mode], themed, palette): name
+                        for name, paths in assets.items()}
+            assert len(expected) == len(names)
+            output = frames / mode / group
+            subprocess.run([sys.argv[1], directory / mode, catalog, output], check=True)
+            for language in ("ru", "en"):
+                check_icons(output / f"{language}.ppm", expected)

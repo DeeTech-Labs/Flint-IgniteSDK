@@ -6,7 +6,7 @@ from PIL import Image
 
 # Keep each row together. Only the sheet gets a mask. Do not change the source PPMs.
 ROWS = (
-    ("system-ui/ru-clock-synced", "chooser/collection/stock-ru", "quick/ru", "system-ui/ru-apps-4"),
+    ("system-ui/ru-clock-synced", "chooser/collection/stock-ru", "quick/ru", "system-ui/themed/apps/ru"),
     ("system-ui/ru-settings", "services/list-ru", "services/detail-ru", "system-ui/states/ru-pairing"),
     ("alarm/ru-full", "alarm/ru-edit", "alarm/ru-ring", "system-ui/states/ru-removing"),
     ("calendar/2", "calculator/22", "timer/ru-seconds", "stopwatch/ru/paused"),
@@ -40,7 +40,8 @@ def gallery(build, rows, output):
                 for px in (x, width - 1 - x):
                     for py in (y, height - 1 - y):
                         mask.putpixel((px, py), 0)
-    sheet = Image.new("RGBA", ((width + gap) * 4 + gap, (height + gap) * len(rows) + gap))
+    columns = len(rows[0])
+    sheet = Image.new("RGBA", ((width + gap) * columns + gap, (height + gap) * len(rows) + gap))
     for row, names in enumerate(rows):
         for col, name in enumerate(names):
             group, frame = name.split("/", 1)
@@ -61,3 +62,6 @@ if __name__ == "__main__":
     gallery(build, ROWS, "spark-ui.png")
     for language in ("ru", "en"):
         gallery(build, list(controls(language)), f"controls-{language}.png")
+        icons = [[f"system-ui/{mode}/{group}/{language}" for group in ("sections", "apps")]
+                 for mode in ("themed", "normal")]
+        gallery(build, icons, f"icons-{language}.png")

@@ -67,6 +67,27 @@ pixels in selected regions after RGB565 conversion, targeting a contrast ratio
 of 4.5 to 1 for these pairs. Authors remain free to choose their palettes.
 Inspect antialiasing and thin strokes visually as well.
 
+### Launcher icons
+
+[Core launcher captures](icons.png) show the same seven packages in both Ignite
+icon modes. The top row uses `themed` with A4 masks in `theme.accent`. The
+bottom row uses `normal` with INDEX8 artwork. System sections are on the left
+and example apps on the right. Each catalogue is assembled separately for
+comparison. Storage determines tile order. The author supplies the app name
+in the manifest. The stock clock retains its package icon without taking a
+launcher slot.
+
+The stock set uses 48×48 px canvases. Each 46×46 px tile has a 14 px radius
+and a 1 px inset. The main strokes are 3 px wide with round caps. Bells
+identify Alarms, a top button identifies Stopwatch and an hourglass identifies
+Timer.
+
+The source repository keeps editable SVGs beside the PNGs. Export the entire
+canvas for the colour image. For the mask, hide `tile` and export `symbol` on
+a transparent background without trimming the canvas. Inspect the openings at
+100% scale. Ordinary SDK builds only need the prepared PNGs. See [FLIM](FLIM.md)
+for formats and selection rules.
+
 ### Navigation
 
 - **Clock.** The [built-in watchface](../../system/clock.json) shows the date
@@ -169,8 +190,10 @@ temporarily crosses the edges during horizontal screen transitions, so check
 both endpoints. Artwork extending into the curve needs a separate background
 reference.
 
-The script assembles `spark-ui.png` in the build directory from rectangular
-PPMs produced by the SDK renderer. The Services scenarios use Runtime with
+The script assembles `spark-ui.png`, `controls-ru.png`, `controls-en.png`,
+`icons-ru.png` and `icons-en.png` in the build directory from rectangular PPMs
+produced by the SDK renderer. The `system_ui` test checks every 48×48 launcher
+icon against the package artwork pixel by pixel. The Services scenarios use Runtime with
 a test catalog. The other captures use Core. Host checks need no battery.
 Never substitute a fictitious percentage when data is unavailable.
 `calendar_timer_budget` also checks startup with 31 KiB for Lua. Verify LCD

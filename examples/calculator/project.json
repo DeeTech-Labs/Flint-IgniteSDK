@@ -3,8 +3,11 @@
     "name": "Calculator",
     "publisher": "deetech",
     "version": 3,
+    "icons": {"main": 100, "mask": 101},
     "resources": [
-        {"id": 4, "format": "font", "path": "Lato-Calculator.ttf", "size": 26, "characters": "0123456789.±−+×÷=C"}
+        {"id": 4, "format": "font", "path": "Lato-Calculator.ttf", "size": 26, "characters": "0123456789.±−+×÷=C"},
+        {"id": 100, "path": "icon.png", "format": "image", "representation": "INDEX8"},
+        {"id": 101, "path": "mask.png", "format": "image", "representation": "A4", "mask": "alpha"}
     ],
     "components": [{
         "id": "main",

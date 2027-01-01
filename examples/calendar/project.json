@@ -3,9 +3,12 @@
     "name": "Calendar",
     "publisher": "deetech",
     "version": 3,
+    "icons": {"main": 100, "mask": 101},
     "resources": [
         {"id": 4, "format": "font", "path": "Lato-Calendar.ttf", "size": 21, "characters": "0123456789\u2007\u2009"},
-        {"id": 5, "format": "font", "path": "Lato-Calendar.ttf", "size": 16, "characters": "0123456789.· /MoTuWeThFrSaSuПнВтСрЧтПтСбВсTodayСегодня"}
+        {"id": 5, "format": "font", "path": "Lato-Calendar.ttf", "size": 16, "characters": "0123456789.· /MoTuWeThFrSaSuПнВтСрЧтПтСбВсTodayСегодня"},
+        {"id": 100, "path": "icon.png", "format": "image", "representation": "INDEX8"},
+        {"id": 101, "path": "mask.png", "format": "image", "representation": "A4", "mask": "alpha"}
     ],
     "components": [{
         "id": "main",
