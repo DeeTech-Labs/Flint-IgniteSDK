@@ -42,7 +42,7 @@ static void capture(Core &core, const fs::path &path) {
     std::vector<uint16_t> pixels(280 * 240);
     FlintRender::Canvas canvas(pixels.data(), 280, 240);
     core.paint(scene, canvas);
-    CHECK(clearSparkCorners(canvas, scene.ops[0].color, 2));
+    CHECK(clearSparkCorners(canvas, scene.ops[0].color));
     std::ofstream out(path, std::ios::binary);
     out << "P6\n280 240\n255\n";
     for (auto pixel : pixels) {
@@ -160,6 +160,7 @@ int main(int argc, char **argv) {
     CHECK(text(core).find("Auto") != std::string::npos);
     capture(core, output / "en.ppm");
     input(core, InputKind::touch_down, 74, 180, 1);
+    capture(core, output / "sound-pressed.ppm");
     input(core, InputKind::touch_up, 74, 180, 2);
     CHECK(core.postInput({InputKind::touch_up, 0, generation, 74, 180, 1, now - 1}) ==
         Error::invalid_argument);
@@ -308,6 +309,7 @@ int main(int argc, char **argv) {
     CHECK(text(core).find("Без звука") != std::string::npos);
     capture(core, output / "ru.ppm");
     input(core, InputKind::touch_down, 75, 180);
+    capture(core, output / "silent-pressed.ppm");
     input(core, InputKind::focus_lost, 75, 180);
     CHECK(muted && text(core).find("Яркость") == std::string::npos);
 

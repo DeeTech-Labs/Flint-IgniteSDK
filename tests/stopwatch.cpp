@@ -121,7 +121,7 @@ int main(int argc, char **argv) {
         std::vector<uint16_t> pixels(280 * 240);
         FlintRender::Canvas canvas(pixels.data(), 280, 240);
         core.paint(scene, canvas);
-        CHECK(clearSparkCorners(canvas, scene.ops[0].color, 2));
+        CHECK(clearSparkCorners(canvas, scene.ops[0].color));
         std::ofstream file(output / (std::string(name) + ".ppm"), std::ios::binary);
         file << "P6\n280 240\n255\n";
         for (auto pixel : pixels) {

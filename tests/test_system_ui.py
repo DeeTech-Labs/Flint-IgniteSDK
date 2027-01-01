@@ -4,6 +4,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+from PIL import Image, ImageChops
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 from compile_ignite import compile_project
@@ -132,3 +134,14 @@ with tempfile.TemporaryDirectory() as directory:
     shutil.copyfile(factory / 'settings.ignit', empty / 'settings.ignit')
     subprocess.run([sys.argv[1], str(root / 'single-store'), str(empty),
                     str(Path(sys.argv[2]) / 'single')], check=True)
+
+# Check rendered header pixels separately from touch targets exercised by the C++ drivers.
+frames = Path(sys.argv[2])
+with Image.open(frames / "en-launcher.ppm") as launcher:
+    back = launcher.crop((0, 0, 58, 56))
+    field = Image.new("RGB", back.size, back.getpixel((0, 0)))
+    assert ImageChops.difference(back, field).getbbox() == (14, 10, 52, 48)
+    for lang in ("en", "ru"):
+        for screen in ("launcher", "settings", "services"):
+            with Image.open(frames / f"{lang}-{screen}.ppm") as frame:
+                assert frame.crop((0, 0, 58, 56)).tobytes() == back.tobytes(), (lang, screen)

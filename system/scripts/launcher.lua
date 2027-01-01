@@ -23,7 +23,7 @@ function draw()
     for i=0,5 do
         local index=first+i
         local row=56+(index//columns)*pitch-y
-        local visible=index<count and row<56+viewport and row+82>56 and 1 or 0
+        local visible=index<count and row<222 and row+80>56 and 1 or 0
         local card,icon,name=ui['card'..i],ui['icon'..i],ui['name'..i]
         set(card,'visible',visible)
         set(name,'visible',visible)

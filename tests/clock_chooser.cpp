@@ -84,7 +84,7 @@ int main(int argc, char **argv) {
         }
         FlintRender::Canvas canvas(pixels.data(), 280, 240);
         core->paint(scene, canvas);
-        if (menu && !clearSparkCorners(canvas, scene.ops[0].color, 2))
+        if (menu && !clearSparkCorners(canvas, scene.ops[0].color))
             return std::vector<uint16_t>{};
         std::ofstream file(output / (name + ".ppm"), std::ios::binary);
         file << "P6\n280 240\n255\n";
@@ -131,7 +131,9 @@ int main(int argc, char **argv) {
     CHECK(!frame("only-stock").empty());
     CHECK(tap(140, 150) && text() == clock);
     CHECK(tap(201, 200) && text().find("Watch faces") != std::string::npos);
-    CHECK(tap(31, 28) && text() == clock);
+    CHECK(tap(58, 55) && text().find("Watch faces") != std::string::npos);
+    CHECK(touch(down, 57, 55) && !frame("back-pressed").empty());
+    CHECK(touch(up, 57, 55) && text() == clock);
     CHECK(touch(down, 100, 100));
     at += 600;
     CHECK(touch(up, 100, 100) && text().find("Current") != std::string::npos);

@@ -4,7 +4,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 root = Path(__file__).resolve().parents[1]
 (root / "temp").mkdir(exist_ok=True)
@@ -13,6 +13,11 @@ with tempfile.TemporaryDirectory(dir=root / "temp") as directory:
     subprocess.run([runner, directory, factory, previews], check=True, timeout=40)
 
 for language in ("ru", "en"):
+    with Image.open(Path(previews) / f"{language}-existing.ppm") as idle, \
+            Image.open(Path(previews) / f"{language}-back-pressed.ppm") as down, \
+            Image.open(Path(previews) / f"{language}-back-cancelled.ppm") as cancelled:
+        assert ImageChops.difference(idle, down).getbbox() == (14, 10, 52, 48)
+        assert not ImageChops.difference(idle, cancelled).getbbox()
     for screen in ("edit", "ring"):
         preview = Path(previews) / f"{language}-{screen}.ppm"
         documented = root / "docs" / language / f"alarms-{screen}.png"

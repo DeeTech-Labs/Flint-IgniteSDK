@@ -55,24 +55,24 @@ static int menuFrame(Core &core, int count, int first, const std::filesystem::pa
             else
                 headerShown = bounds.x >= 56 && bounds.x + bounds.w <= 210;
         }
-        if (op.kind == FlintRender::Rounded && op.h == 82) {
-            CHECK(op.x == 12 + 132 * (cards % columns) && op.y == 56 + 88 * (cards / columns));
+        if (op.kind == FlintRender::Rounded && op.h == 80) {
+            CHECK(op.x == 12 + 132 * (cards % columns) && op.y == 56 + 86 * (cards / columns));
             CHECK(op.w == (wide(cards) ? 256 : 124));
             ++cards;
         }
         if (op.kind == FlintRender::CatalogIcon) {
             CHECK(op.extra == first + icons + 1);
             CHECK(op.x == (wide(icons) ? 116 : 50 + 132 * (icons % columns)));
-            CHECK(op.y == 61 + 88 * (icons / columns) && op.w == 48 && op.h == 48);
+            CHECK(op.y == 61 + 86 * (icons / columns) && op.w == 48 && op.h == 48);
             ++icons;
         }
         if (op.kind == FlintRender::Text && op.y >= 56) {
             const auto bounds = FlintRender::bounds(scene, op);
-            const int x = 12 + 132 * (labels % columns), y = 56 + 88 * (labels / columns);
+            const int x = 12 + 132 * (labels % columns), y = 56 + 86 * (labels / columns);
             const int width = wide(labels) ? 256 : 124;
             CHECK(op.length && bounds.x >= x && bounds.x + bounds.w <= x + width);
             CHECK(std::abs(bounds.x * 2 + bounds.w - (x * 2 + width)) <= 2);
-            CHECK(bounds.y >= y + 53 && bounds.y + bounds.h <= y + 82);
+            CHECK(bounds.y >= y + 53 && bounds.y + bounds.h <= y + 80);
             ++labels;
         }
     }

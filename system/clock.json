@@ -100,11 +100,11 @@
                 },
                 {
                     "kind": "text",
-                    "x": 54,
-                    "y": 18,
-                    "w": 146,
+                    "x": 63,
+                    "y": 17,
+                    "w": 137,
                     "h": 21,
-                    "center": true,
+                    "center": false,
                     "overflow": "ellipsis",
                     "text": "${chooser.title}",
                     "color": "theme.text"
@@ -112,26 +112,26 @@
                 {
                     "kind": "text",
                     "x": 201,
-                    "y": 18,
+                    "y": 17,
                     "w": 70,
                     "h": 21,
                     "center": true,
                     "overflow": "ellipsis",
                     "text": "${chooser.page}",
-                    "color": "theme.accent"
+                    "color": "theme.muted"
                 },
                 {
                     "kind": "rounded",
-                    "x": 10,
+                    "x": 12,
                     "y": 64,
-                    "w": 42,
+                    "w": 40,
                     "h": 52,
                     "extra": 18,
                     "color": "theme.surface"
                 },
                 {
                     "kind": "bitmap",
-                    "x": 23,
+                    "x": 24,
                     "y": 82,
                     "bits": "00000038007000e001c0038007000e000e000700038001c000e0007000380000",
                     "scale": 1,
@@ -141,14 +141,14 @@
                     "kind": "rounded",
                     "x": 228,
                     "y": 64,
-                    "w": 42,
+                    "w": 40,
                     "h": 52,
                     "extra": 18,
                     "color": "theme.surface"
                 },
                 {
                     "kind": "bitmap",
-                    "x": 241,
+                    "x": 240,
                     "y": 82,
                     "bits": "00001c000e000700038001c000e00070007000e001c0038007000e001c000000",
                     "scale": 1,

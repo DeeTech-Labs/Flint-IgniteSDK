@@ -88,7 +88,7 @@ static void exercise(const fs::path &store, const char *factory, const char *pac
         std::vector<uint16_t> pixels(280 * 240);
         FlintRender::Canvas canvas(pixels.data(), 280, 240);
         core.paint(scene, canvas);
-        CHECK(clearSparkCorners(canvas, scene.ops[0].color, 3));
+        CHECK(clearSparkCorners(canvas, scene.ops[0].color));
         std::ofstream image(output / ((ru ? "ru-" : "en-") + name + ".ppm"), std::ios::binary);
         image << "P6\n280 240\n255\n";
         for (const auto p : pixels) {

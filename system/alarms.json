@@ -17,7 +17,7 @@
                 {
                     "kind": "rounded",
                     "x": 14,
-                    "y": 8,
+                    "y": 10,
                     "w": 38,
                     "h": 38,
                     "extra": 19,
@@ -27,24 +27,24 @@
                 {
                     "kind": "bitmap",
                     "x": 25,
-                    "y": 19,
+                    "y": 21,
                     "bits": "00000038007000e001c0038007000e000e000700038001c000e0007000380000",
                     "scale": 1,
                     "color": "theme.accent"
                 },
                 {
                     "kind": "text",
-                    "x": 153,
-                    "y": 33,
+                    "x": 63,
+                    "y": 35,
                     "text": "${app.title}",
                     "color": "theme.text",
                     "font": 0,
-                    "center": true
+                    "center": false
                 },
                 {
                     "kind": "text",
                     "x": 140,
-                    "y": 111,
+                    "y": 115,
                     "text": "${app.clock}",
                     "color": "theme.text",
                     "font": 2,
