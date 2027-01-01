@@ -47,7 +47,7 @@ class DoctorTests(unittest.TestCase):
             root = Path(tmp)
             tools = root / "tools"
             tools.mkdir()
-            for name in ("ignite.py", "ignite_doctor.py", "compile_ignite.py", "build_package.py"):
+            for name in ("ignite.py", "ignite_doctor.py", "ignite_inspect.py", "compile_ignite.py", "build_package.py"):
                 shutil.copyfile(TOOLS / name, tools / name)
             shutil.copytree(ROOT / "spec", root / "spec")
             spec = root / "spec/sensors.json"
@@ -74,7 +74,7 @@ class DoctorTests(unittest.TestCase):
             directory = Path(tmp)
             cli = directory / "ignite"
             shutil.copyfile(TOOLS / "ignite.py", cli)
-            for name in ("ignite_doctor.py", "compile_ignite.py", "build_package.py"):
+            for name in ("ignite_doctor.py", "ignite_inspect.py", "compile_ignite.py", "build_package.py"):
                 shutil.copyfile(TOOLS / name, directory / name)
             for name in ("ignite-check", "ignite-run"):
                 shutil.copy2(BIN / (name + SUFFIX), directory)

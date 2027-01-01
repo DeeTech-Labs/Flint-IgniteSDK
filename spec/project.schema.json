@@ -383,9 +383,6 @@
           "maxLength": 65535,
           "pattern": "^[^\\u0000]*$"
         },
-        "preview": {
-          "$ref": "#/$defs/path"
-        },
         "representation": {
           "enum": [
             "A4",
@@ -434,11 +431,6 @@
             },
             "not": {
               "anyOf": [
-                {
-                  "required": [
-                    "preview"
-                  ]
-                },
                 {
                   "required": [
                     "representation"
@@ -532,11 +524,6 @@
           "else": {
             "not": {
               "anyOf": [
-                {
-                  "required": [
-                    "preview"
-                  ]
-                },
                 {
                   "required": [
                     "representation"

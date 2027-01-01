@@ -34,6 +34,17 @@ with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
                             root / "clock.ignit").stdout)
     assert report["runtime_compatible"] and not report["device_fit_verified"]
     run(sys.executable, sdk, "check", root / "clock.ignit")
+    # Exercise the installed tools from a separate directory with no checkout on PYTHONPATH.
+    env = os.environ.copy()
+    env.pop("PYTHONPATH", None)
+    command = [sys.executable, "-B", "-S", sdk, "inspect", "clock.ignit", "--json"]
+    inspected = json.loads(subprocess.check_output(command, cwd=root, env=env))
+    assert inspected["ok"] and inspected["id"] == report["id"]
+    assert inspected["package_bytes"] == report["package_bytes"]
+    assert inspected["components"][0]["type_name"] == "watchface"
+    limited = subprocess.run([*command, "--max-package-bytes", "0"], cwd=root, env=env,
+                             capture_output=True)
+    assert limited.returncode == 1 and json.loads(limited.stdout)["exceeded"] == ["package_bytes"]
     image = root / "clock.ppm"
     preview = json.loads(run(sys.executable, sdk, "run", root / "clock.ignit",
                              "--time", "12:34", "--locale", "ru", "--image", image).stdout)
