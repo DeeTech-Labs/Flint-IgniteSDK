@@ -210,6 +210,12 @@ Diagnostics distinguish `runtime_resident_bytes` (fixed Runtime, including Resou
 
 On a platform with `rtc_read`, a saved instant cannot establish the time after power loss. Core starts with an unset clock and the factory face prompts for synchronization. A valid RTC reading may arrive after boot. An explicit time sync takes precedence over late RTC reads. Core skips periodic Flash checkpoints on these platforms. Diagnostics report `time_source` as `unset`, `rtc`, `companion` or `checkpoint`. The RTC write status is reported separately by `time_status`.
 
+The `rtc_read` adapter returns cached UTC seconds without blocking the Core owner thread.
+Core accepts readings from 1700000000 through 4102444800 inclusive. If the adapter wakes
+the owner when valid time becomes available, enable
+[`Platform::rtc_wakes_core`](ALARMS.md#integration) to skip one-second RTC checks for armed
+alarms. Routine cache updates need no wakeup.
+
 The following checkpoint policy applies to platforms without `rtc_read`.
 
 `scene()` never writes `epoch`. The Core owner saves it in `tick()` every 60 seconds; `nextWake()` accounts for the checkpoint independently of frame rate. Successful `time_set` persists immediately and schedules the next checkpoint 60 seconds later. Storage failure preserves the running clock in RAM; `epoch_write_errors` and `epoch_checkpoint_disabled` expose the problem. Automatic retries stop after three failures (60 then 120 second delays) until a successful `time_set` or reboot. `epoch_durable_writes` counts successful writes by the current Core.

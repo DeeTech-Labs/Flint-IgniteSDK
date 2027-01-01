@@ -22,7 +22,7 @@ struct Rig {
     std::unique_ptr<Core> core;
     uint64_t at{}, rtc{};
     unsigned beeps{}, lastDuration{};
-    bool muted{};
+    bool muted{}, rtcWakesCore{};
     Platform::PairingPrompt pairing;
     void boot(uint64_t time, bool hasRtc = true, bool audio = true) {
         core.reset();
@@ -30,6 +30,8 @@ struct Rig {
         at = 1000;
         Platform p;
         p.system_ui = true;
+        if (rtcWakesCore)
+            p.rtc_wakes_core = true;
         p.monotonic = [&] { return at; };
         if (hasRtc)
             p.rtc_read = [&](uint64_t &epoch) {
@@ -244,7 +246,7 @@ void faults(Rig &r) {
     r.tick(1000);
     CHECK(!r.core->alarmRinging());
     r.boot(0);
-    CHECK(r.core->nextWake() <= r.at + 1000);
+    CHECK(r.core->nextWake() == r.at + 1000); // Passive RTC, no external wake.
     r.rtc = Monday + Day;
     r.tick(1000);
     CHECK(r.core->alarmRinging() && r.beeps == 2);
@@ -373,6 +375,43 @@ void addMorning(Rig &r, bool repeat) {
             r.tap(29 + i * 37, 155);
     r.tap(190, 202);
     r.launch("system.clock");
+}
+
+void rtcWake(Rig &r) {
+    r.rtcWakesCore = true;
+    r.boot(Monday - 1);
+    addMorning(r, true);
+    CHECK(r.core->nextWake() == r.at + 1000); // The initial read already succeeded.
+
+    r.boot(0);
+    CHECK(!r.core->now() && r.core->nextWake() == UINT64_MAX);
+    for (auto invalid : {1699999999ULL, 4102444801ULL}) {
+        r.rtc = invalid;
+        r.tick(100);
+        CHECK(!r.core->now() && r.core->nextWake() == UINT64_MAX);
+    }
+    r.rtc = Monday;
+    r.tick(50); // The owner wakes as soon as the worker publishes a valid sample.
+    CHECK(r.core->alarmRinging() && r.beeps == 1);
+    r.tick();
+    CHECK(r.beeps == 1 && r.core->nextWake() == r.at + 1500);
+    r.tap(70, 190); // Snooze, then restart with no clock and no other wake sources.
+    r.boot(0);
+    CHECK(r.core->nextWake() == UINT64_MAX);
+    r.rtc = Monday + 299;
+    r.tick(32000);
+    CHECK(!r.core->alarmRinging() && r.core->nextWake() == r.at + 1000);
+    r.tick(1000);
+    CHECK(r.core->alarmRinging() && r.beeps == 2);
+
+    r.boot(0);
+    CHECK(r.core->nextWake() == UINT64_MAX);
+    r.sync(Monday + Day - 1);
+    r.rtc = Monday; // Late cache data must not undo explicit sync.
+    r.tick(1000);
+    CHECK(r.core->now() == Monday + Day && r.core->alarmRinging() && r.beeps == 3);
+    r.boot(Monday + Day);
+    CHECK(!r.core->alarmRinging() && r.beeps == 3);
 }
 
 void corrections(Rig &r, bool repeat) {
@@ -526,6 +565,8 @@ int main(int argc, char **argv) {
         Rig boundary{root / (repeat ? "minute-repeat" : "minute-once"), argv[2], argv[3]};
         minuteBoundary(boundary, repeat);
     }
+    Rig eventDriven{root / "rtc-wake", argv[2], argv[3]};
+    rtcWake(eventDriven);
     Rig weekday{root / "weekday", argv[2], argv[3]};
     weekdayCorrection(weekday);
     Rig bad{root / "faults", argv[2], argv[3]};
