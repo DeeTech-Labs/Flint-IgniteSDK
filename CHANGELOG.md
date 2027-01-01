@@ -8,6 +8,8 @@ The format follows Keep a Changelog.
 ### Fixed
 - Keep all five Spark guides usable after relocation by installing the projects, previews and both font licenses with the SDK.
 - Find bundled preview packages when launching `ignite-run` directly through PATH.
+- Resolve system temporary directory aliases for automatic scenario storage. Explicit `--storage` paths still reject symbolic links.
+- Isolate VS Code previews from saved packages. Build verifies package identity and rejects links before replacing an output. Enable the Ignite schema per project to keep unrelated JSON projects in mixed workspaces independent.
 - Find the installed validator and simulator next to the actual CLI script when invoking `ignite` through a symbolic link.
 - Keep Spark running when the Python Companion client reopens its built-in USB Serial/JTAG port on Linux. The client no longer pulses the reset lines during connection.
 - Preview declarative apps and watchfaces with `ignite run`, including the project from `ignite init`. Select a component, initial time and English or Russian locale. The SDK ships the preview theme and locale packages alongside `ignite-run`. Synthetic frame presses remain limited to Lua.
@@ -41,7 +43,9 @@ The format follows Keep a Changelog.
   Both copies must pass the SDK header checks even when their bytes and checksums agree.
 - Run `ignite doctor` in a checkout or installed SDK to diagnose Python, Pillow, package compilation, native tools, registry fingerprints and counts, contract revisions, simulator capabilities and bundled preview packages. Use `--json` for CI.
 - Choose a 5, 10, 15, 30 or 60 second screen timeout in factory Settings or through authenticated Companion settings. The default is 15 seconds. OS adapters can read the saved preference with `Core::screenTimeoutSeconds()`.
+- Add FlinT Ignite Tools for VS Code with project schema validation, Lua highlighting and completions, installed SDK diagnostics, nested project selection and previews for declarative screens, Lua and replayed scenarios. Problems links to failing scenario steps.
 - Provide a JSON Schema for editor completion and validation of Ignite projects, with regression checks against example and system projects.
+- Inspect validated Ignite packages with `ignite inspect` in a checkout or installed SDK. View section sizes, components and scoped permissions in a table or apply package, resource and declared budget limits in CI with `--json`.
 - Add eight installable [Spark watchfaces](docs/en/WATCHFACES.md) with local time, an explicit unset state and Core-rendered previews.
 - Add the [Spark Calculator](docs/en/CALCULATOR.md) Ignite example with a touch keypad, decimal arithmetic, editable input and English and Russian error messages.
 - Add the [Stopwatch example](docs/en/STOPWATCH.md) with touch controls, eight lap times and a saved result that can be resumed after relaunch.
@@ -61,6 +65,7 @@ The format follows Keep a Changelog.
 - Regression coverage for malformed images, clipping, theme/cache invalidation, large catalogs, touch and generation isolation.
 
 ### Changed
+- Project builds now write only the package, preventing image previews from overwriting unrelated files. Remove `resources[].preview` from `project.json` and use [`flim.py --preview`](docs/en/FLIM.md) separately. The compiler and editor schema reject the removed field.
 - Breaking change for simulator users with persistent storage. `ignite run` and `ignite-run` create a dedicated `.ignite-simulator` directory under the selected storage path. Existing files at the parent level are left untouched. Start a new simulation to initialize fresh state. See [simulator storage](docs/en/SDK.md).
 - Shorten the slide from Clock to Apps and request frames every 18 ms during settling. Reuse up to 8 KiB of locally compiled launcher code from the idle preview and buffer factory reads. Each opening still validates the package and starts a fresh Lua VM.
 - Let the built-in clock prepare an Apps preview during idle time. Reuse the initial scene across swipes, refresh translated tile labels during a drag and keep the active translation if saving a new selection fails.

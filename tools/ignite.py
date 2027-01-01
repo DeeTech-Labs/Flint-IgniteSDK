@@ -208,6 +208,10 @@ def main(argv=None):
     check.add_argument("package", type=Path)
     check.add_argument("--validator", type=Path, default=cli.with_name(
         "ignite-check.exe" if os.name == "nt" else "ignite-check"))
+    import ignite_inspect
+    ignite_inspect.add_arguments(commands.add_parser(
+        "inspect", help="show package contents and check declared budgets",
+        description="Validate a package, list its sections and fail if any inclusive limit is exceeded."))
     run = commands.add_parser("run", help="preview a declarative or Lua app or watchface as PPM")
     simulation_options(run, cli, press_every=24)
     run.add_argument("--image", type=Path, required=True)
@@ -224,6 +228,8 @@ def main(argv=None):
         command.add_argument("--output", type=Path, help="create a new JSON file instead of stdout")
     args = parser.parse_args(argv)
     try:
+        if args.command == "inspect":
+            return ignite_inspect.run(args)
         if args.command == "doctor":
             sys.dont_write_bytecode = True
             from ignite_doctor import diagnose
@@ -258,7 +264,9 @@ def main(argv=None):
             check_outputs(inputs, [args.image])
             with tempfile.TemporaryDirectory(prefix="ignite-scenario-") as directory:
                 if script is not None:
-                    storage = args.storage.absolute() if args.storage else Path(directory) / "store"
+                    # Only the CLI-owned directory may be under a system temporary path alias.
+                    storage = (args.storage.absolute() if args.storage
+                               else Path(directory).resolve() / "store")
                     factory = args.factory.resolve() if args.factory else ""
                     command += ["--scenario", str(storage), str(factory)]
                 environment = os.environ.copy()

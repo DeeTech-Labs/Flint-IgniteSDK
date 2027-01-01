@@ -29,7 +29,7 @@ TYPES = {
 def check_outputs(inputs, outputs):
     """Check every destination before any package or image preview is written."""
     def identity(path):
-        # FLIM writes to the resolved preview path even if an intermediate
+        # FLIM resolves the explicit preview path even when an intermediate
         # directory in a path such as missing/../icon.png does not exist.
         path = path.resolve()
         try:

@@ -52,8 +52,9 @@ Failed builds preserve the last successful package. The JSON report gives declar
 budgets and runtime compatibility, not measured hardware fit, publisher authenticity,
 market admission, or battery-life guarantees.
 
-Choose separate paths for the package and each image preview. The build tools reject
-outputs that alias the project JSON, Lua files, includes or resources, including hard links.
+A project build writes only the package. The build tools reject output paths that alias
+the project JSON, Lua files, includes or resources, including hard links.
+To preview an image, run [`flim.py --preview` separately](FLIM.md).
 
 ## Preview an application or watchface
 
@@ -77,6 +78,19 @@ directory with the factory theme and both locales.
   range 1–3600). `--press-every` generates presses only for Lua. Scenarios provide
   their own steps. Without the new options, Lua keeps its existing simulator
   time and locale behavior.
+
+## Package contents and CI limits
+
+Run `ignite inspect` to validate a snapshot with `ignite-check` and read the index after validation succeeds. The installed CLI finds the validator next to the script. In a checkout, specify its path with `--validator`. Lua packages require a Lua-enabled validator.
+
+```sh
+python3 tools/ignite.py inspect build/my-clock.ignit --validator build/docs-sdk/ignite-check
+build/docs-installed/bin/ignite inspect build/my-clock.ignit --json --max-package-bytes 65536 --max-resource-bytes 32768
+```
+
+The table shows versions, components, scoped permissions, section offsets and sizes. The `layout` object accounts separately for the header, index, payload and padding. Resource size counts only `resource` sections. Each package budget field is the maximum declared by any component. These declarations do not measure actual usage.
+
+Set inclusive limits with `--max-package-bytes`, `--max-resource-bytes`, `--max-internal-bytes`, `--max-external-bytes` and `--max-instructions`. The SDK limits of 1 MiB per package and 4096 bytes per manifest still apply. Exit code 0 indicates success. Exceeding a limit returns 1 with the complete report and an `exceeded` list. Read or validation failures return 1 with an `error` field in JSON. Invalid arguments return 2.
 
 ## Lua application
 

@@ -258,10 +258,33 @@ class SDKTests(unittest.TestCase):
         self.assert_collision("compile_ignite.py", self.source, image)
         self.assert_collision("flim.py", image, self.output, "--preview", image)
         self.assert_collision("flim.py", image, self.output, "--preview", "missing/../main.png")
-        project = json.loads(self.source.read_text(encoding="utf-8"))
-        project["resources"][0]["preview"] = "mask.png"
-        self.source.write_text(json.dumps(project))
-        self.assert_collision("compile_ignite.py", self.source, self.output)
+
+    def test_project_preview_rejected_before_writing(self):
+        shutil.copytree(ROOT / "examples/icons", self.root, dirs_exist_ok=True)
+        self.project = json.loads(self.source.read_text(encoding="utf-8"))
+        self.compile()
+        original = self.output.read_bytes()
+        mask = self.root / "mask.png"
+        original_mask = mask.read_bytes()
+        other = self.root / "unrelated.png"
+        other.write_bytes(b"keep")
+        for value in ("mask.png", other.name, "", None):
+            with self.subTest(value=value):
+                self.project["resources"][0]["preview"] = value
+                result = self.compile(success=False)
+                self.assertIn("resources[].preview", result.stderr)
+                self.assertEqual(mask.read_bytes(), original_mask)
+                self.assertEqual(other.read_bytes(), b"keep")
+                self.assertEqual(self.output.read_bytes(), original)
+                with self.assertRaisesRegex(ValueError, r"resources\[\]\.preview"):
+                    compile_project(self.project, self.root)
+
+    def test_explicit_flim_preview(self):
+        image = ROOT / "examples/icons/main.png"
+        preview = self.root / "preview.png"
+        subprocess.run([sys.executable, ROOT / "tools/flim.py", image, self.output,
+                        "--preview", preview], cwd=self.root, capture_output=True, check=True)
+        self.assertTrue(preview.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
 
     def test_raw_builder_section_collision(self):
         section = self.root / "manifest.bin"
