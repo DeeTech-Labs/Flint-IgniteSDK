@@ -40,7 +40,9 @@ python tools/flim.py examples/icons/mask.png build/docs-sdk/mask.flim --represen
 python tools/compile_ignite.py examples/icons/project.json build/docs-sdk/icons.ignit
 ```
 
-Resource entries accept the same representation/size/colors/mask/preview fields. Pillow handles rasters and Lanczos sizing with alpha. Optional host CairoSVG plus system Cairo supports self-contained SVG shapes with explicit output size, excluding scripts, embedded images, external references, stylesheets, DTD, imports/base URLs. No embedded dependency is added. CairoSVG is LGPL-3.0, Cairo LGPL-2.1 or MPL-1.1; install separately or export PNG.
+Image resources accept `representation`, `size`, `colors` and `mask`. Remove `preview` from `resources` in `project.json`. The schema and compiler reject this field. To inspect the converted image, run `flim.py --preview` separately with the same conversion settings and a distinct output path inside the working directory.
+
+Pillow handles rasters and Lanczos sizing with alpha. Optional host CairoSVG plus system Cairo supports self-contained SVG shapes with explicit output size, excluding scripts, embedded images, external references, stylesheets, DTD, imports/base URLs. No embedded dependency is added. CairoSVG is LGPL-3.0, Cairo LGPL-2.1 or MPL-1.1; install separately or export PNG.
 
 Default is RGB565+A8, with no automatic palette loss. Explicit INDEX8 preserves exact RGB565/A8 pairs when possible, otherwise uses Pillow RGBA FASTOCTREE without dithering, up to 1…256 colors. Different alpha values consume palette entries. The converter reports dimensions, format, bytes and composite RMSE over black/white backgrounds; inspect the actual quantized PNG preview and choose RGB565+A8 if needed. A4 requires explicit alpha or luminance-times-alpha masking.
 

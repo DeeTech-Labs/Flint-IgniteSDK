@@ -87,6 +87,7 @@ class ProjectSchemaTest(unittest.TestCase):
         self.reject_changes(icons, [
             (icons, {"icons": {"mask": 101}}),
             (icons["resources"][0], {"size": [321, 48]}),
+            (icons["resources"][0], {"preview": "other.png"}),
             (icons["resources"][0], {"representation": "A4"}),
             (icons["resources"][0], {"unknown": 1}),
             (icons, {"resources": [{"id": 3, "path": "font.ttf", "format": "font"}]}),

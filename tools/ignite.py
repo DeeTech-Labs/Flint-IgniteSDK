@@ -234,7 +234,9 @@ def main(argv=None):
                     if value is not None:
                         command += ["--" + option, value]
                 if script is not None:
-                    storage = args.storage.absolute() if args.storage else Path(directory) / "store"
+                    # Only the CLI-owned directory may be under a system temporary path alias.
+                    storage = (args.storage.absolute() if args.storage
+                               else Path(directory).resolve() / "store")
                     factory = args.factory.resolve() if args.factory else ""
                     command += ["--scenario", str(storage), str(factory)]
                 environment = os.environ.copy()

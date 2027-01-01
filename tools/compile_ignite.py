@@ -159,7 +159,6 @@ def atlas(path, size, chars):
 
 def compile_project(project, root, *, project_path=None, output=None):
     inputs = [project_path] if project_path is not None else []
-    outputs = [output] if output is not None else []
     allowed = {"id", "name", "publisher", "version", "components", "resources", "icons"}
     if not isinstance(project, dict) or set(project) - allowed:
         raise ValueError("unknown project fields: " + ", ".join(sorted(set(project) - allowed)))
@@ -182,6 +181,8 @@ def compile_project(project, root, *, project_path=None, output=None):
     manifest.extend(struct.pack("<IH", version, len(components)))
     used, ids, prepared = {1}, set(), []
     for resource in project.get("resources", []):
+        if "preview" in resource:
+            raise ValueError("resources[].preview is not supported; use flim.py --preview separately")
         section = number(resource["id"])
         if not section or section in used:
             raise ValueError("duplicate resource section")
@@ -327,7 +328,6 @@ def compile_project(project, root, *, project_path=None, output=None):
             values = component["values"]
             sections.append((section, "locale" if component["type"] == "locale" else "component", struct.pack("<H", len(values)) + b"".join(text(k) + text(v) for k, v in sorted(values.items()))))
         else: raise ValueError("component requires declarative UI or values")
-    # A preview can overwrite a resource that appears later in the manifest.
     resources = []
     for resource in project.get("resources", []):
         path = (root / resource["path"]).resolve()
@@ -335,20 +335,15 @@ def compile_project(project, root, *, project_path=None, output=None):
             raise ValueError("resource escapes project")
         inputs.append(path)
         resources.append((resource, path))
-        if resource.get("format") == "image" and resource.get("preview"):
-            preview = (root / resource["preview"]).resolve()
-            if not preview.is_relative_to(root.resolve()):
-                raise ValueError("preview escapes project")
-            outputs.append(preview)
-    if outputs:
-        check_outputs(inputs, outputs)
+    if output is not None:
+        check_outputs(inputs, [output])
     for resource, path in resources:
         section = resource["id"]
         if resource.get("format") == "font":
             data = atlas(path, resource.get("size", 20), resource["characters"])
         elif resource.get("format") == "image":
             from flim import convert
-            data = convert(path, resource, root)
+            data, _ = convert(path, resource)
         else:
             data = path.read_bytes()
         sections.append((section, "resource", data))
