@@ -81,12 +81,14 @@ class PackageManager {
     bool requireFactory_{};
     bool renameOpenFiles_{true};
     bool readOnlyFactory_{};
+    // Match the bounded ID protection table used by the ordered catalog walk.
+    static constexpr size_t MaxFactoryIds = 32;
     struct FactoryHint {
-        std::string id, path;
+        // Store the directory entry only. Most factory filenames fit inline.
+        std::string id, name;
         unsigned roles{};
     };
     // Positive hints only. The selected package is always reopened and revalidated.
-    static constexpr size_t MaxFactoryHints = 12;
     mutable std::vector<FactoryHint> factoryHints_;
     mutable bool factoryWithoutServices_{};
     mutable uint64_t serviceRevision_{UINT64_MAX};
@@ -106,7 +108,8 @@ public:
     uint64_t revision() const {
         return revision_;
     }
-    Error begin();
+    // Replay committed removals before deleting their journal markers.
+    Error begin(const std::function<Error(std::string_view)> &recoverRemoval = {});
     void visit(const std::function<bool(const Installed &)> &visitor) const;
     // True only after a complete walk of this revision on a read-only factory.
     bool catalogIndexed() const {
@@ -130,7 +133,8 @@ public:
     Error commit(PreparedInstall &prepared, std::string &installedId);
     // One publication stage per call; completed becomes true only after atomic activation.
     Error advanceCommit(PreparedInstall &prepared, std::string &installedId, bool &completed);
-    Error remove(std::string_view id);
+    // A failed callback leaves the committed removal pending for begin().
+    Error remove(std::string_view id, const std::function<Error()> &afterCommit = {});
     Error rollback(std::string_view id, const std::function<Error()> &beforePublish = {});
     std::string staging() const {
         return root_ + "/incoming.part";

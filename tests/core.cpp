@@ -766,6 +766,22 @@ int main(int argc, char **argv) {
     CHECK(core.scene(scene) == Error::ok && scene.ops[0].color == 0x2222);
     CHECK(request(Method::rollback, themeId.data) == Error::ok);
     CHECK(core.scene(scene) == Error::ok && scene.ops[0].color == 0x1111);
+    // An existing directory forces .ref -> .removing to fail on every host.
+    const auto marker = root + "/store/demo.theme.removing";
+    const auto settingsPath = root + "/store/settings.bin";
+    const auto selectedSettings = readText(settingsPath, 8192);
+    CHECK(selectedSettings.find("demo.theme/midnight") != std::string::npos);
+    CHECK(std::filesystem::create_directory(marker));
+    CHECK(request(Method::remove, themeId.data) == Error::io_error);
+    CHECK(core.packages().locate("demo.theme", current) == Error::ok);
+    CHECK(readText(settingsPath, 8192) == selectedSettings);
+    CHECK(core.scene(scene) == Error::ok && scene.ops[0].color == 0x1111);
+    CHECK(std::filesystem::remove(marker));
+    {
+        Core reopened(root + "/store", root + "/factory", platform);
+        CHECK(reopened.begin() == Error::ok);
+        CHECK(reopened.scene(scene) == Error::ok && scene.ops[0].color == 0x1111);
+    }
     const auto blockedSettings = root + "/store/settings.bin.tmp";
     std::filesystem::create_directory(blockedSettings);
     CHECK(request(Method::remove, themeId.data) == Error::io_error);
@@ -774,6 +790,38 @@ int main(int argc, char **argv) {
     CHECK(request(Method::remove, themeId.data) == Error::ok);
     CHECK(core.scene(scene) == Error::ok && scene.ops[0].color == 0x1082);
     CHECK(readText(root + "/store/settings.bin", 8192).find("demo.theme/") == std::string::npos);
+    // A late private-data error cannot restore an already removed theme.
+    CHECK(install(root + "/theme1.ignit") == Error::ok);
+    CHECK(request(Method::role_set, selectTheme.data) == Error::ok);
+    const auto blockedData = root + "/store/app-demo.theme.kv";
+    CHECK(std::filesystem::create_directory(blockedData));
+    CHECK(request(Method::remove, themeId.data) == Error::io_error);
+    CHECK(core.packages().locate("demo.theme", current) == Error::source_unavailable);
+    CHECK(core.scene(scene) == Error::ok && scene.ops[0].color == 0x1082);
+    CHECK(readText(settingsPath, 8192).find("demo.theme/") == std::string::npos);
+    CHECK(std::filesystem::is_regular_file(marker));
+    CHECK(std::filesystem::remove(blockedData));
+    // Recreate power loss immediately after the rename, before settings publication.
+    std::ofstream(settingsPath, std::ios::binary) << selectedSettings;
+    CHECK(std::filesystem::create_directory(blockedSettings));
+    {
+        Core restart(root + "/store", root + "/factory", platform);
+        CHECK(restart.begin() == Error::io_error);
+        CHECK(std::filesystem::is_regular_file(marker));
+        CHECK(readText(settingsPath, 8192) == selectedSettings);
+        CHECK(std::filesystem::remove(blockedSettings));
+        CHECK(restart.begin() == Error::ok);
+        CHECK(!std::filesystem::exists(marker));
+        CHECK(readText(settingsPath, 8192).find("demo.theme/") == std::string::npos);
+        CHECK(restart.scene(scene) == Error::ok && scene.ops[0].color == 0x1082);
+    }
+    CHECK(install(root + "/theme1.ignit") == Error::ok);
+    {
+        Core restart(root + "/store", root + "/factory", platform);
+        CHECK(restart.begin() == Error::ok);
+        CHECK(restart.scene(scene) == Error::ok && scene.ops[0].color == 0x1082);
+    }
+    CHECK(request(Method::remove, themeId.data) == Error::ok);
     CHECK(install(root + "/resources.ignit") == Error::ok);
     CHECK(core.launch("test.resources", "main") == Error::ok);
     // This component declares resource/UI permissions, not platform text bindings.

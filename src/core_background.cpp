@@ -431,8 +431,8 @@ void Core::stopPackageServices(std::string_view package, ServiceReason reason) {
     if (background_)
         (void)stopService(package, reason);
 }
-void Core::clearPackageAutostart(std::string_view id) {
-    settings_.erase(autoKey(id));
+void Core::clearPackageAutostart(Values &settings, std::string_view id) {
+    settings.erase(autoKey(id));
 }
 void Core::forgetPackageServices(std::string_view id) {
     if (!background_)
