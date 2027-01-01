@@ -2,7 +2,7 @@
     "id": "flint.calendar",
     "name": "Calendar",
     "publisher": "deetech",
-    "version": 1,
+    "version": 2,
     "resources": [
         {"id": 4, "format": "font", "path": "Lato-Calendar.ttf", "size": 21, "characters": "0123456789\u2007\u2009"},
         {"id": 5, "format": "font", "path": "Lato-Calendar.ttf", "size": 16, "characters": "0123456789.· /MoTuWeThFrSaSuПнВтСрЧтПтСбВсTodayСегодня"}

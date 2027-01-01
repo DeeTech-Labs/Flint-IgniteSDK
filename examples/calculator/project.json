@@ -2,7 +2,7 @@
     "id": "flint.calculator",
     "name": "Calculator",
     "publisher": "deetech",
-    "version": 1,
+    "version": 2,
     "resources": [
         {"id": 4, "format": "font", "path": "Lato-Calculator.ttf", "size": 26, "characters": "0123456789.±−+×÷=C"}
     ],

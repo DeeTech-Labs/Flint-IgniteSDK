@@ -2,7 +2,7 @@
     "id": "flint.timer",
     "name": "Timer",
     "publisher": "deetech",
-    "version": 1,
+    "version": 2,
     "components": [
         {
             "id": "main",
