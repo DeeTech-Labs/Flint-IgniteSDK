@@ -195,9 +195,13 @@ Touch packages declare `app_api: 1`, `CapTouchEvents=2048` and `CapInteractiveUi
 - `ignite.read('packages.list', 'count')` returns the tile count and error; `revision` detects catalogue changes.
 - `ignite.catalog(index)` returns `name, target, error`, with zero-based indices matching catalogue icons. Names fit grid metrics; targets are validated `package/component` strings.
 - `ignite.action('role', 'clock'|'launcher'|'settings')` and `ignite.action('launch', target)` return an error and queue navigation after Lua returns. A focused release/up callback is required; load/update/timer calls return `user_interaction_required`. Deferred actions are generation-bound.
-- `ignite.action('system', command)` additionally requires a factory package with the active Settings role. Commands are `ble_toggle`, `offset_up`, `offset_down`, `language`, `seconds`, `motion`. Claiming Settings metadata does not grant a user package this authority.
+- `ignite.action('system', command)` additionally requires a factory package with the active Settings role. Commands are `ble_toggle`, `offset_up`, `offset_down`, `language`, `screen_timeout`, `seconds`, `motion`. Claiming Settings metadata does not grant a user package this authority.
 
 Host compilation supports `components[].logic.includes`: at most eight relative UTF-8 Lua sources within the project root, concatenated before `components[].logic.path`. The original 16 KiB source bound includes generated UI IDs. Runtime gains neither `require` nor filesystem access. Base Lua screens declare 48 KiB internal memory and 4096 instructions; platform limits are unchanged.
+
+In [factory Settings](UI-LAYOUT.md), the `screen_timeout` action selects the next idle interval. In an authenticated, compatible session, `settings_get` returns `screen_timeout_s` and `settings_set` accepts only the strings `5`, `10`, `15`, `30` or `60` for that key. Other values return `invalid_argument`. A failed write (`io_error`) preserves the previous interval and all other settings. If the key is missing or invalid at startup, Core uses 15 seconds.
+
+The OS adapter calls `unsigned Core::screenTimeoutSeconds() const` on the Core owner thread after `begin()`. It reads the current interval from memory. The OS tracks inactivity and controls the display.
 
 Persistent `show_seconds` and `reduce_motion` accept `0` or `1` via `settings_get/settings_set`. Both default to `0`. Seconds apply to the built-in clock. Reduced motion opens Apps on release without a sliding panel, disables scroll inertia and overscroll, and shows the boot mark immediately. Flare Preview and physical controllers need corresponding event adapters; SDK host tests inject events directly through Core.
 

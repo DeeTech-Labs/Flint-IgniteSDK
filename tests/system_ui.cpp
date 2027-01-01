@@ -231,8 +231,7 @@ int main(int argc, char **argv) {
                     if (op.kind != FlintRender::Text || !op.length)
                         continue;
                     const auto bounds = FlintRender::bounds(scene, op);
-                    const bool scroller =
-                        std::string_view(app) == "launcher" || std::string_view(app) == "settings";
+                    const bool scroller = std::string_view(app) == "launcher";
                     if (bounds.x < 8 || bounds.x + bounds.w > 272 ||
                         (!scroller && (bounds.y < 8 || bounds.y + bounds.h > 238))) {
                         std::cerr << locale << '/' << app << suffix << " outside safe content: "
@@ -243,6 +242,16 @@ int main(int argc, char **argv) {
                                   << ',' << bounds.h << '\n';
                         return false;
                     }
+                }
+                if (std::string_view(app) == "settings") {
+                    const std::string_view content(
+                        reinterpret_cast<const char *>(scene.data), scene.used);
+                    const bool russian = std::string_view(locale) == "ru";
+                    const auto expected =
+                        suffix.empty() ? (russian ? "15 с" : "15 s") : (russian ? "60 с" : "60 s");
+                    if (scene.width != 280 || scene.height != 240 ||
+                        content.find(expected) == std::string_view::npos)
+                        return false;
                 }
                 if (spark && std::string_view(app) == "launcher") {
                     const std::string content(
@@ -258,6 +267,19 @@ int main(int argc, char **argv) {
                         (std::string(locale) + '-' + app + suffix + ".ppm"));
             };
             CHECK(render(""));
+            if (std::string_view(app) == "settings") {
+                // A Companion write updates the open scene without reopening Settings.
+                Writer timeout;
+                timeout.text("screen_timeout_s");
+                timeout.text("60");
+                CHECK(request(Method::settings_set, timeout) == Error::ok);
+                CHECK(core.tick());
+                CHECK(render("-timeout"));
+                Writer reset;
+                reset.text("screen_timeout_s");
+                reset.text("15");
+                CHECK(request(Method::settings_set, reset) == Error::ok);
+            }
             if (std::string(app) == "clock") {
                 Writer epoch;
                 epoch.n(1793740000, 8);

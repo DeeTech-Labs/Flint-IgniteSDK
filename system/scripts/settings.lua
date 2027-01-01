@@ -15,6 +15,8 @@ end
 local on, off = label('on'), label('off')
 local russian = label('language_code') == 'ru'
 ignite.value('language', russian and 'RU' or 'EN')
+ignite.value('timeout_label', russian and 'Тайм-аут экрана' or 'Screen timeout')
+ignite.value('unit', russian and 'с' or 's')
 ignite.value('seconds_label', russian and 'Секунды' or 'Seconds')
 local pointer, selected, start_x, start_y
 local ble, offset
@@ -32,6 +34,7 @@ local function paint()
     ignite.set(ui.back_button, 'color', selected == 'back' and pressed or surface)
     ignite.set(ui.radio_card, 'color', selected == 'ble_toggle' and pressed or surface)
     ignite.set(ui.language_card, 'color', selected == 'language' and pressed or surface)
+    ignite.set(ui.timeout_card, 'color', selected == 'screen_timeout' and pressed or surface)
     ignite.set(ui.seconds_card, 'color', selected == 'seconds' and pressed or surface)
     ignite.set(ui.motion_card, 'color', selected == 'motion' and pressed or surface)
     local minus, plus = selected == 'offset_down', selected == 'offset_up'
@@ -40,7 +43,6 @@ local function paint()
     ignite.set(ui.minus_mark, 'color', offset <= -720 and muted or minus and background or accent)
     local plus_color = offset >= 840 and muted or plus and background or accent
     ignite.set(ui.plus_mark, 'color', plus_color)
-    ignite.set(ui.plus_stem, 'color', plus_color)
 end
 
 local function refresh()
@@ -72,14 +74,15 @@ local function hit(x, y)
         return nil
     end
     if x < 12 or x >= 268 then return nil end
-    if y < 100 then return ble and 'ble_toggle' or nil end
-    if y < 144 then
+    if y < 91 then return ble and 'ble_toggle' or nil end
+    if y < 126 then
         if x >= 153 and x < 203 and offset > -720 then return 'offset_down' end
         if x >= 203 and x < 253 and offset < 840 then return 'offset_up' end
         return nil
     end
-    if y < 188 then return 'seconds' end
-    if y < 232 then return 'motion' end
+    if y < 161 then return 'screen_timeout' end
+    if y < 196 then return 'seconds' end
+    if y < 231 then return 'motion' end
 end
 
 local function event(kind, value, x, y, id)
@@ -105,7 +108,7 @@ local function event(kind, value, x, y, id)
                 ignite.action('role', 'clock')
             else
                 ignite.action('system', action)
-                ignite.schedule(1)
+                if action ~= 'screen_timeout' then ignite.schedule(1) end
             end
         end
     end
