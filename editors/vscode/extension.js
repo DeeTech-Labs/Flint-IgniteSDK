@@ -29,7 +29,12 @@ function completions(document, position) {
 
 async function selectProject(active) {
     if (active?.scheme === 'file' && path.basename(active.fsPath) === 'project.json') return active;
-    const projects = await workspace.findFiles('**/project.json', undefined, 200);
+    const root = active?.scheme === 'file' && workspace.getWorkspaceFolder(active);
+    if (root) {
+        const nearest = await ignite.nearestProject(active.fsPath, root.uri.fsPath);
+        if (nearest) return Uri.file(nearest);
+    }
+    const projects = await workspace.findFiles('**/project.json');
     if (projects.length === 1) return projects[0];
     if (projects.length > 1) {
         const choice = await window.showQuickPick(projects.map(uri => ({
@@ -53,13 +58,41 @@ async function initialize(run) {
     await window.showTextDocument(Uri.file(path.join(folder.fsPath, 'project.json')));
 }
 
-function showFrame(bmp) {
-    const panel = window.createWebviewPanel('flintIgnite.frame', 'Ignite Preview',
+async function selectScenario(active, folder) {
+    if (active?.scheme === 'file' && active.fsPath.endsWith('.json') &&
+        path.basename(active.fsPath) !== 'project.json') return active;
+    const candidate = Uri.file(path.join(folder, 'scenario.json'));
+    try {
+        if ((await fs.stat(candidate.fsPath)).isFile()) return candidate;
+    } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+    }
+    const files = await window.showOpenDialog({
+        defaultUri: Uri.file(folder), title: 'Select Ignite scenario', filters: { Scenario: ['json'] }
+    });
+    return files?.[0];
+}
+
+async function showPreview(project, output, run, settings, scenario, log) {
+    const { components } = JSON.parse(await fs.readFile(project.fsPath, 'utf8'));
+    const screens = components.filter(c => ['app', 'watchface'].includes(c.type));
+    let component;
+    if (screens.length > 1) {
+        component = await window.showQuickPick(screens.map(c => c.id), { title: 'Select Ignite component' });
+        if (!component) return;
+    }
+    const { frame, report } = await ignite.preview(output, run, {
+        component, scenario: scenario?.fsPath,
+        time: settings.get('previewTime'), locale: settings.get('previewLocale')
+    });
+    log.appendLine(report);
+    const title = scenario ? 'Ignite Scenario · ' + path.basename(scenario.fsPath) : 'Ignite Preview';
+    const panel = window.createWebviewPanel('flintIgnite.frame', title,
         vscode.ViewColumn.Beside, { enableScripts: false, localResourceRoots: [] });
     panel.webview.html = '<!doctype html><html><head>' +
         '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:">' +
-        '</head><body><img alt="First simulated frame" src="data:image/bmp;base64,' +
-        bmp.toString('base64') + '"></body></html>';
+        '</head><body><img alt="Simulated frame" src="data:image/bmp;base64,' +
+        frame.toString('base64') + '"></body></html>';
 }
 
 function activate(context) {
@@ -80,6 +113,11 @@ function activate(context) {
         try {
             const settings = workspace.getConfiguration('flintIgnite');
             const run = ignite.sdk(settings.get('cliPath'), settings.get('pythonPath'), workspace.isTrusted);
+            if (operation === 'doctor') {
+                log.appendLine(await run('doctor'));
+                log.show(true);
+                return;
+            }
             if (operation === 'init') {
                 await initialize(run);
                 return;
@@ -90,8 +128,14 @@ function activate(context) {
             if (!source) return;
             if (source.scheme !== 'file') throw new Error('Choose a local file.');
             const folder = path.dirname(source.fsPath);
+            let scenario;
+            if (operation === 'scenario') {
+                scenario = await selectScenario(active, folder);
+                if (!scenario) return;
+                if (scenario.scheme !== 'file') throw new Error('Choose a local scenario.');
+            }
             const dirty = workspace.textDocuments.find(doc => doc.isDirty && doc.uri.scheme === 'file' &&
-                doc.uri.fsPath.startsWith(folder + path.sep));
+                (doc.uri.fsPath.startsWith(folder + path.sep) || doc.uri.fsPath === scenario?.fsPath));
             if (dirty) throw new Error('Save changes before running Ignite: ' + dirty.fileName);
             diagnostics.delete(source);
             await window.withProgress({ location: vscode.ProgressLocation.Notification,
@@ -102,8 +146,13 @@ function activate(context) {
                 } else {
                     const { output, report } = await ignite.build(source.fsPath, run);
                     log.appendLine(output + '\n' + report);
-                    if (operation === 'preview') {
-                        showFrame(await ignite.preview(source.fsPath, output, run));
+                    if (operation === 'preview' || scenario) {
+                        const project = source;
+                        if (scenario) {
+                            diagnostics.delete(scenario);
+                            source = scenario;
+                        }
+                        await showPreview(project, output, run, settings, scenario, log);
                         return;
                     }
                 }
@@ -127,8 +176,9 @@ function activate(context) {
             busy = false;
         }
     }
-    for (const name of ['init', 'build', 'check', 'preview']) {
-        context.subscriptions.push(vscode.commands.registerCommand('flintIgnite.' + name, () => command(name)));
+    for (const entry of context.extension.packageJSON.contributes.commands) {
+        const name = entry.command.split('.')[1];
+        context.subscriptions.push(vscode.commands.registerCommand(entry.command, () => command(name)));
     }
 }
 

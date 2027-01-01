@@ -51,20 +51,28 @@ build/docs-venv/Scripts/python tools/ignite.py run build/counter.ignit --scenari
 
 После сборки из раздела 1 выполните из корня SDK следующие команды. Для Linux
 и macOS замените `python` на `python3`. VSIX собирается стандартной библиотекой
-Python и включает схему из этой ревизии SDK.
+Python и включает схему из этой ревизии SDK. Команды ниже используют отдельный
+профиль и каталог расширений. Для повторного запуска достаточно последней команды.
 
 ```powershell
 cmake --install build/docs-sdk --config Debug --prefix build/sdk
 python editors/vscode/package.py
-code --install-extension build/vscode/flint-ignite.vsix
+code --user-data-dir temp/vscode-profile --extensions-dir temp/vscode-extensions --install-extension build/vscode/flint-ignite.vsix --force
+code --user-data-dir temp/vscode-profile --extensions-dir temp/vscode-extensions examples/counter
 ```
+
+Для проверки VSIX после сборки установите Node.js 22 и выполните из корня SDK
+`python editors/vscode/verify.py` интерпретатором с Pillow. Параметр `--host`
+дополнительно запускает VS Code с временным профилем и копией примера в `build/`.
+Он требует графического сеанса и команды `code` в PATH.
 
 В пользовательских настройках VS Code укажите в `flintIgnite.cliPath` абсолютный
 путь к `build/sdk/bin/ignite` (на Windows тоже без расширения), в
 `flintIgnite.pythonPath` — путь к интерпретатору с Pillow из раздела 1.
 По умолчанию используется `python3`, в Windows — `python.exe`. Оставьте рядом с
-`ignite` установленные валидатор и симулятор. Для симуляции нужен доступ на
-запись в `build/sdk/temp`.
+`ignite` установленные валидатор, симулятор и папку `ignite-preview`. Пути к
+программам задаются на уровне пользователя. В режиме ограниченного доступа
+доступны схема и подсказки Lua, запуск CLI требует доверия к рабочей области.
 
 Расширение автоматически подключает схему для `project.json`. В файле Lua
 наберите `ignite.` или `ignite.sensors.` для подсказок с сигнатурами.
@@ -73,10 +81,18 @@ code --install-extension build/vscode/flint-ignite.vsix
 
 В доверенной локальной рабочей области сохраните файлы и откройте палитру команд.
 
+- **Ignite: Diagnose SDK** запускает `ignite doctor` и выводит результаты в канал Ignite.
 - **Ignite: Initialize Project** создаёт декларативный циферблат. Введите имя новой папки, ID проекта и издателя.
-- **Ignite: Build Project** собирает открытый или выбранный проект в `build/ignite.ignit` рядом с исходным `project.json`. Успешная сборка заменяет предыдущий пакет.
+- **Ignite: Build Project** ищет ближайший к активному файлу `project.json` в пределах рабочей области и собирает проект в `build/ignite.ignit` рядом с исходным `project.json`. Успешная сборка заменяет предыдущий пакет.
 - **Ignite: Check Package** проверяет этот пакет с диска. Результат доступен в канале вывода Ignite. После правки исходников сначала выполните сборку.
-- **Ignite: Preview Project** пересобирает проект и показывает первый кадр `ignite run` без нажатий. Симулятору нужен `app` или `watchface` с Lua. Для проверки откройте `examples/counter/project.json`.
+- **Ignite: Preview Project** пересобирает проект и показывает первый кадр `ignite run` без нажатий. Работает и с циферблатом из `init`.
+- **Ignite: Preview Scenario** пересобирает проект, запускает открытый JSON-сценарий через `ignite run --scenario` и показывает последний кадр. Если открыт `project.json` или Lua, команда использует соседний с проектом `scenario.json` либо предлагает выбрать файл. Попробуйте `examples/counter/scenario.json`. При ошибке шага откройте его через Problems.
+
+При нескольких компонентах `app` или `watchface` выберите экран из списка.
+Настройки `flintIgnite.previewTime` (например, `12:34`) и `flintIgnite.previewLocale`
+(`ru` или `en`) применяются к обоим режимам. Пустые значения используют настройки CLI.
+Каждый запуск сценария получает временное хранилище. Канал Ignite содержит
+отчёт симулятора с `pixel_hash`.
 
 Ошибки в панели Problems ведут к позиции в JSON или к началу файла, если CLI
 не сообщил позицию. При использовании расширения пропустите ручную настройку схемы ниже.

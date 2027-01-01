@@ -50,20 +50,28 @@ physical USB/BLE or publisher signatures.
 
 After building in section 1, run these commands from the SDK root. On Linux and
 macOS use `python3` for `python`. Packaging uses the Python standard library and
-includes the schema from this SDK revision.
+includes the schema from this SDK revision. These commands use a separate profile
+and extension directory. Repeat the last command to reopen this environment.
 
 ```powershell
 cmake --install build/docs-sdk --config Debug --prefix build/sdk
 python editors/vscode/package.py
-code --install-extension build/vscode/flint-ignite.vsix
+code --user-data-dir temp/vscode-profile --extensions-dir temp/vscode-extensions --install-extension build/vscode/flint-ignite.vsix --force
+code --user-data-dir temp/vscode-profile --extensions-dir temp/vscode-extensions examples/counter
 ```
+
+To test the VSIX after packaging, use Node.js 22 and run `python editors/vscode/verify.py`
+from the SDK root with the Python interpreter that has Pillow. Add `--host` to launch
+VS Code with a temporary profile and an example copy under `build/`. This requires a
+graphical session and the `code` command on PATH.
 
 In VS Code User Settings, set `flintIgnite.cliPath` to the absolute path of
 `build/sdk/bin/ignite` (extensionless on Windows too) and `flintIgnite.pythonPath`
 to the absolute path of the interpreter with Pillow from section 1.
 The default interpreter is `python3` or `python.exe` on Windows. Keep the installed
-validator and simulator beside the script. Simulation needs write access to
-`build/sdk/temp`.
+validator, simulator and `ignite-preview` directory beside the script. Set executable
+paths at user level. Restricted Mode supports schema validation and Lua assistance.
+Running the CLI requires workspace trust.
 
 The extension associates the schema with `project.json` automatically. Type
 `ignite.` or `ignite.sensors.` in a Lua file for completions with signatures.
@@ -72,10 +80,17 @@ depends on component type, enabled APIs and permissions.
 
 In a trusted local workspace, save your files and open the Command Palette.
 
+- **Ignite: Diagnose SDK** runs `ignite doctor` and shows the results in the Ignite output channel.
 - **Ignite: Initialize Project** creates a declarative watchface. Enter a new directory name, project ID and publisher ID.
-- **Ignite: Build Project** compiles the open or selected project into `build/ignite.ignit` relative to `project.json`. Successful builds replace the previous package.
+- **Ignite: Build Project** finds the nearest `project.json` above the active file within the workspace and builds the project into `build/ignite.ignit` relative to `project.json`. Successful builds replace the previous package.
 - **Ignite: Check Package** validates that package on disk and reports to the Ignite output channel. Build first after source edits.
-- **Ignite: Preview Project** rebuilds and displays the first frame of `ignite run` with no simulated presses. The simulator requires an `app` or `watchface` with Lua. Try `examples/counter/project.json`.
+- **Ignite: Preview Project** rebuilds and displays the first frame of `ignite run` with no simulated presses. This includes the watchface created by `init`.
+- **Ignite: Preview Scenario** rebuilds the project, replays the open JSON scenario through `ignite run --scenario` and displays the final frame. From `project.json` or Lua it uses `scenario.json` next to the project file or prompts for a file. Try `examples/counter/scenario.json`. Use Problems to jump to a failed step.
+
+For multiple `app` or `watchface` components, select the screen from the list.
+Both modes use `flintIgnite.previewTime` (e.g. `12:34`) and `flintIgnite.previewLocale`
+(`ru` or `en`). Leave these empty for CLI defaults. Each replay uses fresh temporary
+storage. The Ignite output channel shows the simulator report with `pixel_hash`.
 
 Problems entries link to JSON locations or the start of the file when the CLI
 provides no position. Skip the manual schema mapping below when using the extension.

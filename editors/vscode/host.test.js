@@ -1,14 +1,6 @@
 'use strict';
 
-// Run after installing the SDK into build/sdk and packaging the extension.
-// Extract the VSIX into build/vscode with python -m zipfile -e and copy
-// examples/counter/{project.json,main.lua} into a disposable build/host.
-// Set flintIgnite.cliPath in the isolated profile to the installed bin/ignite.
-// From the SDK root, with an absolute TMPDIR under temp/, run:
-// code --user-data-dir "$PWD/temp/host" --extensions-dir "$PWD/temp/host-extensions" \
-//   --extensionDevelopmentPath="$PWD/build/vscode/extension" \
-//   --extensionTestsPath="$PWD/editors/vscode/host.test.js" --wait --verbose "$PWD/build/host"
-// Trust the disposable workspace to exercise SDK commands.
+// Run with verify.py --host against a freshly unpacked VSIX.
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -22,10 +14,22 @@ async function until(predicate, failure) {
     assert.fail(failure);
 }
 
+async function edit(uri, text) {
+    const editor = await vscode.window.showTextDocument(uri, vscode.ViewColumn.One);
+    const doc = editor.document;
+    const range = new vscode.Range(doc.positionAt(0), doc.positionAt(doc.getText().length));
+    assert.ok(await editor.edit(builder => builder.replace(range, text)));
+    assert.ok(await doc.save());
+}
+
 exports.run = async () => {
     const { commands, window, workspace, languages, Uri } = vscode;
-    const root = workspace.workspaceFolders[0].uri.fsPath;
-    assert.equal(root, path.resolve(__dirname, '../../build/host'));
+    const folder = workspace.workspaceFolders[0].uri.fsPath;
+    const sandbox = path.dirname(folder);
+    assert.equal(path.dirname(sandbox), path.resolve(__dirname, '../../build'));
+    assert.match(path.basename(sandbox), /^vsix-/);
+    assert.equal(path.basename(folder), 'nested workspace');
+    const root = path.join(folder, 'apps', 'counter with spaces');
     const project = Uri.file(path.join(root, 'project.json'));
     const text = await fs.readFile(project.fsPath, 'utf8');
     assert.equal(JSON.parse(text).id, 'example.counter');
@@ -38,30 +42,38 @@ exports.run = async () => {
                 lua, new vscode.Position(0, 15));
             return result.items.some(item => item.detail?.startsWith('ignite.sensors.read('));
         }, 'Missing Lua completions');
-        await window.showTextDocument(project);
+        await commands.executeCommand('flintIgnite.doctor');
         await commands.executeCommand('flintIgnite.build');
         const output = path.join(root, 'build/ignite.ignit');
         assert.ok((await fs.stat(output)).size > 0);
+        await assert.rejects(fs.stat(path.join(folder, 'build/ignite.ignit')), { code: 'ENOENT' });
         await commands.executeCommand('flintIgnite.check');
         assert.equal(languages.getDiagnostics(project).filter(d => d.source === 'Ignite').length, 0);
         await commands.executeCommand('flintIgnite.preview');
         await until(() => window.tabGroups.all.some(group =>
             group.tabs.some(tab => tab.label === 'Ignite Preview')), 'Missing preview tab');
-        await window.showTextDocument(project, vscode.ViewColumn.One);
+        const scenario = Uri.file(path.join(root, 'scenario.json'));
+        await window.showTextDocument(scenario, vscode.ViewColumn.One);
+        await commands.executeCommand('flintIgnite.scenario');
+        await until(() => window.tabGroups.all.some(group =>
+            group.tabs.some(tab => tab.label === 'Ignite Scenario · scenario.json')), 'Missing scenario preview');
+        await edit(scenario, '{"steps":[\n {"op":"expect_text","text":"wrong"}]}');
+        await commands.executeCommand('flintIgnite.scenario');
+        await until(() => languages.getDiagnostics(scenario).some(d => d.source === 'Ignite' &&
+            d.range.start.line === 1 && d.range.start.character === 2), 'Missing scenario step diagnostic');
         const invalid = text.replace('"example.counter"', '"test..host"');
-        await fs.writeFile(project.fsPath, invalid);
+        await edit(project, invalid);
         await until(() => languages.getDiagnostics(project).some(d => d.range.start.line === 1),
             'Missing schema diagnostic');
-        await fs.writeFile(project.fsPath, '{\n  "id": }');
+        await edit(project, '{\n  "id": }');
         await commands.executeCommand('flintIgnite.build');
         await until(() => languages.getDiagnostics(project).some(d => d.source === 'Ignite' &&
             d.range.start.line === 1 && d.range.start.character === 8), 'Missing CLI diagnostic');
-        await fs.writeFile(project.fsPath, text);
+        await edit(project, text);
         await commands.executeCommand('flintIgnite.build');
         assert.equal(languages.getDiagnostics(project).filter(d => d.source === 'Ignite').length, 0);
-        console.log('Ignite extension host checks passed');
+        await fs.writeFile(path.join(sandbox, 'host-passed'), 'ok', { flag: 'wx' });
     } finally {
-        await fs.writeFile(project.fsPath, text);
         await fs.unlink(lua.fsPath);
     }
 };

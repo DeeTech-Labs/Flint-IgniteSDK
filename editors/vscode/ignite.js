@@ -21,9 +21,27 @@ function sdk(cli, python, trusted) {
             return result.stdout.trim();
         } catch (error) {
             if (error.killed) throw new Error('Ignite stopped after exceeding the time or output limit.');
-            throw new Error(error.stderr?.trim() || error.message);
+            throw new Error(error.stderr?.trim() || error.stdout?.trim() || error.message);
         }
     };
+}
+
+async function nearestProject(file, root) {
+    let folder = path.dirname(file);
+    while (true) {
+        const relative = path.relative(root, folder);
+        if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) {
+            return undefined;
+        }
+        const project = path.join(folder, 'project.json');
+        try {
+            if ((await fs.stat(project)).isFile()) return project;
+        } catch (error) {
+            if (error.code !== 'ENOENT') throw error;
+        }
+        if (!relative) return undefined;
+        folder = path.dirname(folder);
+    }
 }
 
 async function build(project, run) {
@@ -59,16 +77,16 @@ function bitmap(frame) {
     return bmp;
 }
 
-async function preview(project, output, run) {
-    const { components } = JSON.parse(await fs.readFile(project, 'utf8'));
-    if (!components.some(c => ['app', 'watchface'].includes(c.type) && c.logic)) {
-        throw new Error('Ignite Preview requires an app or watchface with Lua logic.');
-    }
+async function preview(output, run, { scenario, component, time, locale } = {}) {
+    const args = scenario ? ['--scenario', scenario] : ['--frames', '1', '--press-every', '0'];
+    if (component) args.push('--component=' + component);
+    if (time) args.push('--time=' + time);
+    if (locale) args.push('--locale=' + locale);
     const dir = await fs.mkdtemp(path.join(path.dirname(output), 'frame-'));
     try {
         const image = path.join(dir, 'preview.ppm');
-        await run('run', output, '--frames', '1', '--press-every', '0', '--image', image);
-        return bitmap(await fs.readFile(image));
+        const report = await run('run', output, ...args, '--image', image);
+        return { frame: bitmap(await fs.readFile(image)), report };
     } finally {
         await fs.rm(dir, { recursive: true, force: true });
     }
@@ -82,14 +100,20 @@ function location(message, source) {
         return [line, Array.from(text).slice(0, Number(position[2]) - 1).join('').length];
     }
     const key = /unknown project fields: ([a-zA-Z0-9_]+)/.exec(message);
-    if (key) {
-        const offset = source.indexOf(JSON.stringify(key[1]));
-        if (offset >= 0) {
-            const lines = source.slice(0, offset).split('\n');
-            return [lines.length - 1, lines.at(-1).length];
-        }
+    const step = /Scenario failed at step (\d+)/.exec(message);
+    let offset;
+    if (step) {
+        // The runner numbers operations from one, including multi-line JSON objects.
+        const operations = [...source.matchAll(/"op"\s*:/g)];
+        offset = operations[Number(step[1]) - 1]?.index;
+    } else if (key) {
+        offset = source.indexOf(JSON.stringify(key[1]));
+    }
+    if (offset >= 0) {
+        const lines = source.slice(0, offset).split('\n');
+        return [lines.length - 1, lines.at(-1).length];
     }
     return [0, 0];
 }
 
-module.exports = { sdk, build, preview, bitmap, location };
+module.exports = { sdk, nearestProject, build, preview, bitmap, location };
