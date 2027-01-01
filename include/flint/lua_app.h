@@ -21,13 +21,18 @@ class LuaApp {
         char bytes[8 * 1024];
         size_t size{};
     };
+    // Private entry arguments of the built-in launcher chunk. No globals or host imports.
+    struct LauncherPosition {
+        int32_t first{}, focus{-1};
+        bool operator==(const LauncherPosition &) const = default;
+    };
     struct Impl;
     std::unique_ptr<Impl> impl_;
     LuaDiagnostic diagnostic_{};
     Error finish(int status, std::string_view phase);
     void resumeClock(uint64_t now);
     Error loadImpl(std::string_view, uint32_t, uint32_t, FlintRender::Scene *, AppHost,
-        std::unique_ptr<Chunk> *chunk = nullptr);
+        std::unique_ptr<Chunk> *chunk = nullptr, const LauncherPosition *position = nullptr);
     DispatchUsage lastUsage_{};
 
 public:

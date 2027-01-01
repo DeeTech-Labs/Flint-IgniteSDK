@@ -17,6 +17,7 @@ using namespace flint;
 int main(int argc, char **argv) {
     CHECK(argc == 4);
     Platform platform;
+    platform.system_ui = true;
     uint64_t now = 1000;
     platform.monotonic = [&] { return now; };
     Core core(argv[1], argv[2], platform);
@@ -155,7 +156,7 @@ int main(int argc, char **argv) {
     const auto chooser = std::find(catalog.begin(), catalog.end(), "system.watchfaces/main");
     CHECK(chooser != catalog.end());
     const auto chooserIndex = unsigned(chooser - catalog.begin());
-    const auto activate = [&](unsigned index) {
+    const auto activate = [&](unsigned index, unsigned first) {
         const auto generation = core.runtime().generation();
         CHECK(input(InputKind::press, 0) && input(InputKind::release, 0));
         const auto target = core.runtime().manifest().id + "/" + core.runtime().component().id;
@@ -170,17 +171,58 @@ int main(int argc, char **argv) {
         CHECK(text.find("Preview") != std::string_view::npos);
         CHECK(input(InputKind::touch_down, 0, 32, 28) && input(InputKind::touch_up, 0, 32, 28));
         CHECK(core.runtime().generation() == generation && core.scene(after) == Error::ok);
-        CHECK(rows(after, index > 3 ? index - 3 : 0) == 0);
+        CHECK(rows(after, first) == 0);
         return 0;
     };
-    CHECK(activate(90) == 0);
+    const auto expected = full;
+    CHECK(activate(90, 87) == 0);
+    const auto checkPage = [&] {
+        CHECK(core.scene(after) == Error::ok && rows(after, 87) == 0);
+        core.paint(after, canvas);
+        CHECK(full == expected);
+        return 0;
+    };
+    // Fresh foreground and live preview must both restore row 87 and focus on item 90.
+    CHECK(core.launch("system.launcher", "main") == Error::ok);
+    CHECK(checkPage() == 0);
+    // Restored focus is not a held button.
+    CHECK(input(InputKind::release, 0) && checkPage() == 0);
+    CHECK(activate(90, 87) == 0);
+    CHECK(core.launch("system.clock", "main") == Error::ok);
+    core.tick();
+    CHECK(core.scene(after) == Error::ok && !core.prewarmLauncherPreview());
+    CHECK(input(InputKind::touch_down, 0, 279, 120));
+    CHECK(input(InputKind::touch_move, 0, 0, 120));
+    CHECK(core.scene(after) == Error::ok);
+    CHECK(input(InputKind::touch_up, 0, 0, 120));
+    // The combined scene also contains clock operations shifted off screen.
+    CHECK(core.runtime().manifest().id == "system.clock" && core.scene(after) == Error::ok);
+    core.paint(after, canvas);
+    CHECK(full == expected);
+    now += 1100;
+    core.tick();
+    CHECK(core.runtime().manifest().id == "system.launcher" && checkPage() == 0);
+    CHECK(input(InputKind::rotate, -1) && activate(89, 87) == 0);
+
+    // A new Core over the same storage must start at the beginning.
+    Core restarted(argv[1], argv[2], platform);
+    CHECK(restarted.begin() == Error::ok);
+    CHECK(restarted.launch("system.launcher", "main") == Error::ok);
+    CHECK(restarted.scene(after) == Error::ok && rows(after, 0) == 0);
+
+    // Rebuilding the catalog during a tap must discard the old target and position.
+    CHECK(core.launch("system.launcher", "main") == Error::ok);
+    CHECK(core.scene(after) == Error::ok && rows(after, 87) == 0);
+    CHECK(input(InputKind::touch_down, 0, 100, 36));
+    CHECK(core.packages().begin() == Error::ok);
+    CHECK(input(InputKind::touch_up, 0, 100, 36));
+    CHECK(core.runtime().manifest().id == "system.launcher");
+    CHECK(core.scene(after) == Error::ok && rows(after, 0) == 0);
 
     // Exercise both activation paths on every filesystem.
     const unsigned other = chooserIndex == 90 ? 91 : chooserIndex;
-    CHECK(core.launch("system.launcher", "main") == Error::ok);
-    core.tick();
     CHECK(input(InputKind::rotate, int(other)));
-    CHECK(activate(other) == 0);
-    std::cout << "120-app launcher: bounded cells, UTF-8 names, focus/activation and partial "
+    CHECK(activate(other, other > 3 ? other - 3 : 0) == 0);
+    std::cout << "120-app launcher: bounded cells, UTF-8 names, focus, return, preview and partial "
                  "repaint passed\n";
 }

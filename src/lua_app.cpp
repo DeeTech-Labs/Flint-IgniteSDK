@@ -1023,7 +1023,8 @@ Error LuaApp::loadService(
     return loadImpl(source, memory, instructions, nullptr, host);
 }
 Error LuaApp::loadImpl(std::string_view source, uint32_t memory, uint32_t instructions,
-    FlintRender::Scene *scene, AppHost host, std::unique_ptr<Chunk> *chunk) {
+    FlintRender::Scene *scene, AppHost host, std::unique_ptr<Chunk> *chunk,
+    const LauncherPosition *position) {
     stop();
     lastUsage_ = {};
     diagnostic_ = {};
@@ -1065,7 +1066,7 @@ Error LuaApp::loadImpl(std::string_view source, uint32_t memory, uint32_t instru
             // Nothing from the chunk has run. Retry once with clean allocator state and text.
             chunk->reset();
             app.reset();
-            return loadImpl(source, memory, instructions, scene, host);
+            return loadImpl(source, memory, instructions, scene, host, nullptr, position);
         }
     } else if (status == LUA_OK) {
         status = luaL_loadbufferx(state, source.data(), source.size(), "ignite", "t");
@@ -1086,8 +1087,13 @@ Error LuaApp::loadImpl(std::string_view source, uint32_t memory, uint32_t instru
                 chunk->reset();
         }
     }
-    if (status == LUA_OK)
-        status = lua_pcall(state, 0, 1, 0);
+    if (status == LUA_OK) {
+        if (position) {
+            lua_pushinteger(state, position->first);
+            lua_pushinteger(state, position->focus);
+        }
+        status = lua_pcall(state, position ? 2 : 0, 1, 0);
+    }
     impl_ = std::move(app);
     auto error = finish(status, "load");
     if (error != Error::ok)
@@ -1115,6 +1121,7 @@ Error LuaApp::loadImpl(std::string_view source, uint32_t memory, uint32_t instru
     (void)scene;
     (void)host;
     (void)chunk;
+    (void)position;
     return Error::not_supported;
 #endif
 }

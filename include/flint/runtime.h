@@ -65,7 +65,7 @@ class Runtime {
     std::function<MemoryBudget()> availableMemory_;
     size_t nativeHeap_{}, nativePeak_{};
     bool loading_{}, focused_{true}, tickChanged_{}, pendingVisual_{};
-    bool inputDispatch_{};
+    bool inputDispatch_{}, factoryLauncher_{};
     std::array<InputEvent, 16> inputs_{};
     size_t inputHead_{}, inputSize_{};
     Error appCall(
@@ -74,10 +74,13 @@ class Runtime {
     Error ipcCall(const IpcRequest &, IpcReply &);
     Error serviceCall(const ServiceRequest &, ServiceInfo &);
     std::array<uint16_t, FlintRender::MaxData> bindingEnds_{};
+    using LauncherPosition = LuaApp::LauncherPosition;
+    Error launchInstalled(const Installed &installed, std::string_view component,
+        MemoryBudget available, uint64_t caps, const LauncherPosition *position);
     using LauncherCode = std::unique_ptr<LuaApp::Chunk>;
     Error launchValidated(File &file, Package &package, Manifest manifest,
         std::string_view component, MemoryBudget available, uint64_t capabilities,
-        LauncherCode *launcherCode = nullptr);
+        LauncherCode *launcherCode = nullptr, const LauncherPosition *position = nullptr);
     Error launchPrepared(PreparedInstall &prepared, std::string_view component,
         MemoryBudget available, uint64_t capabilities);
 

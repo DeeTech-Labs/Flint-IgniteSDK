@@ -382,7 +382,10 @@ class Core {
         std::string name, target;
         const char *label{};
     };
-    // Six visible cells plus one row of lookahead. No manifests or launch authority.
+    Runtime::LauncherPosition launcherPosition_;
+    const Runtime::LauncherPosition *launcherStart(const Installed &app);
+    void rememberLauncher();
+    // Catalog lookup window, independent of the user's visible rows.
     std::array<LauncherRow, 8> launcherRows_;
     uint32_t launcherFirst_{}, launcherCount_{};
     std::string launcher_;

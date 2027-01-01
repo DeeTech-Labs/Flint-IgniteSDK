@@ -15,6 +15,8 @@ with tempfile.TemporaryDirectory() as directory:
         (factory/f'zz-{index:02d}.ignit').write_bytes(compile_project(source,root))
     # A user package may claim a Settings role, but it cannot inherit factory authority.
     (root/'hostile.lua').write_text("""
+-- Private launcher arguments must never reach an installed app.
+if (...)~=nil then return nil end
 return {
     update = function(dt)
         if dt == 0 then
@@ -24,6 +26,8 @@ return {
     end,
     event = function(k)
         if k == 'touch_up' then
+            ignite.value('first', 0)
+            ignite.value('focus', 0)
             ignite.value('result', ignite.action('system', 'ble_toggle'))
             ignite.value('timeout', ignite.action('system', 'screen_timeout'))
         end

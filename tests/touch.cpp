@@ -149,6 +149,44 @@ static int preview(const std::filesystem::path &source, Platform platform) {
     CHECK(cancel() && core.prewarmLauncherPreview(pending));
     CHECK(core.prewarmLauncherPreview(pending));
     CHECK(!core.prewarmLauncherPreview()); // Only one retry per revision.
+
+    // Keep every factory ID in the bounded index so a live preview cannot hide a stale snapshot.
+    const auto indexed = source.parent_path() / "indexed-factory";
+    fs::copy(factory, indexed, fs::copy_options::recursive);
+    for (const auto file : {"calendar.ignit", "timer.ignit", "alarms.ignit"})
+        fs::copy_file(source / file, indexed / file);
+    Core warm((source.parent_path() / "indexed-store").string(), indexed.string(), platform);
+    CHECK(warm.begin() == Error::ok);
+    warm.tick();
+    CHECK(!text(warm).empty() && warm.prewarmLauncherPreview());
+    CHECK(warm.launch("system.launcher", "main") == Error::ok);
+    CHECK(warm.postInput({InputKind::rotate, 4, warm.runtime().generation()}) == Error::ok);
+    warm.tick();
+    const auto page = [&] {
+        FlintRender::Scene scene;
+        CHECK(warm.scene(scene) == Error::ok);
+        unsigned count = 0;
+        for (unsigned i = 0; i < scene.count; ++i)
+            if (scene.ops[i].kind == FlintRender::CatalogIcon) {
+                CHECK(scene.ops[i].extra == count + 2);
+                ++count;
+            }
+        CHECK(count == 4);
+        return 0;
+    };
+    CHECK(page() == 0);
+    CHECK(warm.launch("system.clock", "main") == Error::ok);
+    warm.tick();
+    CHECK(!text(warm).empty() && warm.prewarmLauncherPreview());
+    memoryChecks = 0;
+    const auto owner = warm.runtime().generation();
+    CHECK(warm.postInput({InputKind::touch_down, 0, owner, 240, 120}) == Error::ok);
+    CHECK(warm.postInput({InputKind::touch_move, 0, owner, 40, 120}) == Error::ok);
+    CHECK(page() == 0 && !memoryChecks);
+    CHECK(warm.postInput({InputKind::touch_up, 0, owner, 40, 120}) == Error::ok);
+    now += 1100;
+    warm.tick();
+    CHECK(warm.runtime().manifest().id == "system.launcher" && page() == 0);
     return 0;
 }
 int main(int argc, char **argv) {
@@ -207,7 +245,7 @@ int main(int argc, char **argv) {
         FlintRender::Scene scene;
         if (core.scene(scene) == Error::ok)
             for (unsigned i = 0; i < scene.count; ++i)
-                if (scene.ops[i].kind == FlintRender::CatalogIcon && scene.ops[i].extra == 1)
+                if (scene.ops[i].kind == FlintRender::CatalogIcon)
                     return scene.ops[i].x;
         return -1;
     };
@@ -238,6 +276,7 @@ int main(int argc, char **argv) {
     CHECK(touch(InputKind::touch_up, 135, 168));
     frames(30);
     CHECK(inApps() && listOffset() > 0 && listOffset() % 56 == 0);
+    const auto savedOffset = listOffset();
     CHECK(touch(InputKind::touch_down, 140, 232));
     CHECK(touch(InputKind::touch_move, 135, 184));
     CHECK(inApps());
@@ -249,15 +288,41 @@ int main(int argc, char **argv) {
             touch(InputKind::touch_move, 0, 120) && firstIconX() == aligned + origin &&
             touch(InputKind::touch_up, 0, 120) && firstIconX() == aligned + offset;
     };
-    // At offset 8 the screen coordinate x=275 maps to x=267 in the first row.
     std::vector<std::string> rows;
     core.packages().visit([&](const Installed &installed) {
         for (const auto &component : installed.manifest.components)
             if (launcherApp(installed, component))
                 rows.push_back(installed.manifest.id);
-        return rows.size() < 4;
+        return true;
     });
-    CHECK(rows.size() >= 4);
+    // A tap during the last frame of a warm transition must open the displayed row.
+    const auto first = size_t(savedOffset / 56);
+    CHECK(first + 4 <= rows.size());
+    const int slot = rows[first] == "system.watchfaces" ? 1 : 0;
+    core.tick();
+    CHECK(!text(core).empty() && core.prewarmLauncherPreview());
+    CHECK(nearLauncher(0) && listOffset() == savedOffset);
+    CHECK(touch(InputKind::touch_down, 120, 36 + 56 * slot));
+    CHECK(touch(InputKind::touch_up, 120, 36 + 56 * slot));
+    frames(20);
+    CHECK(core.runtime().manifest().id == rows[first + slot]);
+    CHECK(core.launch("system.clock", "main") == Error::ok);
+    CHECK(nearLauncher(0) && listOffset() == savedOffset);
+    frames(20);
+    CHECK(inApps() && listOffset() == savedOffset);
+    // Button navigation after touch starts at the restored top row.
+    CHECK(core.postInput({InputKind::rotate, slot, core.runtime().generation()}) == Error::ok);
+    core.tick();
+    CHECK(core.postInput({InputKind::press, 0, core.runtime().generation()}) == Error::ok);
+    CHECK(core.postInput({InputKind::release, 0, core.runtime().generation()}) == Error::ok);
+    core.tick();
+    CHECK(core.runtime().manifest().id == rows[first + slot]);
+    CHECK(core.launch("system.launcher", "main") == Error::ok);
+    CHECK(listOffset() == savedOffset);
+    CHECK(core.postInput({InputKind::rotate, -100, core.runtime().generation()}) == Error::ok);
+    core.tick();
+    CHECK(listOffset() == 0 && swipeRight(56, 0) && !inApps());
+    // At offset 8 the screen coordinate x=275 maps to x=267 in the first row.
     // Directory order varies. The picker opens over Apps and keeps the launcher alive.
     const auto checkRowAndDismissPicker = [&](size_t index) {
         if (rows[index] != "system.watchfaces")
@@ -490,6 +555,7 @@ int main(int argc, char **argv) {
     CHECK(swipeRight(56, 38) && inApps()); // Below the 3:2 dominance ratio.
     frames(30);
     CHECK(swipeRight(-70, 0) && inApps());
+    const auto beforeReverse = listOffset();
     CHECK(swipeRight(57, 38)); // Exactly 3:2.
     CHECK(core.runtime().manifest().id == "system.clock");
     // A short edge swipe cancels. No application launch occurs on pointer-down.
@@ -522,6 +588,7 @@ int main(int argc, char **argv) {
         core.tick();
     }
     CHECK(core.runtime().manifest().id == "system.launcher");
+    CHECK(listOffset() == beforeReverse);
     // Filesystem enumeration order is unspecified; find Settings in the actual catalog.
     unsigned catalogIndex = 0, settingsIndex = UINT32_MAX;
     core.packages().visit([&](const Installed &installed) {
@@ -535,7 +602,7 @@ int main(int argc, char **argv) {
         return true;
     });
     CHECK(settingsIndex != UINT32_MAX);
-    CHECK(core.postInput({InputKind::rotate, int32_t(settingsIndex),
+    CHECK(core.postInput({InputKind::rotate, int32_t(settingsIndex) - listOffset() / 56,
               core.runtime().generation()}) == Error::ok);
     core.tick();
     frames(20);
@@ -864,9 +931,15 @@ int main(int argc, char **argv) {
     CHECK(core.postInput({InputKind::rotate, 100, core.runtime().generation()}) == Error::ok);
     core.tick();
     CHECK(text(core).find("Hostile") != std::string::npos);
+    const auto lastPage = listOffset();
+    CHECK(lastPage > 0);
+    CHECK(core.launch(id, "main") == Error::ok);
+    CHECK(touch(InputKind::touch_up, 100, 100)); // Publishes unrelated first/focus values.
+    CHECK(core.launch("system.launcher", "main") == Error::ok);
+    CHECK(listOffset() == lastPage && text(core).find("Hostile") != std::string::npos);
     CHECK(core.packages().remove(id) == Error::ok);
     core.tick();
-    CHECK(text(core).find("Hostile") == std::string::npos);
+    CHECK(text(core).find("Hostile") == std::string::npos && listOffset() == 0);
     std::cout << "Animated boot, edge tracking/cancellation/reversal, home swipe, touch rows, "
                  "inertial scrolling, settings and reduced motion passed\n";
 }

@@ -70,8 +70,8 @@ Neither decoded images nor complete packages persist in the cache.
 
 After the first built-in clock scene, the owner thread may call
 `Core::prewarmLauncherIcon()` between frames. With `system_ui` and
-`read_only_factory`, Core tries the first two catalog positions once per Core
-instance. Each call returning true consumes one attempt, including a miss.
+`read_only_factory`, Core makes up to two attempts per Core instance, starting
+from the first visible row of Apps. Each call returning true consumes one attempt, including a miss.
 The host checks input and deadlines before each call. The call is synchronous
 and schedules no wake. It uses an existing catalog entry and a free slot,
 skips user packages and factory packages over 16 KiB, and leaves failed loads
