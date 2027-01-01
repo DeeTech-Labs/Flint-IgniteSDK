@@ -195,9 +195,25 @@ static void serviceRemoval(const fs::path &fixtures, const std::string &factory)
     h.reboot();
     CHECK(!h.rows().at(id).autostart);
 
-    // Removing a package must also clear preferences when Core cannot allocate the pool.
     CHECK(h.grant(id, "app.background.autostart") == Error::ok);
     CHECK(h.control(4, id) == Error::ok);
+    // A failed reference rename must leave the running instance, grants and policy intact.
+    CHECK(h.core->startService(id, "worker") == Error::ok);
+    const auto store = h.root / "store";
+    const auto marker = store / (id + ".removing");
+    const auto settings = fileBytes(store / "settings.bin");
+    const auto grants = fileBytes(store / "grants.bin");
+    const auto instanceBefore = h.rows().at(id).instance;
+    CHECK(fs::create_directory(marker));
+    CHECK(h.remove(id) == Error::io_error);
+    CHECK(fileBytes(store / "settings.bin") == settings);
+    CHECK(fileBytes(store / "grants.bin") == grants);
+    CHECK(h.rows().at(id).instance == instanceBefore && h.rows().at(id).autostart);
+    CHECK(fs::remove(marker));
+    h.reboot();
+    h.tick(2);
+    CHECK(h.rows().at(id).autostart && h.rows().at(id).state == ServiceState::running);
+    // Removing a package must also clear preferences when Core cannot allocate the pool.
     const auto pool = h.platform.background.memoryBytes;
     h.platform.background.memoryBytes = 1;
     h.reboot();
@@ -211,9 +227,105 @@ static void serviceRemoval(const fs::path &fixtures, const std::string &factory)
     CHECK(h.install("a") == id);
     CHECK(!h.rows().at(id).autostart);
 }
+static void interruptedRemoval(const fs::path &fixtures, const std::string &factory) {
+    Harness h(fixtures / "interrupted", factory);
+    const auto store = h.root / "store";
+    const auto settings = store / "settings.bin";
+    const auto grants = store / "grants.bin";
+    const auto enable = [&](const std::string &name) {
+        const auto file = name + ".ignit";
+        fs::copy_file(fixtures / file, h.root / file);
+        const auto id = h.install(name);
+        CHECK(h.grant(id, "app.background.execute") == Error::ok);
+        CHECK(h.grant(id, "app.background.autostart") == Error::ok);
+        CHECK(h.control(4, id) == Error::ok);
+        return id;
+    };
+    const auto survivor = enable("b");
+    const auto survivorSettings = fileBytes(settings);
+    const auto survivorGrants = fileBytes(grants);
+    const auto id = enable("a");
+    const auto marker = store / (id + ".removing");
+    const auto grantsTemp = store / "grants.bin.tmp";
+    const auto bothSettings = fileBytes(settings);
+    const auto bothGrants = fileBytes(grants);
+    CHECK(fs::create_directory(grantsTemp));
+    CHECK(h.remove(id) == Error::io_error);
+    CHECK(!fs::exists(marker) && !fs::exists(store / "settings.bin.tmp"));
+    CHECK(fileBytes(settings) == bothSettings && fileBytes(grants) == bothGrants);
+    CHECK(fs::remove(grantsTemp));
+    // Fail the second publication after .ref and settings have already changed.
+    fs::rename(grants, store / "saved-grants");
+    CHECK(fs::create_directory(grants));
+    CHECK(h.remove(id) == Error::io_error);
+    CHECK(fs::is_regular_file(marker) && !h.rows().contains(id));
+    CHECK(fileBytes(settings) == survivorSettings);
+    CHECK(h.rows().at(survivor).autostart);
+    fs::copy_file(h.root / "a.ignit", h.core->packages().staging());
+    std::string installed;
+    CHECK(h.core->packages().commit(h.core->packages().staging(), installed) == Error::io_error);
+    h.core.reset();
+    {
+        Core restart(store.string(), factory, h.platform);
+        CHECK(restart.begin() == Error::io_error); // An unreadable file is not an empty one.
+        CHECK(fs::is_regular_file(marker));
+        CHECK(fs::remove(grants));
+        fs::rename(store / "saved-grants", grants);
+        CHECK(fs::create_directory(grantsTemp));
+        CHECK(restart.begin() == Error::io_error);
+        CHECK(fileBytes(settings) == survivorSettings && fileBytes(grants) == bothGrants);
+        CHECK(fs::is_regular_file(marker));
+        CHECK(fs::remove(grantsTemp));
+    }
+    h.reboot();
+    CHECK(!fs::exists(marker));
+    CHECK(fileBytes(settings) == survivorSettings && fileBytes(grants) == survivorGrants);
+    CHECK(h.install("a") == id);
+    const auto clean = h.rows().at(id);
+    CHECK(!clean.autostart && !clean.executeGranted && !clean.autostartGranted);
+    // Rebuild from the latest files for each marker. Ignore abandoned temporary snapshots.
+    CHECK(h.grant(id, "app.background.execute") == Error::ok);
+    CHECK(h.grant(id, "app.background.autostart") == Error::ok);
+    CHECK(h.control(4, id) == Error::ok);
+    const auto other = enable("busy-a");
+    h.core.reset();
+    // A conflicting live reference must be checked before touching either file.
+    const auto allSettings = fileBytes(settings);
+    const auto allGrants = fileBytes(grants);
+    fs::copy_file(store / (id + ".ref"), marker);
+    {
+        Core restart(store.string(), factory, h.platform);
+        CHECK(restart.begin() == Error::io_error);
+        CHECK(fileBytes(settings) == allSettings && fileBytes(grants) == allGrants);
+    }
+    CHECK(fs::remove(marker));
+    for (const auto &package : {id, other})
+        fs::rename(store / (package + ".ref"), store / (package + ".removing"));
+    std::ofstream(store / "settings.bin.tmp") << "obsolete";
+    std::ofstream(grantsTemp) << "obsolete";
+    // Only the second marker remains when its final data cleanup fails.
+    const auto blockedData = store / ("app-" + other + ".kv");
+    CHECK(fs::create_directory(blockedData));
+    {
+        Core restart(store.string(), factory, h.platform);
+        CHECK(restart.begin() == Error::io_error);
+        CHECK(!fs::exists(marker) && fs::is_regular_file(store / (other + ".removing")));
+        CHECK(fileBytes(settings) == survivorSettings && fileBytes(grants) == survivorGrants);
+    }
+    CHECK(fs::remove(blockedData));
+    h.reboot();
+    CHECK(fileBytes(settings) == survivorSettings && fileBytes(grants) == survivorGrants);
+    CHECK(!fs::exists(marker) && !fs::exists(store / (other + ".removing")));
+    h.tick(2);
+    const auto rows = h.rows();
+    CHECK(rows.size() == 1 && rows.at(survivor).state == ServiceState::running);
+    CHECK(rows.at(survivor).executeGranted && rows.at(survivor).autostartGranted);
+    CHECK(rows.at(survivor).autostart);
+}
 int main(int argc, char **argv) {
     CHECK(argc == 3); Harness h(argv[1], argv[2]);
     serviceRemoval(h.root, h.factory);
+    interruptedRemoval(h.root, h.factory);
     // Compare page contents with their individual rows, independent of directory order.
     Harness catalog(h.root / "page-catalog", argv[2]);
     catalog.platform.read_only_factory = catalog.platform.system_ui = true;

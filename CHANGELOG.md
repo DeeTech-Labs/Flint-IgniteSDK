@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Preserve selected roles, service autostart and permissions when package removal fails before commit. Retry interrupted cleanup at startup without restoring a removed package’s settings. Rebuild C++ consumers for the optional cleanup callbacks in `PackageManager::remove` and `begin`.
 - Use high-resolution thread CPU time where available so host preemption does not exhaust service budgets in CLI scenarios. Report the actual service state, reason and error when `expect_service` fails.
 - Give the watch face created by `ignite init` the `clock` role so it can be selected in Watch faces and restored at startup. For an existing project intended as a clock, set `"role": "clock"` on the watchface component and rebuild the package.
 - Preserve the first swipe after an external launch or clock role change replaces the Spark watch face chooser or preview, even before the next tick or frame.
