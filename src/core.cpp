@@ -116,6 +116,8 @@ void Core::prepareLauncher(
                         item.label = "clock";
                     else if (component.role == Role::settings)
                         item.label = "settings";
+                    else if (manifest.id == "system.timer")
+                        item.label = "countdown";
                     else if (manifest.id == "system.alarms")
                         item.label = "alarms";
                     else if (manifest.id == "system.services")
@@ -155,21 +157,25 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
         if (service == AppService::beep && authorize(host, "audio.background") != Error::ok)
             return Error::permission_denied;
     }
-    const bool alarmReadRequest = service == AppService::settings && key.starts_with("alarm.");
-    if (alarmReadRequest || (service == AppService::system_action && value.starts_with("alarm."))) {
-        if (&host != &foregroundBinding_ || manifest.id != "system.alarms" ||
+    const bool read = service == AppService::settings;
+    const auto request = read ? key : value;
+    const bool timer = request.starts_with("timer.");
+    if ((read || service == AppService::system_action) &&
+        (timer || request.starts_with("alarm."))) {
+        if (&host != &foregroundBinding_ ||
+            manifest.id != (timer ? "system.timer" : "system.alarms") ||
             runtime_.component().id != "main")
             return Error::permission_denied;
         const auto owner = caller(host);
-        if (!owner.system || (!alarmReadRequest && !owner.active))
+        if (!owner.system || (!read && !owner.active))
             return Error::permission_denied;
-        if (alarmReadRequest)
-            return alarmRead(key, reply);
+        if (read)
+            return timer ? timerRead(key, reply) : alarmRead(key, reply);
         // Runtime already checked ui.navigation and focused release. Only the trusted
-        // local editor can change the schedule, never a package claiming a role.
+        // local editor can change its own schedule.
         if (presentation_ || install_ || !pendingUiAction_.empty() || ringing_)
             return Error::invalid_state;
-        return alarmEdit(value);
+        return timer ? timerEdit(value) : alarmEdit(value);
     }
     if (service == AppService::beep || service == AppService::brightness) {
         unsigned first{}, second{};
@@ -239,10 +245,11 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
             const auto label = locale_.find(item.label);
             if (label != locale_.end())
                 result = label->second;
-            else if (std::string_view(item.label) == "alarms") {
+            else if (std::string_view(item.label) == "alarms" ||
+                std::string_view(item.label) == "countdown") {
                 const auto code = locale_.find("language_code");
                 if (code != locale_.end() && code->second == "ru")
-                    result = "Будильники";
+                    result = std::string_view(item.label) == "countdown" ? "Отсчёт" : "Будильники";
             }
         }
         result = uiText(std::move(result), 114);
@@ -398,9 +405,9 @@ uint64_t Core::nextWake() const {
     if ((chooser_ && chooser_->dirty) || !pendingUiAction_.empty() || install_ || operationDirty_ ||
         (edge_ && edge_->dirty) || !events_.empty())
         return at;
-    auto next = std::min(
-        {clockHoldDeadline(), runtime_.nextWake(), sensors_.nextWake(foregroundBinding_.key),
-            backgroundNextWake(), systemNext_, alarmNext_, nextEpochSave_, startupUntil_, operationUntil_});
+    auto next = std::min({clockHoldDeadline(), runtime_.nextWake(),
+        sensors_.nextWake(foregroundBinding_.key), backgroundNextWake(), systemNext_, alarmNext_,
+        timer_.deadline, nextEpochSave_, startupUntil_, operationUntil_});
     // Backend conversion/sampling deadlines must wake an otherwise idle Core. Do not use
     // Broker's combined wake here: a throttled service's pending event must wait for tokens.
     if (platform_.sensors)

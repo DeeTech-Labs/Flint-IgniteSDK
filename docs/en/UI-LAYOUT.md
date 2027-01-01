@@ -9,8 +9,8 @@ visible corner has a radius of 5 mm, about **43 pixels**. Leave clearance
 around the curve. Check the painted pixels of text, icons and button
 backgrounds, including their pressed states.
 
-[Apps](../../system/launcher.json), [Settings](../../system/settings.json)
-and [Services](../../system/services.json) use a 56 px header. The circular
+[Apps](../../system/launcher.json), [Settings](../../system/settings.json),
+[Services](../../system/services.json) and [Countdown](SYSTEM-TIMER.md) use a 56 px header. The circular
 Back button on the left is 38 px across with a 58×56 px touch target.
 Cards start 12 px from the edge. The palette uses `theme.surface` for cards,
 `theme.pressed` for press feedback, `theme.accent` for active controls and
@@ -78,12 +78,12 @@ on the panel or tap the chevron at the top left to return to the clock.
 These Core captures show [Auto with a simulated light sensor](../../.github/assets/quick-automatic.png)
 and [the panel without Lua or a light sensor](../../.github/assets/quick-no-lua.png).
 
-### When an alarm interrupts a gesture
+### When an alert interrupts a gesture
 
-An [alarm](ALARMS.md) closes the [face chooser](WATCHFACES.md) and quick
+An [alarm](ALARMS.md) or [countdown alert](SYSTEM-TIMER.md) closes the [face chooser](WATCHFACES.md) and quick
 settings. Lifting your finger after the interruption cannot change a setting
-or dismiss the alarm. During pairing and package operations the system prompt
-keeps control. When it closes, the alarm returns if its 30 seconds have not
+or dismiss the alert. During pairing and package operations the system prompt
+keeps control. When it closes, the alert returns if its 30 seconds have not
 elapsed. A hold only opens the chooser on the watch face. Tap a preview to
 return to the menu.
 
@@ -94,13 +94,14 @@ Replace `build/docs-sdk` with your build directory. Without Lua, use
 `-R "^(spark_interaction|clock_chooser|quick_settings)$"`.
 
 ```sh
-ctest --test-dir build/docs-sdk -C Debug -R "^(spark_interaction|clock_chooser|alarms|quick_settings|touch_navigation|system_ui|services_ui)$" --output-on-failure
+ctest --test-dir build/docs-sdk -C Debug -R "^(spark_interaction|clock_chooser|alarms|system_timer|quick_settings|touch_navigation|system_ui|services_ui)$" --output-on-failure
 ```
 
 | Check | Scenarios | PPM directory in the build |
 | --- | --- | --- |
 | `spark_interaction` | Dusk, gestures, pairing, alarms and return to the clock | `spark-previews/` |
 | `clock_chooser` | Hold, preview, selection and recovery | `chooser-previews/` |
+| `system_timer` | Background countdown, repeat, alert priority and return to the app | `system-timer-previews/` |
 | `alarms` | Scheduling, snooze and the Lua editor | `alarm-previews/` |
 | `quick_settings` | Brightness, sound, cancellation, errors and pairing with and without Lua | `quick-previews/` |
 | `touch_navigation` | Power-on, swipe, reversal, re-grab, scrolling, settings and reduced motion | `touch-previews/` |

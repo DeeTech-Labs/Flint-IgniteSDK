@@ -232,4 +232,32 @@ int main(int argc, char **argv) {
     prompt.code = -1;
     tick();
     frame("07:05");
+#ifdef FLINT_ENABLE_LUA
+    CHECK(core.launch("system.timer", "main") == Error::ok);
+    tick();
+    tap(40, 140);
+    drag(135, 220, 135, 80);
+    CHECK(core.runtime().manifest().id == dusk);
+    tick(59400);
+    input(down, 140, 10);
+    at += 624;
+    // The delayed top-edge move completes a hold before tick sees the expired timer.
+    input(InputKind::touch_move, 140, 95);
+    tick();
+    input(up, 140, 95);
+    CHECK(core.alarmRinging());
+    const auto repeat = ru ? "Повтор" : "Repeat";
+    frame(repeat);
+    input(down, 64, 190);
+    prompt.code = 445566;
+    input(up, 64, 190);
+    tick();
+    frame("445566");
+    prompt.code = -1;
+    tick();
+    frame(repeat);
+    tap(205, 190);
+    CHECK(!core.alarmRinging() && core.runtime().manifest().id == dusk);
+    frame("07:06");
+#endif
 }
