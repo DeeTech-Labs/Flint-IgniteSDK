@@ -17,6 +17,7 @@ checkouts; that does not assert that the new pages have been published on GitHub
 | Contributor | [Contributing](CONTRIBUTING.md) | Select a project and a focused check set | Diff, changelog, RU/EN and reproducible evidence |
 
 Tutorial: [first app](APP-QUICKSTART.md). Task guides: [images/icons](FLIM.md),
+[Spark watchfaces](WATCHFACES.md),
 [sensor access](SENSORS.md), [UI + service](BACKGROUND-SERVICES.md), [PC Monitor](PC-MONITOR.md).
 References: [Lua](LUA-API.md), [generated registry](REGISTRY.md), [tools](SDK.md).
 Explanations: [architecture/formats](ARCHITECTURE.md), [Companion Demand](COMPANION.md),

@@ -1,0 +1,87 @@
+{
+    "id": "flint.face.midnight",
+    "name": "Midnight",
+    "publisher": "deetech",
+    "version": 1,
+    "components": [
+        {
+            "id": "main",
+            "type": "watchface",
+            "role": "clock",
+            "capabilities": 1,
+            "permissions": [
+                "ui.render",
+                "time.read"
+            ],
+            "budget": {
+                "internal": 16384,
+                "external": 0,
+                "instructions": 32
+            },
+            "ui": [
+                {
+                    "kind": "rect",
+                    "w": 280,
+                    "h": 240,
+                    "color": "#080c20"
+                },
+                {
+                    "kind": "rounded",
+                    "x": 121,
+                    "y": 37,
+                    "w": 36,
+                    "h": 36,
+                    "color": "#abc0ff",
+                    "extra": 18
+                },
+                {
+                    "kind": "rounded",
+                    "x": 130,
+                    "y": 33,
+                    "w": 32,
+                    "h": 32,
+                    "color": "#080c20",
+                    "extra": 16
+                },
+                {
+                    "kind": "rounded",
+                    "x": 162,
+                    "y": 43,
+                    "w": 4,
+                    "h": 4,
+                    "color": "#abc0ff",
+                    "extra": 2
+                },
+                {
+                    "kind": "rounded",
+                    "x": 115,
+                    "y": 62,
+                    "w": 2,
+                    "h": 2,
+                    "color": "#abc0ff",
+                    "extra": 1
+                },
+                {
+                    "kind": "text",
+                    "x": 140,
+                    "y": 148,
+                    "text": "${time.read}",
+                    "color": "#e1eaff",
+                    "font": 2,
+                    "center": true
+                },
+                {
+                    "kind": "text",
+                    "x": 20,
+                    "y": 177,
+                    "w": 240,
+                    "h": 24,
+                    "overflow": "ellipsis",
+                    "center": true,
+                    "text": "${time.date}",
+                    "color": "#9cafe0"
+                }
+            ]
+        }
+    ]
+}

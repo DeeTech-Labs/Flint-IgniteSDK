@@ -25,6 +25,7 @@
 
 ## Решение задач
 
+- [Циферблаты Spark](WATCHFACES.md) — галерея, установка и выбор главного экрана.
 - [Ресурсы и иконки](FLIM.md): подготовка PNG/SVG/шрифтов на компьютере.
 - [Датчики](SENSORS.md): subscriptions, freshness, диагностика и отсутствие оборудования.
 - [UI + service](BACKGROUND-SERVICES.md): отдельные VM, IPC, сохранение и autostart.

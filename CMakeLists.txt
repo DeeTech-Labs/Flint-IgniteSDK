@@ -115,6 +115,13 @@ if(FLINT_PLATFORM_TESTS AND FLINT_SDK_TOOLS)
     if(NOT FLINT_ENABLE_LUA)
         set(_flint_sdk_lua_arg --without-lua)
     endif()
+    add_executable(watchface_tests tests/watchfaces.cpp)
+    target_link_libraries(watchface_tests PRIVATE flint_platform)
+    add_test(NAME watchfaces COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_watchfaces.py
+        $<TARGET_FILE:ignite-check> $<TARGET_FILE:watchface_tests>
+        ${CMAKE_CURRENT_BINARY_DIR}/watchface-previews ${_flint_sdk_lua_arg})
+
     add_test(NAME sdk_workflow COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_sdk.py $<TARGET_FILE:ignite-check> ${_flint_sdk_lua_arg})
 endif()
@@ -187,6 +194,7 @@ endif()
 
 # Keep the mixed-license scope, legal originals and operative permissions together.
 install(FILES LICENSE NOTICE README.md DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK)
+install(FILES docs/watchfaces.png DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/docs)
 install(DIRECTORY LICENSES/ DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/LICENSES)
 install(DIRECTORY docs/ru docs/en
     DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/docs
