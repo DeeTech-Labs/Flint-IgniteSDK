@@ -36,6 +36,8 @@ def publish_file(destination, data):
 
 
 def scenario_script(path):
+    from compile_ignite import identifier
+
     if path.stat().st_size > 256 * 1024:
         raise ValueError("scenario exceeds 256 KiB")
     scenario = json.loads(path.read_text(encoding="utf-8"))
@@ -156,6 +158,7 @@ def watchface_project(app_id, publisher):
 
 
 def main(argv=None):
+    cli = Path(__file__).resolve()
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     doctor = commands.add_parser("doctor", help="diagnose the local SDK and host tools")
@@ -170,11 +173,11 @@ def main(argv=None):
     build = commands.add_parser("build", help="compile and validate before replacing output")
     build.add_argument("project", type=Path)
     build.add_argument("output", type=Path)
-    build.add_argument("--validator", type=Path, default=Path(__file__).with_name(
+    build.add_argument("--validator", type=Path, default=cli.with_name(
         "ignite-check.exe" if os.name == "nt" else "ignite-check"))
     check = commands.add_parser("check", help="validate an existing package and print JSON report")
     check.add_argument("package", type=Path)
-    check.add_argument("--validator", type=Path, default=Path(__file__).with_name(
+    check.add_argument("--validator", type=Path, default=cli.with_name(
         "ignite-check.exe" if os.name == "nt" else "ignite-check"))
     run = commands.add_parser("run", help="preview a declarative or Lua app or watchface as PPM")
     run.add_argument("package", type=Path)
@@ -187,13 +190,14 @@ def main(argv=None):
     run.add_argument("--scenario", type=Path, help="replay bounded JSON steps through Core")
     run.add_argument("--storage", type=Path, help="parent directory for persistent simulator state (.ignite-simulator)")
     run.add_argument("--factory", type=Path, help="factory packages for recovery scenarios")
-    run.add_argument("--runner", type=Path, default=Path(__file__).with_name(
+    run.add_argument("--runner", type=Path, default=cli.with_name(
         "ignite-run.exe" if os.name == "nt" else "ignite-run"))
     args = parser.parse_args(argv)
     try:
         if args.command == "doctor":
+            sys.dont_write_bytecode = True
             from ignite_doctor import diagnose
-            return diagnose(args, Path(__file__).resolve().parent, watchface_project)
+            return diagnose(args, cli, watchface_project)
         if args.command == "init":
             from compile_ignite import identifier
             identifier(args.id)

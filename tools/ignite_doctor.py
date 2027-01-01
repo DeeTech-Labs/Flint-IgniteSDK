@@ -30,17 +30,25 @@ def probe(path, tool):
     return data
 
 
-def source_digest(root):
-    hashes = []
-    for name in ("permissions", "sensors", "services"):
-        content = (root / "spec" / f"{name}.json").read_bytes()
-        hashes.append(hashlib.sha256(content).hexdigest())
-    return hashlib.sha256("".join(hashes).encode("ascii")).hexdigest()
+def input_digest(directory, filenames):
+    """Match CMake's SHA-256 over the ordered per-file hexadecimal digests."""
+    hashes = hashlib.sha256()
+    for filename in filenames:
+        path = directory / filename
+        if not path.is_file():
+            raise ValueError(f"missing file {path}")
+        digest = hashlib.sha256()
+        with path.open("rb") as source:
+            for chunk in iter(lambda: source.read(65536), b""):
+                digest.update(chunk)
+        hashes.update(digest.hexdigest().encode("ascii"))
+    return hashes.hexdigest()
 
 
-def diagnose(args, directory, watchface_project):
+def diagnose(args, cli, watchface_project):
+    directory = cli.parent
     root = directory.parent
-    checkout = (directory / "ignite.py").is_file()
+    checkout = cli.name == "ignite.py"
     report = {"mode": "checkout" if checkout else "installed",
               "platform": platform.system(), "architecture": platform.machine(),
               "cli": str(directory), "checks": {}}
@@ -83,11 +91,13 @@ def diagnose(args, directory, watchface_project):
 
     binaries = args.build_dir or directory
     native = {}
+    paths = {}
     for name, tool, override in (("validator", "ignite-check", args.validator),
                                  ("simulator", "ignite-run", args.runner)):
         path = (override or binaries / (tool + (".exe" if os.name == "nt" else ""))).absolute()
         try:
             data = probe(path, tool)
+            paths[name] = path
             native[name] = data
             record(name, str(path))
         except (OSError, ValueError, subprocess.SubprocessError) as error:
@@ -99,6 +109,16 @@ def diagnose(args, directory, watchface_project):
             path = checks["simulator"]["detail"]
             record("simulator", f"{path}: Lua support differs from the validator", False)
         report["simulator"] = {"lua": simulator["lua"], "scenarios": simulator["scenarios"]}
+        try:
+            providers = paths["simulator"].resolve().parent / "ignite-preview"
+            digest = input_digest(providers, ("locale.ignit", "locale-ru.ignit", "theme.ignit"))
+            if digest != simulator.get("preview_digest"):
+                raise ValueError(f"preview packages in {providers} differ from the simulator build")
+            record("preview", str(providers))
+        except (OSError, ValueError) as error:
+            record("preview", str(error), False)
+    else:
+        record("preview", "simulator unavailable", False)
     if revision is None:
         record("revision", "compiler unavailable", False)
     else:
@@ -119,7 +139,8 @@ def diagnose(args, directory, watchface_project):
         if registry is None:
             raise ValueError("no native tools available")
         report["registry"] = registry
-        if checkout and source_digest(root) != registry["digest"]:
+        specs = ("permissions.json", "sensors.json", "services.json")
+        if checkout and input_digest(root / "spec", specs) != registry["digest"]:
             raise ValueError("registry inputs differ from spec; rebuild the native tools")
         record("registry", f"{registry['services']} services, {registry['permissions']} permissions, "
                f"SHA-256 {registry['digest']}")

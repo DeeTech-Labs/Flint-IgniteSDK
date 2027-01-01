@@ -46,19 +46,26 @@ endif()
 
 option(FLINT_SDK_TOOLS "Build host-side Ignite SDK validator" ON)
 if(FLINT_SDK_TOOLS)
-    # Identify the exact registry inputs used by both host tools, even after relocation.
-    set(_registry_hashes "")
-    foreach(_spec IN ITEMS permissions sensors services)
-        file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/spec/${_spec}.json" _hash)
-        string(APPEND _registry_hashes "${_hash}")
-    endforeach()
-    string(SHA256 _registry_digest "${_registry_hashes}")
+    # The doctor command can check build inputs even after the SDK is relocated.
+    function(ignite_input_digest output)
+        set(_hashes "")
+        foreach(_input IN LISTS ARGN)
+            file(SHA256 "${_input}" _hash)
+            string(APPEND _hashes "${_hash}")
+        endforeach()
+        string(SHA256 _digest "${_hashes}")
+        set(${output} "${_digest}" PARENT_SCOPE)
+    endfunction()
+    ignite_input_digest(_registry_digest "${CMAKE_CURRENT_SOURCE_DIR}/spec/permissions.json"
+        "${CMAKE_CURRENT_SOURCE_DIR}/spec/sensors.json" "${CMAKE_CURRENT_SOURCE_DIR}/spec/services.json")
     add_executable(ignite-run tools/sdk_run.cpp)
     target_link_libraries(ignite-run PRIVATE flint_platform)
     # Use the same generated, validated providers as the device. Do not expose
     # unrelated factory apps or services in an ordinary preview.
     set(_ignite_preview_packages "${FLINT_FACTORY_DIR}/locale.ignit"
         "${FLINT_FACTORY_DIR}/locale-ru.ignit" "${FLINT_FACTORY_DIR}/theme.ignit")
+    ignite_input_digest(_preview_digest ${_ignite_preview_packages})
+    target_compile_definitions(ignite-run PRIVATE FLINT_PREVIEW_DIGEST="${_preview_digest}")
     add_custom_target(ignite-preview-providers
         COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:ignite-run>/ignite-preview"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_ignite_preview_packages}

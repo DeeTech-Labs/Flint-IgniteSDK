@@ -35,6 +35,7 @@ class DoctorTests(unittest.TestCase):
         data = self.report("--build-dir", BIN)
         self.assertEqual(data["mode"], "checkout")
         self.assertTrue(data["simulator"]["scenarios"])
+        self.assertTrue(data["checks"]["preview"]["ok"])
         self.assertIsInstance(data["simulator"]["lua"], bool)
         self.assertGreater(data["registry"]["services"], 0)
         self.assertGreater(data["registry"]["permissions"], 0)
@@ -77,7 +78,16 @@ class DoctorTests(unittest.TestCase):
                 shutil.copyfile(TOOLS / name, directory / name)
             for name in ("ignite-check", "ignite-run"):
                 shutil.copy2(BIN / (name + SUFFIX), directory)
+            self.assertFalse(self.report(cli=cli, status=1)["checks"]["preview"]["ok"])
+            providers = directory / "ignite-preview"
+            shutil.copytree(BIN / "ignite-preview", providers)
             self.assertEqual(self.report(cli=cli)["mode"], "installed")
+            theme = providers / "theme.ignit"
+            original = theme.read_bytes()
+            theme.write_bytes(original + b"changed")
+            self.assertFalse(self.report(cli=cli, status=1)["checks"]["preview"]["ok"])
+            theme.write_bytes(original)
+            self.assertTrue(self.report(cli=cli)["checks"]["preview"]["ok"])
             builder = directory / "build_package.py"
             source = builder.read_text(encoding="utf-8")
             builder.write_text(source + "\nREVISION += 1\n", encoding="utf-8")

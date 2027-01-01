@@ -1,5 +1,6 @@
 """Prove that a relocated SDK works without its source checkout or Flare."""
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,13 @@ with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
     prefix = root / "sdk"
     run(cmake, "--install", build, "--prefix", prefix, "--config", configuration)
     sdk = prefix / "bin/ignite"
+    if os.name != "nt":
+        link = root / "ignite"
+        link.symlink_to(sdk)
+        sdk = link
+    doctor = json.loads(run(sys.executable, sdk, "doctor", "--json").stdout)
+    assert doctor["ok"] and doctor["mode"] == "installed"
+    assert doctor["checks"]["preview"]["ok"]
     run(sys.executable, sdk, "init", root / "clock", "--id", "demo.clock", "--publisher", "demo")
     report = json.loads(run(sys.executable, sdk, "build", root / "clock/project.json",
                             root / "clock.ignit").stdout)
