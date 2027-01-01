@@ -33,6 +33,7 @@ The format follows Keep a Changelog.
 - Keep revocation denied in RAM if durable persistence fails, suppress pending readings after revoke, and distinguish saved output policy from failed hardware acknowledgement.
 
 ### Added
+- Run `ignite doctor` in a checkout or installed SDK to diagnose Python, Pillow, package compilation, native tools, registry fingerprints and counts, contract revisions and simulator capabilities. Use `--json` for CI.
 - Documentation checks for local/cross-repository links, anchors, config examples, generated registry drift and compiled/replayed examples.
 - Isolated per-component background Lua services, explicit execute/autostart consent, model-bounded memory and one fixed shared service CPU pool, independent of foreground budgets.
 - Typed same-package IPC, atomic revision-checked RAM state, asynchronous globally throttled persistence and bounded six-reading thermometer history.

@@ -1,3 +1,4 @@
+#include "doctor.h"
 #include <algorithm>
 #include <charconv>
 #include <chrono>
@@ -299,6 +300,10 @@ struct Temporary {
 };
 } // namespace
 int main(int argc, char **argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--doctor") {
+        ignite::reportTool("ignite-run", true);
+        return 0;
+    }
     RunOptions options;
     if (argc < 5 || !parseOptions(argc, argv, options)) {
         std::cerr << "Usage: ignite-run package.ignit frames press-every output.ppm "

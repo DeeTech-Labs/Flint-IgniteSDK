@@ -46,6 +46,13 @@ endif()
 
 option(FLINT_SDK_TOOLS "Build host-side Ignite SDK validator" ON)
 if(FLINT_SDK_TOOLS)
+    # Identify the exact registry inputs used by both host tools, even after relocation.
+    set(_registry_hashes "")
+    foreach(_spec IN ITEMS permissions sensors services)
+        file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/spec/${_spec}.json" _hash)
+        string(APPEND _registry_hashes "${_hash}")
+    endforeach()
+    string(SHA256 _registry_digest "${_registry_hashes}")
     add_executable(ignite-run tools/sdk_run.cpp)
     target_link_libraries(ignite-run PRIVATE flint_platform)
     # Use the same generated, validated providers as the device. Do not expose
@@ -61,6 +68,9 @@ if(FLINT_SDK_TOOLS)
     add_dependencies(ignite-run ignite-preview-providers)
     add_executable(ignite-check tools/sdk_check.cpp)
     target_link_libraries(ignite-check PRIVATE flint_platform)
+    foreach(_tool IN ITEMS ignite-check ignite-run)
+        target_compile_definitions(${_tool} PRIVATE FLINT_REGISTRY_DIGEST="${_registry_digest}")
+    endforeach()
 endif()
 
 option(FLINT_PLATFORM_TESTS "Build local platform tests" ON)
@@ -155,11 +165,13 @@ if(FLINT_SDK_TOOLS)
     install(TARGETS ignite-check ignite-run RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
     install(FILES ${_ignite_preview_packages} DESTINATION ${CMAKE_INSTALL_BINDIR}/ignite-preview)
     install(PROGRAMS tools/ignite.py DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME ignite)
-    install(FILES tools/compile_ignite.py tools/build_package.py tools/flim.py
+    install(FILES tools/ignite_doctor.py tools/compile_ignite.py tools/build_package.py tools/flim.py
         DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
 
 if(FLINT_PLATFORM_TESTS AND FLINT_SDK_TOOLS)
+    add_test(NAME doctor COMMAND ${Python3_EXECUTABLE} -B
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_doctor.py $<TARGET_FILE_DIR:ignite-check>)
     add_test(NAME sdk_install COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_sdk_install.py
         ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_COMMAND} $<CONFIG>)

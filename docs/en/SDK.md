@@ -28,6 +28,17 @@ build/docs-installed/bin/ignite check build/my-clock.ignit
 build/docs-installed/bin/ignite run build/my-clock.ignit --time 12:34 --locale en --image build/my-clock.ppm
 ```
 
+Run `ignite doctor` to check a local installation. From a source checkout, specify the directory containing the built tools.
+
+```sh
+python3 tools/ignite.py doctor --build-dir build/docs-sdk
+build/docs-installed/bin/ignite doctor --json
+```
+
+The CLI looks for `ignite-check` and `ignite-run` next to the script by default. Individual paths supplied with `--validator` and `--runner` override `--build-dir`. Doctor checks the active Python interpreter and Pillow, compiles the `ignite init` template in memory and queries both executables. It compares the contract revision and the numbers of services and permissions in the registries. It compares the SHA-256 fingerprints of the three registry inputs between tools and, in a checkout, against `spec`. Any byte change requires rebuilding the tools. The report shows simulator support for scenarios and Lua. Builds with Lua disabled pass this check.
+
+Use `--json` in CI. The `ok` field gives the overall result and `checks` provides a result and detail for each check. Exit codes are 0 for success, 1 for a failed check and 2 for invalid arguments. Diagnostics run locally without network access.
+
 On Windows invoke the installed `ignite` script using Python. In a source checkout
 pass `--validator build/docs-sdk/ignite-check` to `tools/ignite.py build/check`.
 CLI reports and diagnostics use UTF-8 independently of the console code page.

@@ -12,9 +12,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-from compile_ignite import compile_file, identifier
-from build_package import check_outputs
-
 
 def validate(path, executable):
     result = subprocess.run(
@@ -140,9 +137,32 @@ def scenario_script(path):
     return "\n".join(lines) + "\n"
 
 
+def watchface_project(app_id, publisher):
+    return {
+        "id": app_id, "name": "My watchface", "publisher": publisher,
+        "version": 1,
+        "components": [{"id": "main", "type": "watchface",
+            "budget": {"internal": 24576, "external": 0, "instructions": 4096},
+            "capabilities": 1, "permissions": ["ui.render", "time.read", "system.locale.read"], "ui": [
+            {"kind": "rect", "w": 280, "h": 240, "color": "theme.background"},
+            {"kind": "text", "x": 140, "y": 52, "center": True,
+             "text": "${locale:clock}", "color": "theme.accent"},
+            {"kind": "text", "x": 140, "y": 150, "center": True,
+             "text": "${time.read}", "font": 1, "color": "theme.text"},
+            {"kind": "text", "x": 140, "y": 203, "center": True,
+             "text": "${time.date}", "color": "theme.muted"},
+        ]}],
+    }
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    doctor = commands.add_parser("doctor", help="diagnose the local SDK and host tools")
+    doctor.add_argument("--json", action="store_true", help="print a machine-readable report")
+    doctor.add_argument("--build-dir", type=Path, help="directory containing the native tools")
+    doctor.add_argument("--validator", type=Path)
+    doctor.add_argument("--runner", type=Path)
     init = commands.add_parser("init", help="create a declarative watchface project")
     init.add_argument("directory", type=Path)
     init.add_argument("--id", required=True)
@@ -171,24 +191,14 @@ def main(argv=None):
         "ignite-run.exe" if os.name == "nt" else "ignite-run"))
     args = parser.parse_args(argv)
     try:
+        if args.command == "doctor":
+            from ignite_doctor import diagnose
+            return diagnose(args, Path(__file__).resolve().parent, watchface_project)
         if args.command == "init":
+            from compile_ignite import identifier
             identifier(args.id)
             identifier(args.publisher)
-            project = {
-                "id": args.id, "name": "My watchface", "publisher": args.publisher,
-                "version": 1,
-                "components": [{"id": "main", "type": "watchface",
-                    "budget": {"internal": 24576, "external": 0, "instructions": 4096},
-                    "capabilities": 1, "permissions": ["ui.render", "time.read", "system.locale.read"], "ui": [
-                    {"kind": "rect", "w": 280, "h": 240, "color": "theme.background"},
-                    {"kind": "text", "x": 140, "y": 52, "center": True,
-                     "text": "${locale:clock}", "color": "theme.accent"},
-                    {"kind": "text", "x": 140, "y": 150, "center": True,
-                     "text": "${time.read}", "font": 1, "color": "theme.text"},
-                    {"kind": "text", "x": 140, "y": 203, "center": True,
-                     "text": "${time.date}", "color": "theme.muted"},
-                ]}],
-            }
+            project = watchface_project(args.id, args.publisher)
             # Refuse to overwrite user files, including nonempty existing directories.
             args.directory.mkdir(parents=True, exist_ok=False)
             (args.directory / "project.json").write_text(
@@ -197,6 +207,8 @@ def main(argv=None):
             print(args.directory / "project.json")
             return 0
         if args.command == "run":
+            from build_package import check_outputs
+            from compile_ignite import identifier
             if not 1 <= args.frames <= 3600 or not 0 <= args.press_every <= 3600:
                 raise ValueError("frames must be 1..3600; press interval 0..3600")
             if args.time is not None and not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?", args.time):
@@ -232,6 +244,7 @@ def main(argv=None):
         if args.command == "check":
             report = validate(args.package, args.validator.resolve())
         else:
+            from compile_ignite import compile_file
             data = compile_file(args.project, args.output)
             # Validation must succeed before the old output is touched.
             with tempfile.TemporaryDirectory() as directory:
@@ -241,7 +254,7 @@ def main(argv=None):
             publish_file(args.output, data)
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0
-    except (OSError, ValueError, KeyError, TypeError, OverflowError, struct.error) as error:
+    except (ImportError, OSError, ValueError, KeyError, TypeError, OverflowError, struct.error) as error:
         print(f"Ignite SDK: {error}", file=sys.stderr)
         return 1
 
