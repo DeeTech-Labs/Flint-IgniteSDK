@@ -216,7 +216,7 @@
                 {"kind": "rounded", "x": 14, "y": 10, "w": 38, "h": 38, "extra": 19, "color": "theme.surface"},
                 {"kind": "bitmap", "x": 25, "y": 21, "bits": "0000000000000000018003c007e00e701c38381c700e20040000000000000000", "scale": 1, "color": "theme.accent"},
                 {"kind": "text", "x": 64, "y": 18, "w": 194, "h": 21, "center": false, "overflow": "ellipsis", "text": "${quick.title}", "color": "theme.text"},
-                {"kind": "rounded", "x": 12, "y": 55, "w": 256, "h": 78, "extra": 20, "color": "theme.surface"},
+                {"kind": "rounded", "x": 12, "y": 56, "w": 256, "h": 77, "extra": 20, "color": "theme.surface"},
                 {"kind": "bitmap", "x": 23, "y": 68, "bits": "01802184700e33cc07e00c301818d81bd81b18180c3007e033cc700e21840180", "scale": 1, "color": "theme.accent"},
                 {"kind": "text", "x": 44, "y": 65, "w": 95, "h": 21, "center": false, "overflow": "ellipsis", "text": "${quick.brightness}", "color": "theme.text"},
                 {"kind": "text", "x": 141, "y": 65, "w": 58, "h": 21, "center": true, "overflow": "ellipsis", "text": "${quick.level}", "color": "theme.accent"},

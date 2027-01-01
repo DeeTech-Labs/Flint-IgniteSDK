@@ -93,6 +93,12 @@ if(FLINT_PLATFORM_TESTS)
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_companion.py)
     add_test(NAME registry_validation COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_registry.py)
+    add_executable(spark_interaction_tests tests/spark_interaction.cpp)
+    target_link_libraries(spark_interaction_tests PRIVATE flint_platform)
+    add_test(NAME spark_interaction COMMAND ${Python3_EXECUTABLE} -B
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_spark_interaction.py
+        $<TARGET_FILE:spark_interaction_tests> ${CMAKE_CURRENT_BINARY_DIR}/spark-previews
+        $<BOOL:${FLINT_ENABLE_LUA}>)
     add_executable(clock_chooser_tests tests/clock_chooser.cpp)
     target_link_libraries(clock_chooser_tests PRIVATE flint_platform)
     add_test(NAME clock_chooser COMMAND ${Python3_EXECUTABLE}
@@ -102,7 +108,7 @@ if(FLINT_PLATFORM_TESTS)
     target_link_libraries(quick_settings_tests PRIVATE flint_platform)
     add_test(NAME quick_settings COMMAND ${Python3_EXECUTABLE} -B
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_quick_settings.py $<TARGET_FILE:quick_settings_tests>
-        ${CMAKE_CURRENT_BINARY_DIR}/quick-previews)
+        ${CMAKE_CURRENT_BINARY_DIR}/quick-previews $<BOOL:${FLINT_ENABLE_LUA}>)
     add_executable(flim_tests tests/flim.cpp)
     target_link_libraries(flim_tests PRIVATE flint_platform)
     add_test(NAME flim_decoder COMMAND flim_tests)
@@ -211,7 +217,7 @@ if(FLINT_PLATFORM_TESTS AND FLINT_SDK_TOOLS)
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_doctor.py $<TARGET_FILE_DIR:ignite-check>)
     add_test(NAME sdk_install COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_sdk_install.py
-        ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_COMMAND} $<CONFIG>)
+        ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_COMMAND} "$<CONFIG>" $<BOOL:${FLINT_ENABLE_LUA}>)
 endif()
 
 if(FLINT_PLATFORM_TESTS AND FLINT_ENABLE_LUA)
@@ -252,9 +258,35 @@ install(FILES docs/watchfaces.png DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgni
 install(DIRECTORY LICENSES/ DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/LICENSES)
 install(DIRECTORY docs/ru docs/en
     DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/docs
-    FILES_MATCHING PATTERN "*.md" PATTERN "stopwatch.png")
+    FILES_MATCHING PATTERN "*.md" PATTERN "*.png")
+# Keep real device packages separate from the simulator's three preview providers.
+install(DIRECTORY system/ DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/system
+    FILES_MATCHING PATTERN "*.json" PATTERN "*.lua" PATTERN "*.png")
+install(FILES tests/spark_screen.h DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/tests)
+file(GLOB _factory_sources "${CMAKE_CURRENT_SOURCE_DIR}/system/*.json")
+foreach(_source IN LISTS _factory_sources)
+    if(NOT FLINT_ENABLE_LUA)
+        # A single unsupported Lua component makes the entire package inadmissible.
+        file(READ "${_source}" _project)
+        string(JSON _count LENGTH "${_project}" components)
+        math(EXPR _last "${_count} - 1")
+        foreach(_index RANGE ${_last})
+            string(JSON _logic ERROR_VARIABLE _missing TYPE "${_project}" components ${_index} logic)
+            if(NOT _missing)
+                break()
+            endif()
+        endforeach()
+        if(NOT _missing)
+            continue()
+        endif()
+    endif()
+    get_filename_component(_name "${_source}" NAME_WLE)
+    install(FILES "${FLINT_FACTORY_DIR}/${_name}.ignit"
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/factory)
+endforeach()
 # Keep the Spark guides usable in a relocated SDK, including the font license.
-install(DIRECTORY examples/calculator examples/stopwatch
+install(DIRECTORY examples/calculator examples/stopwatch examples/text-layout
+    examples/thermometer-service
     examples/face-dashboard examples/face-dusk examples/face-ember examples/face-essential
     examples/face-midnight examples/face-mono examples/face-pulse examples/face-terminal
     DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/examples

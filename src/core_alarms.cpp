@@ -256,13 +256,6 @@ void Core::alarmTick(uint64_t at) {
     }
     if (!ringing_)
         return;
-    // Pairing and install prompts retain input ownership. Resume the alarm only while live.
-    if (!presentation_ && presentation("system.status", "alarm")) {
-        notice_ = true;
-        noticeKey_ = "alarm";
-        operationUntil_ = UINT64_MAX;
-        operationDirty_ = true;
-    }
     if (at >= beepAt_) {
         const auto muted = settings_.find("audio_muted");
         if (muted == settings_.end() || muted->second != "1") {

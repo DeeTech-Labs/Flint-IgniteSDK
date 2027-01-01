@@ -13,6 +13,13 @@ Repository: https://github.com/DeeTech-Labs/Flint-IgniteSDK
 
 ## Build and install
 
+The install prefix contains system sources under `share/FlintIgniteSDK/system`
+and freshly built packages under `share/FlintIgniteSDK/factory`. Lua builds
+include the [alarm editor](ALARMS.md). Without Lua, only declarative packages
+are installed. The [face chooser](WATCHFACES.md), [quick settings](UI-LAYOUT.md)
+and previously scheduled alerts remain available. Ordinary simulator previews
+use a separate set of providers with the theme and two locales.
+
 Requires CMake3.21+, C/C++20, Python3.11+ and Pillow in the selected interpreter
 before configure, including factory generation without tests. Lua 5.4.9 is vendored with its upstream
 license and verified archive digest; builds do not download an interpreter.
@@ -308,7 +315,7 @@ Persistent `show_seconds` and `reduce_motion` accept `0` or `1` via `settings_ge
 
 See [FLIM.md](FLIM.md) for FLIM v2, FLM3 manifest resources, theme selection, converter commands and bounded memory. Example: `examples/icons/project.json`. `ignite.catalog(index)` returns `name, target, error`; the placeholder symbol is removed. `catalog_icon` nodes support `ignite.set(node, "catalog", index)`. All consumers and packages require revision `0x20261115`.
 
-[Clock, Settings and Services](UI-LAYOUT.md) include colour INDEX8 icons and separate A4 masks. Source PNGs live in [system/assets/](../../system/assets/). Run `python tools/build_system_icons.py` to generate six PNGs in `build/generated/system-icons/`. Review the results and copy the selected files into `system/assets/`, then rebuild the packages with `python tools/build_system.py`. Both tools run on a host with Pillow.
+[Clock, Settings and Services](UI-LAYOUT.md) and [Alarms](ALARMS.md) include colour INDEX8 icons and separate A4 masks. Source PNGs live in [system/assets/](../../system/assets/). Run `python tools/build_system_icons.py` to generate six PNGs for Clock, Settings and Services in `build/generated/system-icons/`. Review the results and copy the selected files into `system/assets/`, then rebuild the packages with `python tools/build_system.py`. Both tools run on a host with Pillow.
 
 Read-only numeric `utc_offset_minutes` under `system.settings.read` provides a typed UTC value; the original string `utc_offset` remains available.
 

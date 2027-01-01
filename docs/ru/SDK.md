@@ -12,6 +12,13 @@
 
 ## Сборка и установка
 
+После установки в `share/FlintIgniteSDK/system` находятся исходники системных
+экранов. Каталог `share/FlintIgniteSDK/factory` содержит пакеты этой сборки.
+В сборке с Lua есть редактор [будильников](ALARMS.md). Без Lua устанавливаются
+только декларативные пакеты. Доступны [выбор циферблата](WATCHFACES.md),
+[быстрые настройки](UI-LAYOUT.md) и показ сохранённых сигналов.
+Симулятор при обычном просмотре использует отдельный набор из темы и двух локалей.
+
 Нужны CMake, компиляторы C/C++20, Python 3.11+ и Pillow в выбранном CMake interpreter до configure, включая штатную генерацию factory assets. Lua 5.4.9 включена с исходной лицензией и проверенным хешем архива; при сборке интерпретатор не скачивается. Команды из корня SDK:
 
 ```sh
@@ -274,7 +281,7 @@ Touch-пакеты указывают `app_api: 1` и capabilities `CapTouchEven
 
 Формат FLIM v2, поля проекта/manifest, тематические варианты, команды конвертера и ограничения памяти описаны в [FLIM.md](FLIM.md). Исполняемый пример: `examples/icons/project.json`. `ignite.catalog(index)` возвращает `name, target, error`; placeholder symbol удалён. Для узла `catalog_icon` доступно `ignite.set(node, "catalog", index)`.
 
-Для [Clock, Settings и Services](UI-LAYOUT.md) предусмотрены цветные иконки INDEX8 и отдельные маски A4. Исходные PNG находятся в [system/assets/](../../system/assets/). Команда `python tools/build_system_icons.py` создаёт шесть PNG в `build/generated/system-icons/`. Проверьте результат и перенесите выбранные файлы в `system/assets/`, затем пересоберите пакеты командой `python tools/build_system.py`. Оба инструмента запускаются на компьютере с Pillow.
+Для [часов, настроек, служб](UI-LAYOUT.md) и [будильников](ALARMS.md) предусмотрены цветные иконки INDEX8 и отдельные маски A4. Исходные PNG находятся в [system/assets/](../../system/assets/). Команда `python tools/build_system_icons.py` создаёт шесть PNG для часов, настроек и служб в `build/generated/system-icons/`. Проверьте результат и перенесите выбранные файлы в `system/assets/`, затем пересоберите пакеты командой `python tools/build_system.py`. Оба инструмента запускаются на компьютере с Pillow.
 
 Числовой read-only ключ `utc_offset_minutes` у `system.settings.read` предоставляет типизированное значение UTC; исходный строковый `utc_offset` сохранён.
 
