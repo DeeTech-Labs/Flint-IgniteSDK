@@ -4,6 +4,7 @@
 #include <flint/core.h>
 #include <fstream>
 #include <iostream>
+#include <string_view>
 #include <vector>
 using namespace flint;
 #define CHECK(x)                                                                                   \
@@ -124,9 +125,9 @@ int main(int argc, char **argv) {
         core.paint(next, canvas);
         before = next;
     }
-    const auto input = [&](InputKind kind, int value) {
+    const auto input = [&](InputKind kind, int value, int16_t x = 0, int16_t y = 0) {
         now += 33;
-        const auto error = core.postInput({kind, value, core.runtime().generation()});
+        const auto error = core.postInput({kind, value, core.runtime().generation(), x, y, 0, now});
         core.tick();
         return error == Error::ok && core.lastLogicError() == Error::ok;
     };
@@ -149,8 +150,37 @@ int main(int argc, char **argv) {
             char((c & 31) * 255 / 31)};
         image.write(rgb, 3);
     }
-    CHECK(input(InputKind::press, 0) && input(InputKind::release, 0));
-    CHECK(core.runtime().manifest().id + "/" + core.runtime().component().id == catalog[90]);
+    // Directory order can put Watch faces at any index, including 90. Its chooser
+    // overlays the launcher so Back can restore the exact scroll position.
+    const auto chooser = std::find(catalog.begin(), catalog.end(), "system.watchfaces/main");
+    CHECK(chooser != catalog.end());
+    const auto chooserIndex = unsigned(chooser - catalog.begin());
+    const auto activate = [&](unsigned index) {
+        const auto generation = core.runtime().generation();
+        CHECK(input(InputKind::press, 0) && input(InputKind::release, 0));
+        const auto target = core.runtime().manifest().id + "/" + core.runtime().component().id;
+        if (index != chooserIndex) {
+            CHECK(target == catalog[index] && core.runtime().generation() != generation);
+            return 0;
+        }
+        CHECK(target == "system.launcher/main" && core.runtime().generation() == generation);
+        CHECK(core.scene(after) == Error::ok);
+        const std::string_view text(reinterpret_cast<const char *>(after.data), after.used);
+        CHECK(text.find("FlinT Spark") != std::string_view::npos);
+        CHECK(text.find("Preview") != std::string_view::npos);
+        CHECK(input(InputKind::touch_down, 0, 32, 28) && input(InputKind::touch_up, 0, 32, 28));
+        CHECK(core.runtime().generation() == generation && core.scene(after) == Error::ok);
+        CHECK(rows(after, index > 3 ? index - 3 : 0) == 0);
+        return 0;
+    };
+    CHECK(activate(90) == 0);
+
+    // Exercise both activation paths on every filesystem.
+    const unsigned other = chooserIndex == 90 ? 91 : chooserIndex;
+    CHECK(core.launch("system.launcher", "main") == Error::ok);
+    core.tick();
+    CHECK(input(InputKind::rotate, int(other)));
+    CHECK(activate(other) == 0);
     std::cout << "120-app launcher: bounded cells, UTF-8 names, focus/activation and partial "
                  "repaint passed\n";
 }
