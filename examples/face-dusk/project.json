@@ -1,0 +1,68 @@
+{
+    "id": "flint.face.dusk",
+    "name": "Dusk",
+    "publisher": "deetech",
+    "version": 1,
+    "components": [
+        {
+            "id": "main",
+            "type": "watchface",
+            "role": "clock",
+            "capabilities": 3,
+            "permissions": [
+                "ui.render",
+                "time.read",
+                "ui.resources"
+            ],
+            "budget": {
+                "internal": 16384,
+                "external": 0,
+                "instructions": 32
+            },
+            "ui": [
+                {
+                    "kind": "rect",
+                    "w": 280,
+                    "h": 240,
+                    "color": "#180f29"
+                },
+                {
+                    "kind": "image",
+                    "resource": 100,
+                    "x": 16,
+                    "y": 20,
+                    "w": 248,
+                    "h": 96
+                },
+                {
+                    "kind": "text",
+                    "x": 140,
+                    "y": 179,
+                    "text": "${time.read}",
+                    "color": "#fff2da",
+                    "font": 2,
+                    "center": true
+                },
+                {
+                    "kind": "text",
+                    "x": 20,
+                    "y": 194,
+                    "w": 240,
+                    "h": 24,
+                    "overflow": "ellipsis",
+                    "center": true,
+                    "text": "${time.date}",
+                    "color": "#ffb197"
+                }
+            ]
+        }
+    ],
+    "resources": [
+        {
+            "id": 100,
+            "path": "sunset.png",
+            "format": "image",
+            "representation": "INDEX8"
+        }
+    ]
+}

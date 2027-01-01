@@ -1,0 +1,123 @@
+{
+    "id": "flint.face.mono",
+    "name": "Mono",
+    "publisher": "deetech",
+    "version": 1,
+    "components": [
+        {
+            "id": "main",
+            "type": "watchface",
+            "role": "clock",
+            "capabilities": 1,
+            "permissions": [
+                "ui.render",
+                "time.read"
+            ],
+            "budget": {
+                "internal": 16384,
+                "external": 0,
+                "instructions": 32
+            },
+            "ui": [
+                {
+                    "kind": "rect",
+                    "w": 280,
+                    "h": 240,
+                    "color": "#f4f4f4"
+                },
+                {
+                    "kind": "rect",
+                    "x": 28,
+                    "y": 40,
+                    "w": 224,
+                    "h": 3,
+                    "color": "#101010"
+                },
+                {
+                    "kind": "rect",
+                    "x": 28,
+                    "y": 43,
+                    "w": 2,
+                    "h": 12,
+                    "color": "#101010"
+                },
+                {
+                    "kind": "rect",
+                    "x": 65,
+                    "y": 43,
+                    "w": 2,
+                    "h": 6,
+                    "color": "#101010"
+                },
+                {
+                    "kind": "rect",
+                    "x": 102,
+                    "y": 43,
+                    "w": 2,
+                    "h": 12,
+                    "color": "#101010"
+                },
+                {
+                    "kind": "rect",
+                    "x": 139,
+                    "y": 43,
+                    "w": 2,
+                    "h": 6,
+                    "color": "#101010"
+                },
+                {
+                    "kind": "rect",
+                    "x": 176,
+                    "y": 43,
+                    "w": 2,
+                    "h": 12,
+                    "color": "#101010"
+                },
+                {
+                    "kind": "rect",
+                    "x": 213,
+                    "y": 43,
+                    "w": 2,
+                    "h": 6,
+                    "color": "#101010"
+                },
+                {
+                    "kind": "rect",
+                    "x": 250,
+                    "y": 43,
+                    "w": 2,
+                    "h": 12,
+                    "color": "#101010"
+                },
+                {
+                    "kind": "text",
+                    "x": 140,
+                    "y": 140,
+                    "text": "${time.read}",
+                    "color": "#101010",
+                    "font": 1,
+                    "center": true
+                },
+                {
+                    "kind": "rect",
+                    "x": 16,
+                    "y": 165,
+                    "w": 248,
+                    "h": 40,
+                    "color": "#101010"
+                },
+                {
+                    "kind": "text",
+                    "x": 20,
+                    "y": 174,
+                    "w": 240,
+                    "h": 24,
+                    "overflow": "ellipsis",
+                    "center": true,
+                    "text": "${time.date}",
+                    "color": "#ffffff"
+                }
+            ]
+        }
+    ]
+}

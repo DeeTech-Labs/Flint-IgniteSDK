@@ -1,0 +1,141 @@
+{
+    "id": "flint.face.pulse",
+    "name": "Pulse",
+    "publisher": "deetech",
+    "version": 1,
+    "components": [
+        {
+            "id": "main",
+            "type": "watchface",
+            "role": "clock",
+            "capabilities": 1,
+            "permissions": [
+                "ui.render",
+                "time.read"
+            ],
+            "budget": {
+                "internal": 16384,
+                "external": 0,
+                "instructions": 32
+            },
+            "ui": [
+                {
+                    "kind": "rect",
+                    "w": 280,
+                    "h": 240,
+                    "color": "#200d30"
+                },
+                {
+                    "kind": "rounded",
+                    "x": 88,
+                    "y": 48,
+                    "w": 6,
+                    "h": 8,
+                    "color": "#ff477b",
+                    "extra": 3
+                },
+                {
+                    "kind": "rounded",
+                    "x": 102,
+                    "y": 44,
+                    "w": 6,
+                    "h": 16,
+                    "color": "#ff477b",
+                    "extra": 3
+                },
+                {
+                    "kind": "rounded",
+                    "x": 116,
+                    "y": 37,
+                    "w": 6,
+                    "h": 30,
+                    "color": "#ff477b",
+                    "extra": 3
+                },
+                {
+                    "kind": "rounded",
+                    "x": 130,
+                    "y": 45,
+                    "w": 6,
+                    "h": 14,
+                    "color": "#ff477b",
+                    "extra": 3
+                },
+                {
+                    "kind": "rounded",
+                    "x": 144,
+                    "y": 30,
+                    "w": 6,
+                    "h": 44,
+                    "color": "#48e8ef",
+                    "extra": 3
+                },
+                {
+                    "kind": "rounded",
+                    "x": 158,
+                    "y": 41,
+                    "w": 6,
+                    "h": 22,
+                    "color": "#48e8ef",
+                    "extra": 3
+                },
+                {
+                    "kind": "rounded",
+                    "x": 172,
+                    "y": 46,
+                    "w": 6,
+                    "h": 12,
+                    "color": "#48e8ef",
+                    "extra": 3
+                },
+                {
+                    "kind": "rounded",
+                    "x": 186,
+                    "y": 48,
+                    "w": 6,
+                    "h": 8,
+                    "color": "#48e8ef",
+                    "extra": 3
+                },
+                {
+                    "kind": "text",
+                    "x": 138,
+                    "y": 157,
+                    "text": "${time.read}",
+                    "color": "#ff396c",
+                    "font": 1,
+                    "center": true
+                },
+                {
+                    "kind": "text",
+                    "x": 142,
+                    "y": 155,
+                    "text": "${time.read}",
+                    "color": "#41e3ed",
+                    "font": 1,
+                    "center": true
+                },
+                {
+                    "kind": "text",
+                    "x": 140,
+                    "y": 156,
+                    "text": "${time.read}",
+                    "color": "#fff8ff",
+                    "font": 1,
+                    "center": true
+                },
+                {
+                    "kind": "text",
+                    "x": 20,
+                    "y": 185,
+                    "w": 240,
+                    "h": 24,
+                    "overflow": "ellipsis",
+                    "center": true,
+                    "text": "${time.date}",
+                    "color": "#ffd0ed"
+                }
+            ]
+        }
+    ]
+}
