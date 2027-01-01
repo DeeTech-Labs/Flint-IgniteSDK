@@ -227,7 +227,7 @@ void faults(Rig &r) {
     r.launch();
     r.tap(80, 80);
     r.tap(200, 200);
-    const auto path = r.root / "alarms.bin";
+    const auto path = (r.root / "alarms.bin").string();
     const auto snapshot = readText(path, AlarmBytes);
     CHECK(snapshot.size() == AlarmBytes);
     fs::create_directory(r.root / "alarms.bin.tmp");
