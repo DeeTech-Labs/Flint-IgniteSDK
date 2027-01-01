@@ -82,8 +82,12 @@ Enabling the schema and running the CLI require workspace trust.
 
 Open an Ignite `project.json` and run **Ignite: Enable Schema for Current Project**.
 The command adds an exact path mapping to `json.schemas` in folder settings.
-It points to the local schema bundled with the extension. Remove the entry to
-disable validation. Project discovery looks for string `id` and `publisher` fields
+It points to the local schema bundled with the extension. After an update, a move
+or opening a shared workspace on another computer, repeat the command for each
+project you use. It replaces stale Ignite mappings for the open file and preserves
+other schemas. To disable validation, remove the Ignite entry from `json.schemas`.
+
+Project discovery looks for string `id` and `publisher` fields
 and a `components` array. Manifests declaring `$schema` are skipped.
 
 Type
