@@ -81,12 +81,14 @@ class PackageManager {
     bool requireFactory_{};
     bool renameOpenFiles_{true};
     bool readOnlyFactory_{};
+    // Match the bounded ID protection table used by the ordered catalog walk.
+    static constexpr size_t MaxFactoryIds = 32;
     struct FactoryHint {
-        std::string id, path;
+        // Store the directory entry only. Most factory filenames fit inline.
+        std::string id, name;
         unsigned roles{};
     };
     // Positive hints only. The selected package is always reopened and revalidated.
-    static constexpr size_t MaxFactoryHints = 12;
     mutable std::vector<FactoryHint> factoryHints_;
     mutable bool factoryWithoutServices_{};
     mutable uint64_t serviceRevision_{UINT64_MAX};
