@@ -1,5 +1,6 @@
 // Exercise physical contact semantics that the CLI scenario format cannot express.
 #include "spark_screen.h"
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <flint/core.h>
@@ -15,6 +16,56 @@ namespace fs = std::filesystem;
             std::exit(1);                                                                          \
         }                                                                                          \
     } while (false)
+
+// A high-water mark can include garbage that Lua reclaims on allocation.
+// Exercise a full restore with 1 KiB less than the Spark Lua heap ceiling.
+static void checkRestoreBudget(Core &core, const char *path, std::string_view language) {
+    File file;
+    Package package;
+    CHECK(file.open(path));
+    CHECK(package.open(file.source()) == Error::ok);
+    const auto readSection = [&](uint32_t id) {
+        Package::View view;
+        CHECK(package.view(id, view) == Error::ok);
+        Bytes bytes(view.info().size);
+        CHECK(view.read(0, bytes) == Error::ok);
+        return bytes;
+    };
+    const auto &component = core.runtime().component();
+    const auto source = readSection(component.logicSection);
+    const auto ui = readSection(component.section);
+    FlintRender::Scene scene;
+    CHECK(FlintRender::decode(ui.data(), ui.size(), scene));
+    struct Context {
+        Core &core;
+        std::string_view language;
+    } context{core, language};
+    AppHost host;
+    host.enabled = true;
+    host.context = &context;
+    host.call = [](void *p, AppService service, std::string_view key, std::string_view,
+                    AppReply &out) {
+        const auto &ctx = *static_cast<Context *>(p);
+        if (service == AppService::locale)
+            return out.assign(ctx.language);
+        if (service == AppService::storage_get)
+            return privateStorage(
+                ctx.core.packages().root(), ctx.core.runtime().manifest(), service, key, {}, out);
+        return service == AppService::timer ? Error::ok : Error::not_supported;
+    };
+    LuaApp app;
+    const auto error = app.load({reinterpret_cast<const char *>(source.data()), source.size()},
+        31 * 1024, 4096, scene, host);
+    if (error != Error::ok)
+        std::cerr << language << " restore failed " << int(error) << " "
+                  << app.diagnostic().message.data() << " peak " << app.diagnostic().peak << '\n';
+    CHECK(error == Error::ok);
+    const auto values = app.values();
+    CHECK(std::any_of(values.begin(), values.end(), [](const LuaValue &v) {
+        return std::string_view(v.text.data(), v.length).find("8/8   01:00:01.34") !=
+            std::string_view::npos;
+    }));
+}
 
 int main(int argc, char **argv) {
     CHECK(argc == 6);
@@ -161,6 +212,7 @@ int main(int argc, char **argv) {
     tap(200, 25);
     launch();
     frame("full-restored", "8/8   01:00:01.34");
+    checkRestoreBudget(core, argv[3], argv[5]);
     tap(200, 190);
     now += 360000000;
     tick();

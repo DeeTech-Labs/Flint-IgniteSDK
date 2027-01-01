@@ -37,6 +37,7 @@ project = json.loads((SOURCE / "project.json").read_text(encoding="utf-8"))
 assert compile_project(project, SOURCE) == PACKAGE.read_bytes()
 validation = json.loads(run(CHECK, PACKAGE))
 assert validation["id"] == "flint.stopwatch" and validation["runtime_compatible"]
+assert validation["declared_budget"] == dict(internal_bytes=49152, external_bytes=0, instructions=4096)
 assert {item["id"] for item in validation["permissions"]} == {
     "ui.render", "input.focused", "storage.private", "system.locale.read",
     "time.monotonic", "time.timer.create",
