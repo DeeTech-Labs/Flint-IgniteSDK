@@ -4,7 +4,8 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { sdk, nearestProject, build, preview, bitmap, location } = require('./ignite');
+const { pathToFileURL } = require('node:url');
+const { sdk, enableProjectSchema, nearestProject, build, preview, bitmap, location } = require('./ignite');
 const root = path.resolve(__dirname, '../..');
 const cli = path.join(root, 'build/sdk/bin/ignite');
 const run = sdk(cli, process.env.IGNITE_TEST_PYTHON || '', true);
@@ -20,6 +21,47 @@ test('trust and absolute paths are required before execution', () => {
     assert.throws(() => sdk(cli, '', false), /trusted/);
     assert.throws(() => sdk('ignite', '', true), /absolute/);
     assert.throws(() => sdk(cli, './python', true), /absolute/);
+});
+
+test('schema follows a moved installation without changing unrelated mappings', async t => {
+    const dir = await fs.mkdtemp(path.join(root, 'build/schema move-'));
+    t.after(() => fs.rm(dir, { recursive: true, force: true }));
+    const first = path.join(dir, 'install A');
+    const second = path.join(dir, 'install B');
+    await fs.mkdir(first);
+    await fs.copyFile(path.join(root, 'spec/project.schema.json'), path.join(first, 'project.schema.json'));
+    const pattern = '${workspaceFolder}/apps/counter/project.json';
+    const url = folder => pathToFileURL(path.join(folder, 'project.schema.json')).href;
+    const unrelated = [
+        { fileMatch: [pattern], url: url(dir) },
+        { fileMatch: [pattern], schema: { type: 'object' } },
+        { fileMatch: ['${workspaceFolder}/other/project.json'], url: url(first), flintIgnite: true }
+    ];
+    const initial = enableProjectSchema(unrelated, pattern, url(first));
+    assert.equal(initial.length, 4);
+    await fs.rename(first, second);
+    const moved = enableProjectSchema(initial, pattern, url(second));
+    assert.equal(moved.length, 4);
+    assert.deepEqual(moved.slice(0, 3), unrelated);
+    assert.equal(moved[3].url, url(second));
+    assert.deepEqual(moved[3].fileMatch, [pattern]);
+    await fs.access(new URL(moved[3].url));
+    assert.equal(enableProjectSchema(moved, pattern, url(second)), moved);
+});
+
+test('schema update removes stale versions and duplicates only for the selected manifest', () => {
+    const pattern = '${workspaceFolder}/project.json';
+    const other = '${workspaceFolder}/nested/project.json';
+    const old = 'file:///C%3A/VS%20Code/DeeTech-Labs.flint-ignite-0.1.0-win32-x64/project.schema.json';
+    const current = 'file:///extensions/deetech-labs.flint-ignite-0.2.0/project.schema.json';
+    const foreign = { fileMatch: [pattern], url: old.replace('DeeTech-Labs', 'another') };
+    const remote = { fileMatch: [pattern], url: old.replace('file:///', 'https://example.com/') };
+    const shared = { fileMatch: [other, pattern], url: old };
+    const active = { fileMatch: [pattern], url: current, flintIgnite: true };
+    const schemas = [foreign, shared, remote, { fileMatch: [pattern], url: old }, active, active];
+    assert.deepEqual(enableProjectSchema(schemas, pattern, current), [
+        foreign, { fileMatch: [other], url: old }, remote, active
+    ]);
 });
 
 test('diagnostics use zero-based UTF-16 positions', () => {

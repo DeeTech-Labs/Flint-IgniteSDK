@@ -6,6 +6,8 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Re-enabling the Ignite schema in VS Code after an extension update or move now replaces stale paths for the current project and preserves other schema associations.
+- Validate the first UI node as a rectangle in the project schema. Editors now flag a missing `kind`, invalid field types and unexpected properties on the 280×240 root.
 - Index the full read-only Spark factory so launcher preview can warm up regardless of directory order and service queries can skip a service-free factory. Store relative filenames and share the 32-entry limit with factory ID protection.
 - Use high-resolution thread CPU time where available so host preemption does not exhaust service budgets in CLI scenarios. Report the actual service state, reason and error when `expect_service` fails.
 - Give the watch face created by `ignite init` the `clock` role so it can be selected in Watch faces and restored at startup. For an existing project intended as a clock, set `"role": "clock"` on the watchface component and rebuild the package.
