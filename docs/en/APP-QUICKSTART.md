@@ -48,8 +48,8 @@ face as your clock. If your project omits this role, add it to the watchface
 component and rebuild the package.
 
 For interactive preview in Flint Flare, select **Connection → Start simulator**.
-Install the built `.ignit` through **Ignite Hub** and select **Use as clock** on
-the package card. Go to **Overview → Watch screen**. To build a project in Flare,
+In **Ignite Hub → Installed applications**, click **Install Ignite** and select the
+built `.ignit` file. On the package card, click **Use as clock**. Go to **Overview → Watch screen**. To build a project in Flare,
 open **Ignite Hub → Installed applications → Ignite Studio**.
 Host tests do not verify board capacity, physical USB/BLE or publisher signatures.
 
@@ -152,8 +152,9 @@ and loader allowances, not just Lua heap. Do not silently raise quotas after OOM
 
 Build/check [sensors](../../examples/sensors/project.json) first. Temperature needs
 `sensor_api:1`, `app_api:1`, Lua capability 64 and the component declaration
-`sensors.temperature`, then an explicit persistent grant in Ignite Hub. Source 0
-selects a deterministic source for the requested channels. Calls read a cache or
+`sensors.temperature`. After installation, open **Ignite Hub → Permissions**, select
+the package and click **Allow** in the **Temperature** row. Confirm persistent access.
+Source 0 selects a deterministic source for the requested channels. Calls read a cache or
 queue work; Lua never waits for I2C/conversion. Absence/errors are not zero readings.
 See [units, callbacks and freshness](SENSORS.md).
 
@@ -165,19 +166,36 @@ build/docs-venv/Scripts/python tools/ignite.py build examples/thermometer-servic
 build/docs-venv/Scripts/python tools/ignite.py run build/thermometer.ignit --scenario examples/thermometer-service/scenario.json --runner build/docs-sdk/Debug/ignite-run.exe --factory build/docs-sdk/generated/factory --image build/thermometer.ppm
 ```
 
-Scenario `permission` steps are a **trusted test driver**, not an application grant
-API or automatic device consent. The scenario covers start, UI-independent service
-execution, sensor revoke and stop. In Flare Simulator explicitly grant execution,
-temperature and humidity, then start `worker` in Diagnostics. Closing UI leaves the
-collector running; Services provides stop/revoke. Autostart needs a separate grant
-and preference. The example retains six paired readings in RAM and flushes at most
-once per minute. See the [service contract](BACKGROUND-SERVICES.md).
+The trusted test driver runs the scenario’s `permission` steps. On the watch, users
+confirm access themselves. The scenario checks service startup, execution with the
+app screen closed, sensor permission revocation and service shutdown.
+
+To check the example manually in Flare, follow these steps.
+
+1. Choose **Connection → Start simulator**. In **Ignite Hub → Installed applications**,
+   click **Install Ignite** and choose `build/thermometer.ignit`.
+2. Open **Permissions** on the package card. Click **Allow** in the **Temperature**
+   and **Humidity** rows and confirm each request.
+3. Return to **Installed applications** and click **Manage service worker**. In
+   **Diagnostics → Background services**, click **Allow execution…**, confirm the
+   permission, click **Start** and wait for **Running**.
+4. In Ignite Hub, click **Open main** to see the latest readings. Closing the app
+   screen leaves the service running.
+
+In Flare, **Stop** stops the service and **Revoke execution** also withdraws permission
+to start it. On the watch, open **Apps → Services**, select the service and use
+**Stop** or **Revoke**.
+
+Automatic start is off by default. In Flare, click **Allow automatic start permission…**,
+confirm the permission and turn on **Start this service automatically**. The example
+retains six paired readings in RAM and writes them to storage at most once per minute.
+See the [service contract](BACKGROUND-SERVICES.md).
 
 ## 5. Install
 
-Connect Flare, wait for a compatible handshake, select the `.ignit` in Ignite Hub,
-wait for installation completion and explicitly grant required access. Launch UI
-and service separately. On the default FlinT Spark profile the thermometer shows
+Connect the watch to Flare and wait for the compatibility check. In **Ignite Hub →
+Installed applications**, click **Install Ignite** and select the built `.ignit` file.
+Wait for confirmation and grant only the access needed. Launch the app and service separately. On the default FlinT Spark profile the thermometer shows
 `not supported`. It needs a single source for both temperature and humidity,
 such as an external BME280 configured in the firmware. [Device operations](https://github.com/DeeTech-Labs/Flint-Flare/blob/main/docs/en/USER-GUIDE.md).
 For `incompatible_contract` rebuild with matching SDK/firmware/factory. For permission

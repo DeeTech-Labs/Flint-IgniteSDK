@@ -99,8 +99,20 @@ struct Rig {
         input(InputKind::touch_down, x, y);
         input(InputKind::touch_up, x, y, expected);
     }
-    void openRow(std::string_view id, std::string_view label, const std::string &preview) {
-        launch("system.launcher");
+    int firstLauncherRow() {
+        CHECK(core->runtime().manifest().id == "system.launcher");
+        FlintRender::Scene scene;
+        CHECK(core->scene(scene) == Error::ok && scene.valid);
+        for (unsigned i = 0; i < scene.count; ++i) {
+            const auto &op = scene.ops[i];
+            if (op.kind == FlintRender::CatalogIcon && op.y == 12)
+                return int(op.extra) - 1;
+        }
+        return -1;
+    }
+    int openRow(std::string_view id, std::string_view label, const std::string &preview) {
+        if (core->runtime().manifest().id != "system.launcher")
+            launch("system.launcher");
         // Factory enumeration order depends on the filesystem.
         int index = -1, count = 0;
         core->packages().visit([&](const Installed &installed) {
@@ -113,14 +125,25 @@ struct Rig {
             return true;
         });
         CHECK(index >= 0);
-        if (index >= 4) {
-            CHECK(core->postInput({InputKind::rotate, index, core->runtime().generation()}) ==
-                Error::ok);
-            tick();
+        // Returning from a previous app can leave the list scrolled. Preserve the
+        // actual page when the requested row is already visible.
+        auto first = firstLauncherRow();
+        CHECK(first >= 0);
+        if (index < first || index >= first + 4) {
+            const auto rotate = [&](int delta) {
+                CHECK(core->postInput({InputKind::rotate, delta, core->runtime().generation()}) ==
+                    Error::ok);
+                tick();
+            };
+            rotate(-count); // Align the focus before moving to an absolute index.
+            rotate(index);
+            first = firstLauncherRow();
         }
+        CHECK(first >= 0 && index >= first && index < first + 4);
         frame(label, preview);
-        tap(130, 36 + 56 * std::min(index, 3));
+        tap(130, 36 + 56 * (index - first));
         CHECK(core->runtime().manifest().id == id);
+        return first;
     }
     void launchUserCopy(const fs::path &source, const std::string &name) {
         // An identical package in user storage must not gain factory authority.

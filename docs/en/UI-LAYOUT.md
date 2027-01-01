@@ -110,7 +110,10 @@ for formats and selection rules.
   system confirmation prompts.
 - **Apps.** Tap a row to launch an app. Swipe up or down to scroll.
   Touch a moving list to stop it. Swipe right to return to the watchface.
-  A swipe up from the bottom edge also works. Open Watch faces to browse
+  A swipe up from the bottom edge also works. When you return from an app
+  or swipe left again from the watchface, the same rows appear. Button
+  navigation resumes on the selected row. Restarting Core or changing the
+  app catalog returns the list to the top. Open Watch faces to browse
   installed faces. A package containing both a face and an app keeps an
   independent row for its app.
 - **Settings.** Tap the globe and language code to switch between English and

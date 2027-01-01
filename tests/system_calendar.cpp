@@ -375,10 +375,24 @@ void withExample(Rig &r, const fs::path &sample, bool ru) {
     r.boot(Leap);
     if (ru)
         r.russian();
-    r.openRow(id, "Calendar", {});
-    r.openRow(App, ru ? "События" : "Events", {});
+    const auto examplePage = r.openRow(id, "Calendar", {});
+    CHECK(examplePage > 0); // The installed example follows the system apps.
+    r.input(InputKind::touch_down, 140, 235);
+    r.input(InputKind::touch_move, 140, 170);
+    r.input(InputKind::touch_up, 140, 170);
+    CHECK(r.core->runtime().manifest().id == "system.clock");
+    swipe(r, 279, 0);
+    r.tick(1100);
+    CHECK(r.firstLauncherRow() == examplePage);
+    r.frame("Calendar");
+
+    const auto label = ru ? "События" : "Events";
+    const auto eventsPage = r.openRow(App, label, {});
     r.frame(ru ? "Фев 2024" : "Feb 2024");
     CHECK(r.core->runtime().component().id == "main");
+    r.tap(30, 23);
+    CHECK(r.firstLauncherRow() == eventsPage);
+    r.frame(label);
 }
 } // namespace
 int main(int argc, char **argv) {

@@ -6,6 +6,9 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Match the Russian and English setup guides to Flare’s installation, sensor permissions, service controls and CPU/RAM sharing. Clarify where to stop a service on the watch.
+- Restore the same Apps rows and button focus when returning from an app or swiping in from the Spark watch face. The preview matches the reopened list. Restarting Core or changing the catalog resets the position.
+- Keep the UTC offset shown in a Lua watch face preview in sync with its captured time and date. Reopening the preview picks up any offset change.
 - Cancel a deletion in Spark Events when the finger leaves **Delete** and returns before release, even if Core receives the entire gesture in one tick. The editor and confirmation also run within a 31 KiB Lua heap on the host. Rebuild Core and the factory calendar together.
 - Preserve selected roles, service autostart and permissions when package removal fails before commit. Retry interrupted cleanup at startup without restoring a removed package’s settings. Rebuild C++ consumers for the optional cleanup callbacks in `PackageManager::remove` and `begin`.
 - Re-enabling the Ignite schema in VS Code after an extension update or move now replaces stale paths for the current project and preserves other schema associations.
@@ -91,6 +94,7 @@ The format follows Keep a Changelog.
 - Regression coverage for malformed images, clipping, theme/cache invalidation, large catalogs, touch and generation isolation.
 
 ### Changed
+- Reduce Lua memory use when opening and scrolling the Spark Apps list. The launcher now reuses the first row’s node IDs to locate the other rows.
 - Show four full rows in Apps with a clear swipe back to the right. Catch a moving list without launching a row and scroll the last row without leaving Apps.
 - Group installed watch faces in one Watch faces app. Open it from Apps or hold the current face. Installing another face no longer adds a separate launcher tile. Rebuild the factory partition alongside Core.
 - Project builds now write only the package, preventing image previews from overwriting unrelated files. Remove `resources[].preview` from `project.json` and use [`flim.py --preview`](docs/en/FLIM.md) separately. The compiler and editor schema reject the removed field.

@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <filesystem>
 #include <flint/core.h>
@@ -14,9 +15,78 @@ using namespace flint;
             return 1;                                                                              \
         }                                                                                          \
     } while (false)
+// A peak may include garbage that Lua can reclaim. Exercise the real text compiler,
+// first draw and input with 2 KiB less than the normal Spark VM allowance.
+static int checkLauncherBudget(Core &core, const std::vector<std::string> &catalog) {
+    Installed launcher;
+    File file;
+    Package package;
+    CHECK(core.packages().locate("system.launcher", launcher, file, package) == Error::ok);
+    const auto &component = core.runtime().component();
+    const auto read = [&](uint32_t section, Bytes &bytes) {
+        Package::View view;
+        CHECK(package.view(section, view) == Error::ok);
+        bytes.resize(view.info().size);
+        CHECK(view.read(0, bytes) == Error::ok);
+        return 0;
+    };
+    Bytes source, ui;
+    CHECK(read(component.logicSection, source) == 0 && read(component.section, ui) == 0);
+    struct Context {
+        const std::vector<std::string> &catalog;
+        std::string launched;
+    } context{catalog, {}};
+    AppHost host;
+    host.enabled = true;
+    host.context = &context;
+    host.call = [](void *context, AppService service, std::string_view key, std::string_view value,
+                    AppReply &out) {
+        auto &ctx = *static_cast<Context *>(context);
+        if (service == AppService::timer)
+            return Error::ok;
+        if (service == AppService::navigate && key == "launch") {
+            ctx.launched = value;
+            return Error::ok;
+        }
+        if (service != AppService::packages)
+            return Error::not_supported;
+        if (key == "count" || key == "revision") {
+            out.numeric = true;
+            out.number = key == "count" ? ctx.catalog.size() : 1;
+            return Error::ok;
+        }
+        if (!key.starts_with("row"))
+            return Error::invalid_argument;
+        size_t index{};
+        const auto end = key.data() + key.size();
+        const auto parsed = std::from_chars(key.data() + 3, end, index);
+        if (parsed.ec != std::errc{} || parsed.ptr != end || index >= ctx.catalog.size())
+            return Error::invalid_argument;
+        // 62 label bytes plus a separator and a maximum-length 129-byte target.
+        return out.assign(std::string(62, 'i') + "\n" + ctx.catalog[index]);
+    };
+    for (const int rotate : {0, 90}) {
+        FlintRender::Scene scene;
+        CHECK(FlintRender::decode(ui.data(), ui.size(), scene));
+        LuaApp app;
+        const auto result = app.load({reinterpret_cast<const char *>(source.data()), source.size()},
+            30 * 1024, component.budget.instructions, scene, host);
+        if (result != Error::ok)
+            std::cerr << "Launcher load: " << app.diagnostic().message.data() << '\n';
+        CHECK(result == Error::ok);
+        context.launched.clear();
+        CHECK(app.event("rotate", rotate) == Error::ok);
+        CHECK(app.event("press", 0) == Error::ok && app.event("release", 0) == Error::ok);
+        CHECK(context.launched == catalog[rotate]);
+        std::cout << "Launcher rotate=" << rotate << " Lua peak " << app.peak() << '\n';
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
     CHECK(argc == 4);
     Platform platform;
+    platform.system_ui = true;
     uint64_t now = 1000;
     platform.monotonic = [&] { return now; };
     Core core(argv[1], argv[2], platform);
@@ -43,6 +113,7 @@ int main(int argc, char **argv) {
         return true;
     });
     CHECK(catalog.size() >= 120);
+    CHECK(checkLauncherBudget(core, catalog) == 0);
     const auto rows = [](const FlintRender::Scene &scene, unsigned first) {
         unsigned icons = 0, labels = 0;
         for (unsigned i = 0; i < scene.count; ++i) {
@@ -155,7 +226,7 @@ int main(int argc, char **argv) {
     const auto chooser = std::find(catalog.begin(), catalog.end(), "system.watchfaces/main");
     CHECK(chooser != catalog.end());
     const auto chooserIndex = unsigned(chooser - catalog.begin());
-    const auto activate = [&](unsigned index) {
+    const auto activate = [&](unsigned index, unsigned first) {
         const auto generation = core.runtime().generation();
         CHECK(input(InputKind::press, 0) && input(InputKind::release, 0));
         const auto target = core.runtime().manifest().id + "/" + core.runtime().component().id;
@@ -170,17 +241,58 @@ int main(int argc, char **argv) {
         CHECK(text.find("Preview") != std::string_view::npos);
         CHECK(input(InputKind::touch_down, 0, 32, 28) && input(InputKind::touch_up, 0, 32, 28));
         CHECK(core.runtime().generation() == generation && core.scene(after) == Error::ok);
-        CHECK(rows(after, index > 3 ? index - 3 : 0) == 0);
+        CHECK(rows(after, first) == 0);
         return 0;
     };
-    CHECK(activate(90) == 0);
+    const auto expected = full;
+    CHECK(activate(90, 87) == 0);
+    const auto checkPage = [&] {
+        CHECK(core.scene(after) == Error::ok && rows(after, 87) == 0);
+        core.paint(after, canvas);
+        CHECK(full == expected);
+        return 0;
+    };
+    // Fresh foreground and live preview must both restore row 87 and focus on item 90.
+    CHECK(core.launch("system.launcher", "main") == Error::ok);
+    CHECK(checkPage() == 0);
+    // Restored focus is not a held button.
+    CHECK(input(InputKind::release, 0) && checkPage() == 0);
+    CHECK(activate(90, 87) == 0);
+    CHECK(core.launch("system.clock", "main") == Error::ok);
+    core.tick();
+    CHECK(core.scene(after) == Error::ok && !core.prewarmLauncherPreview());
+    CHECK(input(InputKind::touch_down, 0, 279, 120));
+    CHECK(input(InputKind::touch_move, 0, 0, 120));
+    CHECK(core.scene(after) == Error::ok);
+    CHECK(input(InputKind::touch_up, 0, 0, 120));
+    // The combined scene also contains clock operations shifted off screen.
+    CHECK(core.runtime().manifest().id == "system.clock" && core.scene(after) == Error::ok);
+    core.paint(after, canvas);
+    CHECK(full == expected);
+    now += 1100;
+    core.tick();
+    CHECK(core.runtime().manifest().id == "system.launcher" && checkPage() == 0);
+    CHECK(input(InputKind::rotate, -1) && activate(89, 87) == 0);
+
+    // A new Core over the same storage must start at the beginning.
+    Core restarted(argv[1], argv[2], platform);
+    CHECK(restarted.begin() == Error::ok);
+    CHECK(restarted.launch("system.launcher", "main") == Error::ok);
+    CHECK(restarted.scene(after) == Error::ok && rows(after, 0) == 0);
+
+    // Rebuilding the catalog during a tap must discard the old target and position.
+    CHECK(core.launch("system.launcher", "main") == Error::ok);
+    CHECK(core.scene(after) == Error::ok && rows(after, 87) == 0);
+    CHECK(input(InputKind::touch_down, 0, 100, 36));
+    CHECK(core.packages().begin() == Error::ok);
+    CHECK(input(InputKind::touch_up, 0, 100, 36));
+    CHECK(core.runtime().manifest().id == "system.launcher");
+    CHECK(core.scene(after) == Error::ok && rows(after, 0) == 0);
 
     // Exercise both activation paths on every filesystem.
     const unsigned other = chooserIndex == 90 ? 91 : chooserIndex;
-    CHECK(core.launch("system.launcher", "main") == Error::ok);
-    core.tick();
     CHECK(input(InputKind::rotate, int(other)));
-    CHECK(activate(other) == 0);
-    std::cout << "120-app launcher: bounded cells, UTF-8 names, focus/activation and partial "
+    CHECK(activate(other, other > 3 ? other - 3 : 0) == 0);
+    std::cout << "120-app launcher: bounded cells, UTF-8 names, focus, return, preview and partial "
                  "repaint passed\n";
 }

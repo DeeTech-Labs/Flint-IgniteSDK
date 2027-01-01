@@ -114,10 +114,13 @@ int main(int argc, char **argv) {
     CHECK(install(root / "other.ignit"));
     CHECK(select(Role::clock, "test.other/face-0") != Error::ok);
     core->tick();
-    Writer seconds;
-    seconds.text("show_seconds");
-    seconds.text("1");
-    CHECK(call(Method::settings_set, seconds) == Error::ok);
+    const auto setting = [&](std::string_view key, std::string_view value) {
+        Writer writer;
+        writer.text(key);
+        writer.text(value);
+        return call(Method::settings_set, writer);
+    };
+    CHECK(setting("show_seconds", "1") == Error::ok);
     core->tick();
     const auto clock = text();
     CHECK(clock.find("--:--:--") != std::string::npos);
@@ -303,33 +306,54 @@ int main(int argc, char **argv) {
     CHECK(readText((store / "settings.bin").string(), 8192).find(victim) == std::string::npos);
 #ifdef FLINT_ENABLE_LUA
     CHECK(install(root / "script.ignit"));
+    CHECK(call(Method::time_set, epoch) == Error::ok); // 2023-11-14 22:13:20 UTC.
+    CHECK(setting("utc_offset", "0") == Error::ok);
+    const std::string initial = " 22:13 14.11.2023 UTC 0 S 1";
     CHECK(select(Role::clock, "test.interactive/main") == Error::ok);
     // Lua faces reserve only the right edge for the chooser.
     CHECK(delayedSwipe(244, 608, 85) && text().find("Циферблаты") != std::string::npos);
-    CHECK(tap(31, 28) && text() == "idle");
+    CHECK(tap(31, 28) && text() == "idle" + initial);
     CHECK(delayedSwipe(243, 608, 85) && text().find("Яркость") != std::string::npos);
     CHECK(tap(31, 28));
     core->tick();
-    CHECK(text() == "idle");
+    CHECK(text() == "idle" + initial);
     CHECK(touch(down, 255, 100) && touch(InputKind::touch_move, 255, 140));
     at += 600;
     core->tick();
     CHECK(touch(up, 255, 140));
     core->tick();
-    CHECK(text() == "idle");
+    CHECK(text() == "idle" + initial);
     CHECK(touch(down, 120, 100));
     at += 620;
     core->tick();
     CHECK(touch(up, 120, 100));
     core->tick();
-    CHECK(text() == "released");
+    CHECK(text() == "released" + initial);
     CHECK(touch(down, 255, 100));
     at += 600;
     CHECK(core->tick() && touch(up, 255, 100));
     CHECK(text().find("Циферблаты") != std::string::npos);
-    CHECK(tap(140, 150) && text() == "snapshot");
+    CHECK(tap(140, 150) && text() == "snapshot 0" + initial);
     CHECK(!fs::exists(store / "app-test.interactive.kv"));
-    CHECK(tap(120, 100) && tap(30, 28) && text() == "released");
+    const auto frozen = frame("script-before", false);
+    CHECK(!frozen.empty());
+    CHECK(setting("utc_offset", "180") == Error::ok);
+    at += 60000;
+    core->tick();
+    // The Lua read, local time, date and offset must still describe the same instant.
+    const auto updated = text();
+    if (updated != "snapshot 0" + initial)
+        std::cerr << "Preview after UTC change: " << updated << '\n';
+    CHECK(frame("script-after", false) == frozen);
+    CHECK(updated == "snapshot 0" + initial);
+    CHECK(setting("show_seconds", "0") == Error::ok);
+    CHECK(text() == "snapshot 0 22:13 14.11.2023 UTC 0 S 0");
+    CHECK(tap(120, 100) && text().find("Циферблаты") != std::string::npos);
+    CHECK(tap(140, 150) && text() == "snapshot 180 01:14 15.11.2023 UTC 180 S 0");
+    CHECK(!frame("script-reopened", false).empty());
+    CHECK(tap(120, 100) && tap(30, 28) && text() == "released 01:14 15.11.2023 UTC 180 S 0");
+    CHECK(setting("utc_offset", "-90") == Error::ok);
+    CHECK(text() == "released 20:44 14.11.2023 UTC -90 S 0");
 #endif
     // A newly generated face must be selectable, including after a restart.
     CHECK(install(root / "starter.ignit"));

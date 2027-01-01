@@ -269,8 +269,8 @@ Error Core::chooserInput(InputEvent event) {
         if (runtime_.consumerGeneration() != c.owner) {
             Installed old;
             if (packages_.locate(previous, old) != Error::ok ||
-                runtime_.launch(old, component, platform_.memory, platform_.capabilities) !=
-                    Error::ok)
+                runtime_.launchInstalled(old, component, platform_.memory, platform_.capabilities,
+                    launcherStart(old)) != Error::ok)
                 activateRole(Role::clock);
             c.owner = runtime_.consumerGeneration();
         }
@@ -363,8 +363,9 @@ void Core::launchPreview(
             return static_cast<HostBinding *>(context)->core->platform_.monotonic();
         },
         true});
+    const auto position = launcherStart(launcher);
     if (edge_->preview->launchValidated(file, package, std::move(launcher.manifest), "main",
-            platform_.memory, platform_.capabilities, prepare) != Error::ok) {
+            platform_.memory, platform_.capabilities, prepare, position) != Error::ok) {
         edge_->preview.reset();
         return;
     }
@@ -376,7 +377,7 @@ void Core::loadPreview() {
     // The snapshot only supplies drawing commands. finishEdge still selects and validates
     // the actual launcher and checks its digest before transferring a tap.
     if (launcherPreview_ && launcherPreview_->target.catalog == packages_.revision() &&
-        !launcherFirst_ && packages_.catalogIndexed() && isSystemClock()) {
+        packages_.catalogIndexed() && isSystemClock()) {
         edge_->target = launcherPreview_->target;
         edge_->targetRendered = true;
         return;

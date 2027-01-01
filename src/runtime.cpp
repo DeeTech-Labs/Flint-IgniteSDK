@@ -17,6 +17,10 @@ static size_t manifestHeapEstimate(const Manifest &m) {
 }
 Error Runtime::launch(
     const Installed &installed, std::string_view id, MemoryBudget available, uint64_t caps) {
+    return launchInstalled(installed, id, available, caps, nullptr);
+}
+Error Runtime::launchInstalled(const Installed &installed, std::string_view id,
+    MemoryBudget available, uint64_t caps, const LauncherPosition *position) {
     if (availableMemory_ && !fits(installed.manifest.budget, availableMemory_()))
         return Error::resource_exhausted;
     File candidate;
@@ -30,7 +34,7 @@ Error Runtime::launch(
     error = validateApplication(p, m, available, caps);
     if (error != Error::ok)
         return error;
-    return launchValidated(candidate, p, std::move(m), id, available, caps);
+    return launchValidated(candidate, p, std::move(m), id, available, caps, nullptr, position);
 }
 Error Runtime::launchPrepared(
     PreparedInstall &prepared, std::string_view id, MemoryBudget available, uint64_t caps) {
@@ -42,7 +46,8 @@ Error Runtime::launchPrepared(
         prepared.file(), prepared.package(), prepared.releaseManifest(), id, available, caps);
 }
 Error Runtime::launchValidated(File &candidate, Package &p, Manifest m, std::string_view id,
-    MemoryBudget available, uint64_t caps, LauncherCode *launcherCode) {
+    MemoryBudget available, uint64_t caps, LauncherCode *launcherCode,
+    const LauncherPosition *position) {
     if (!fits(m.budget, available))
         return Error::resource_exhausted;
     if (availableMemory_ && !fits(m.budget, availableMemory_())) {
@@ -155,6 +160,8 @@ Error Runtime::launchValidated(File &candidate, Package &p, Manifest m, std::str
     p.close();
     manifest_ = std::move(m);
     component_ = std::move(component);
+    factoryLauncher_ = position && manifest_.id == "system.launcher" && component_.id == "main" &&
+        component_.role == Role::launcher;
     template_ = scene;
     capabilities_ = caps;
     focused_ = true;
@@ -216,7 +223,7 @@ Error Runtime::launchValidated(File &candidate, Package &p, Manifest m, std::str
         if (error == Error::ok)
             error = lua_.loadImpl({reinterpret_cast<const char *>(source.data()), source.size()},
                 uint32_t(luaLimit), component_.budget.instructions, &template_, bridge,
-                launcherCode);
+                launcherCode, factoryLauncher_ ? position : nullptr);
         loading_ = false;
         if (error != Error::ok) {
             stop();
@@ -255,7 +262,7 @@ Error Runtime::stop() {
     nativeHeap_ = nativePeak_ = 0;
     inputHead_ = inputSize_ = 0;
     tickChanged_ = pendingVisual_ = false;
-    loading_ = false;
+    loading_ = factoryLauncher_ = false;
     if (lifecycle_.state == State::empty) {
         resources_.bind(nullptr);
         package_.close();

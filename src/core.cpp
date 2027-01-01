@@ -88,9 +88,41 @@ Core::Core(std::string root, std::string factory, Platform platform)
     runtime_.resources().profilingClock(platform_.microseconds);
     runtime_.availableMemory(platform_.available_memory);
 }
+const Runtime::LauncherPosition *Core::launcherStart(const Installed &app) {
+    if (!app.factory || app.manifest.id != "system.launcher")
+        return nullptr;
+    if (launcherCatalog_ != packages_.revision())
+        launcherPosition_ = {};
+    return &launcherPosition_;
+}
+void Core::rememberLauncher() {
+    // Read only the foreground's published row numbers. Never retain a target,
+    // a pressed pointer, a Lua closure or any state from a speculative preview.
+    if (!runtime_.factoryLauncher_ || launcherCatalog_ != packages_.revision())
+        return;
+    Runtime::LauncherPosition next;
+    for (const auto &value : runtime_.lua_.values()) {
+        if (!value.string && std::string_view(value.key) == "first")
+            next.first = value.value;
+        if (!value.string && std::string_view(value.key) == "focus")
+            next.focus = value.value;
+    }
+    if (next.first < 0 || uint32_t(next.first) > (launcherCount_ > 4 ? launcherCount_ - 4 : 0) ||
+        (next.focus != -1 &&
+            (next.focus < next.first || next.focus - next.first >= 4 ||
+                uint32_t(next.focus) >= launcherCount_)) ||
+        next == launcherPosition_)
+        return;
+    launcherPosition_ = next;
+    // Once invalidated, scrolling should not rebuild bindings on every row.
+    if (previewAttempt_ != UINT64_MAX)
+        invalidateLauncherPreview();
+}
 void Core::prepareLauncher(
     uint32_t first, const std::function<void(const Installed &)> &onPackage) {
     const auto revision = packages_.revision();
+    if (launcherCatalog_ != revision)
+        launcherPosition_ = {};
     const bool rebuild = onPackage || launcherCatalog_ != revision;
     if (rebuild)
         launcher_.clear();
@@ -858,9 +890,10 @@ Error Core::activateRole(Role role, std::string_view selection) {
                     component.type == Component::app && provider.manifest.id == "system.launcher" &&
                     launcherPreview_ && launcherPreview_->code &&
                     launcherPreview_->target.digest == package.digest();
+                const auto position = launcherStart(provider);
                 result = runtime_.launchValidated(file, package, std::move(provider.manifest),
                     triedComponent, platform_.memory, platform_.capabilities,
-                    prepared ? &launcherPreview_->code : nullptr);
+                    prepared ? &launcherPreview_->code : nullptr, position);
             }
             if (result == Error::ok) {
                 if (providerValues)
@@ -885,8 +918,8 @@ Error Core::activateRole(Role role, std::string_view selection) {
                 if (providerValues) {
                     result = loadValues(installed, component, candidate);
                 } else {
-                    result = runtime_.launch(
-                        installed, component.id, platform_.memory, platform_.capabilities);
+                    result = runtime_.launchInstalled(installed, component.id, platform_.memory,
+                        platform_.capabilities, launcherStart(installed));
                 }
                 // Validate the first actual frame before committing a local clock change.
                 if (result == Error::ok && role == Role::clock && !selection.empty() && chooser_) {
@@ -934,8 +967,9 @@ Error Core::launch(std::string_view id, std::string_view component) {
         return error;
     if (id != "system.calendar" || runtime_.manifest().id != id)
         calendar_ = {};
-    auto result = runtime_.launchValidated(
-        file, package, std::move(p.manifest), component, platform_.memory, platform_.capabilities);
+    const auto position = launcherStart(p);
+    auto result = runtime_.launchValidated(file, package, std::move(p.manifest), component,
+        platform_.memory, platform_.capabilities, nullptr, position);
     calendarRecords_.reset();
     if (result != Error::ok) {
         lastLogicError_ = result;
@@ -1209,7 +1243,8 @@ bool Core::tick() {
             }
             activateRole(Role::clock);
             notice("app_error", packageId.data(), "error_" + std::to_string(unsigned(logicError)));
-        }
+        } else
+            rememberLauncher();
         logicDirty = logicError != Error::ok || runtime_.visualChanged();
     }
     if (!pendingUiAction_.empty()) {
@@ -1276,11 +1311,14 @@ void Core::fillBindings(Values &values, const Runtime &source, uint64_t epoch, b
         return std::any_of(permissions.begin(), permissions.end(),
             [&](const Declaration &d) { return d.permission == permission; });
     };
+    // The isolated Lua update and its declarative clock fields share one sample.
+    const auto *snapshot =
+        chooser_ && &source == &chooser_->view && source.scripted() ? chooser_.get() : nullptr;
     if (declares("time.read")) {
         if (epoch) {
             int offset{};
-            if (chooser_ && &source == &chooser_->view && source.scripted())
-                offset = chooser_->previewOffset.value_or(0);
+            if (snapshot)
+                offset = snapshot->previewOffset.value_or(0);
             else if (utcOffset(offset) != Error::ok)
                 offset = 0;
             const time_t local = epoch + offset * 60;
@@ -1315,9 +1353,15 @@ void Core::fillBindings(Values &values, const Runtime &source, uint64_t epoch, b
     if (declares("system.locale.read"))
         for (const auto &[key, value] : locale_)
             values.emplace("locale:" + key, value);
-    if (declares("system.settings.read"))
-        for (const auto &[key, value] : settings_)
-            values.emplace("settings:" + key, value);
+    if (declares("system.settings.read")) {
+        for (const auto &[key, value] : settings_) {
+            if (snapshot && key == "utc_offset") {
+                if (snapshot->previewOffset)
+                    values.emplace("settings:utc_offset", std::to_string(*snapshot->previewOffset));
+            } else
+                values.emplace("settings:" + key, value);
+        }
+    }
     const bool needsPackages = declares("packages.list");
     if (needsPackages && launcherCatalog_ != packages_.revision())
         prepareLauncher(0);
@@ -1338,21 +1382,26 @@ static IconStyle iconStyle(const Values &theme) {
         appearance != theme.end() && appearance->second == "dark"};
 }
 bool Core::launcherIdle() const {
-    if (launcherFirst_ || !platform_.read_only_factory || !platform_.system_ui ||
-        !packages_.catalogIndexed() || launcherCatalog_ != packages_.revision() || presentation_ ||
-        install_ || edge_ || chooser_ || navigationContact_ || !events_.empty() ||
-        !pendingUiAction_.empty() || runtime_.state() != State::active ||
-        bindingsRuntime_ != runtime_.generation() || !isSystemClock())
+    // Speculative work must not walk the catalog to fetch the restored page.
+    const auto first = uint32_t(launcherPosition_.first);
+    if (first < launcherFirst_ || first - launcherFirst_ > launcherRows_.size() - 4 ||
+        !platform_.read_only_factory || !platform_.system_ui || !packages_.catalogIndexed() ||
+        launcherCatalog_ != packages_.revision() || presentation_ || install_ || edge_ ||
+        chooser_ || navigationContact_ || !events_.empty() || !pendingUiAction_.empty() ||
+        runtime_.state() != State::active || bindingsRuntime_ != runtime_.generation() ||
+        !isSystemClock())
         return false;
     return !platform_.available_memory ||
         platform_.available_memory().internal_bytes >= platform_.memory.internal_bytes;
 }
 bool Core::prewarmLauncherIcon() {
-    if (nextLauncherIcon_ >= 2 || nextLauncherIcon_ >= launcherCount_ || !launcherIdle())
+    const auto index = uint32_t(launcherPosition_.first) + nextLauncherIcon_;
+    if (nextLauncherIcon_ >= 2 || index >= launcherCount_ || !launcherIdle())
         return false;
     const auto style = iconStyle(theme_);
-    icons_.prewarm(launcherCatalog_, runtime_.resources().decoder(), nextLauncherIcon_++,
-        runtime_.generation(), style.themed, style.dark);
+    ++nextLauncherIcon_;
+    icons_.prewarm(launcherCatalog_, runtime_.resources().decoder(), index, runtime_.generation(),
+        style.themed, style.dark);
     return true;
 }
 bool Core::prewarmLauncherPreview(bool (*inputPending)()) {
