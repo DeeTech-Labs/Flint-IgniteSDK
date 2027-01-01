@@ -236,7 +236,7 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
             if (label != locale_.end())
                 result = label->second;
         }
-        result = uiText(std::move(result), 122);
+        result = uiText(std::move(result), 164);
         if (row) {
             const auto limit = MaxAppString - item.target.size() - 4;
             if (result.size() > limit) {

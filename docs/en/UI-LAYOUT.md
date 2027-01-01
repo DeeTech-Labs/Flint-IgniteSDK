@@ -22,9 +22,9 @@ and bottom endpoints.
 
 | Control | Artwork | Touch |
 | --- | --- | --- |
-| Back in [Apps](../../system/launcher.json), [Settings](../../system/settings.json), [Services](../../system/services.json), [Alarms](../../system/alarms.json) and the watchface chooser | 38×38 circle at (14, 10), 16×16 chevron at (25, 21) | x ∈ [0, 58), y ∈ [0, 56) |
-| Close quick settings | Same circle with an upward chevron | x ∈ [0, 58), y ∈ [0, 55) |
-| Apps grid | 12 px margins, 256 or 124 px wide, 8 px column gap. 80 px tall on an 86 px pitch | x ∈ [8, 272), y ∈ [56, 222). Columns split at x = 140 |
+| Back in [Settings](../../system/settings.json), [Services](../../system/services.json), [Alarms](../../system/alarms.json) and the watchface chooser | 38×38 circle at (14, 10), 16×16 chevron at (25, 21) | x ∈ [0, 58), y ∈ [0, 56) |
+| Close quick settings | Same circle with an upward chevron | x ∈ [0, 58), y ∈ [0, 56) |
+| [Apps](../../system/launcher.json) | Four 56 px rows. Icons are 48×48 at x = 24. Labels start at x = 84 and fit in 164 px | x ∈ [8, 272), y ∈ [8, 232). The first row starts at y = 8 |
 | Equal action pair, e.g. Stopwatch | Two 124 px buttons at x = 12 and 144 | The gap [136, 144) triggers neither action |
 
 - Leave **3 px** clearance at each corner. Measure x and y from the outer edges
@@ -43,7 +43,7 @@ and bottom endpoints.
   the color cue. Watchfaces retain their own palettes.
 - Check hits separately from the artwork. Commit on release in the same zone.
   Test sliding onto an adjacent button and cancelling a contact. Core recognizes
-  quick settings from y < 28 on a watchface and Home from y ≥ 212 in an app.
+  quick settings from y < 28 on a watchface and Home from y ≥ 212 in an app. In Apps the Home band starts at y = 232.
   Keep button centers above the bottom band. Test a short tap and a swipe
   separately. Press feedback needs no additional timers.
 
@@ -107,10 +107,11 @@ for formats and selection rules.
 - **Home.** Swipe up from the bottom edge of an app to return to the selected
   watchface. Start higher to scroll a list. This gesture cannot dismiss
   system confirmation prompts.
-- **Apps.** Open Watch faces to browse all installed faces. If a package also
-  contains an app, its app tile stays in the launcher. One or two apps
-  each get a full-width tile. Three or more use two columns with a lone final
-  tile spanning both. Scroll up to see the fifth and subsequent apps.
+- **Apps.** Tap a row to launch an app. Swipe up or down to scroll.
+  Touch a moving list to stop it. Swipe right to return to the watchface.
+  A swipe up from the bottom edge also works. Open Watch faces to browse
+  installed faces. A package containing both a face and an app keeps an
+  independent row for its app.
 - **Settings.** Tap the globe and language code to switch between English and
   Russian. Seconds enables a seconds display on the built-in clock. Bluetooth
   can be toggled when available. The − and + buttons adjust the UTC offset
@@ -179,7 +180,7 @@ python3 tests/spark_gallery.py build/docs-sdk
 | `spark_interaction` | Dusk, gestures, pairing, alarms and return to the clock | `spark-previews/` |
 | `quick_settings`, `clock_chooser` | Brightness, sound, unavailable controls, selection, preview and Back | `quick-previews/`, `chooser-previews/` |
 | `touch_navigation` | Power-on, swipe, reversal, re-grab, scrolling and reduced motion | `touch-previews/` |
-| `system_ui` | RU/EN, long names, empty grid, UTC limits, package operations and pairing | `system-ui-previews/` |
+| `system_ui` | RU/EN, long names, empty list, UTC limits, package operations and pairing | `system-ui-previews/` |
 | `services_ui` | Service controls, cancelled touch, instance replacement and keyboard selection | `services-previews/` |
 | `alarms` | Unset time, three entries, repeats, ringing and snooze | `alarm-previews/` |
 | `calendar`, `calculator`, `timer`, `stopwatch` | Month boundaries, extreme values, errors, presses and cancellation | `calendar-previews/`, `calculator-previews/`, `timer-previews/`, `stopwatch-previews/` |

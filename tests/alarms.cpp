@@ -302,9 +302,8 @@ void editor(Rig &r, bool ru) {
             }
         return true;
     });
-    const int columns = count <= 2 ? 1 : 2;
-    CHECK(index >= 0 && index < 2 * columns);
-    r.tap(70 + 132 * (index % columns), 90 + 90 * (index / columns));
+    CHECK(index >= 0 && index < count && index < 4);
+    r.tap(130, 36 + index * 56);
     CHECK(r.core->runtime().manifest().id == "system.alarms");
     // There is only one Add row. Dragging off it also cancels a press.
     r.tap(78, 137);

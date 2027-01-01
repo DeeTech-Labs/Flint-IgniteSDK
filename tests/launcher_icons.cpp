@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <flint/core.h>
@@ -33,11 +34,35 @@ int main(int argc, char **argv) {
     core.tick();
     FlintRender::Scene before;
     CHECK(core.scene(before) == Error::ok);
-    unsigned icons = 0;
-    for (unsigned i = 0; i < before.count; ++i)
-        if (before.ops[i].kind == FlintRender::CatalogIcon)
-            ++icons;
-    CHECK(icons >= 2 && icons <= 6);
+    std::vector<std::string> catalog;
+    core.packages().visit([&](const Installed &entry) {
+        for (const auto &component : entry.manifest.components)
+            if (launcherApp(entry, component))
+                catalog.push_back(entry.manifest.id + "/" + component.id);
+        return true;
+    });
+    CHECK(catalog.size() >= 120);
+    const auto rows = [](const FlintRender::Scene &scene, unsigned first) {
+        unsigned icons = 0, labels = 0;
+        for (unsigned i = 0; i < scene.count; ++i) {
+            const auto &op = scene.ops[i];
+            if (op.kind == FlintRender::CatalogIcon) {
+                CHECK(op.extra == first + icons + 1);
+                CHECK(op.x == 24 && op.y == 12 + int(icons) * 56 && op.w == 48 && op.h == 48);
+                ++icons;
+            } else if (op.kind == FlintRender::Text && op.length) {
+                CHECK(appText({reinterpret_cast<const char *>(scene.data + op.offset), op.length}));
+                const auto bounds = FlintRender::bounds(scene, op);
+                const int y = 8 + int(labels) * 56;
+                CHECK(bounds.x == 84 && bounds.w == 164 && !(op.extra & FlintRender::TextCentered));
+                CHECK(bounds.y >= y && bounds.y + bounds.h <= y + 56);
+                ++labels;
+            }
+        }
+        CHECK(icons == 4 && labels == 4);
+        return 0;
+    };
+    CHECK(rows(before, 0) == 0);
     std::vector<uint16_t> full(280 * 240), partial(280 * 240);
     FlintRender::Canvas canvas(full.data(), 280, 240);
     core.paint(before, canvas);
@@ -46,7 +71,7 @@ int main(int argc, char **argv) {
     FlintRender::Canvas clipped(partial.data(), 280, 240, true);
     for (auto &pixel : partial)
         pixel = FlintRender::swap(pixel);
-    clipped.clip = {50, 80, 9, 17};
+    clipped.clip = {40, 28, 9, 17};
     core.paint(before, clipped);
     for (int y = 0; y < 240; ++y)
         for (int x = 0; x < 280; ++x)
@@ -108,18 +133,14 @@ int main(int argc, char **argv) {
     CHECK(input(InputKind::rotate, 90));
     FlintRender::Scene after;
     CHECK(core.scene(after) == Error::ok && FlintRender::dirty(before, after).h > 0);
-    unsigned last = 0;
-    for (unsigned i = 0; i < after.count; ++i) {
-        const auto &op = after.ops[i];
-        if (op.kind == FlintRender::CatalogIcon)
-            last = std::max(last, unsigned(op.extra));
-        if (op.kind == FlintRender::Text && op.length) {
-            CHECK(appText({reinterpret_cast<const char *>(after.data + op.offset), op.length}));
-            const auto bounds = FlintRender::bounds(after, op);
-            CHECK(bounds.x >= 8 && bounds.x + bounds.w <= 272);
-        }
-    }
-    CHECK(last >= 90);
+    // Keep the focused item visible with the smallest possible scroll.
+    CHECK(rows(after, 87) == 0);
+    CHECK(input(InputKind::rotate, -3));
+    CHECK(core.scene(after) == Error::ok && rows(after, 87) == 0);
+    CHECK(input(InputKind::rotate, -1));
+    CHECK(core.scene(after) == Error::ok && rows(after, 86) == 0);
+    CHECK(input(InputKind::rotate, 4));
+    CHECK(core.scene(after) == Error::ok && rows(after, 87) == 0);
     core.paint(after, canvas);
     std::ofstream image(argv[3], std::ios::binary);
     image << "P6\n280 240\n255\n";
@@ -129,7 +150,7 @@ int main(int argc, char **argv) {
         image.write(rgb, 3);
     }
     CHECK(input(InputKind::press, 0) && input(InputKind::release, 0));
-    CHECK(core.runtime().manifest().id != "system.launcher");
+    CHECK(core.runtime().manifest().id + "/" + core.runtime().component().id == catalog[90]);
     std::cout << "120-app launcher: bounded cells, UTF-8 names, focus/activation and partial "
                  "repaint passed\n";
 }

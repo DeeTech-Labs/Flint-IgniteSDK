@@ -11,7 +11,7 @@ from generated_paths import EXAMPLES_DIR, FACTORY_DIR, ROOT
 
 sys.path.insert(0, str(ROOT / 'tools'))
 from compile_ignite import compile_project
-from spark_colors import alternate, check_ink
+from spark_colors import alternate, check_ink, rgb
 from flim import encode
 
 with tempfile.TemporaryDirectory() as directory:
@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory() as directory:
     factory = root / 'factory'
     factory.mkdir()
     for source in (ROOT / 'system').glob('*.json'):
-        # This fixture exercises exactly two factory tiles before adding user apps.
+        # This fixture exercises exactly two factory rows before adding user apps.
         if source.stem in ('alarms', 'watchfaces'):
             continue
         (factory / (source.stem + '.ignit')).write_bytes(compile_project(
@@ -161,14 +161,14 @@ with tempfile.TemporaryDirectory() as directory:
     subprocess.run([sys.argv[1], str(root / 'single-store'), str(empty),
                     str(Path(sys.argv[2]) / 'single')], check=True)
 
-# Check rendered header pixels separately from touch targets exercised by the C++ drivers.
+# Settings and Services retain the shared Back button. Apps has no header.
 frames = Path(sys.argv[2])
-with Image.open(frames / "en-launcher.ppm") as launcher:
-    back = launcher.crop((0, 0, 58, 56))
+with Image.open(frames / "en-settings.ppm") as settings:
+    back = settings.crop((0, 0, 58, 56))
     field = Image.new("RGB", back.size, back.getpixel((0, 0)))
     assert ImageChops.difference(back, field).getbbox() == (14, 10, 52, 48)
     for lang in ("en", "ru"):
-        for screen in ("launcher", "settings", "services"):
+        for screen in ("settings", "services"):
             with Image.open(frames / f"{lang}-{screen}.ppm") as frame:
                 assert frame.crop((0, 0, 58, 56)).tobytes() == back.tobytes(), (lang, screen)
 
@@ -192,7 +192,7 @@ def expected_icon(path, themed, palette):
         n = int(palette[value], 16)
         return n >> 11, (n >> 5) & 63, n & 31
 
-    paper, ink = channels("surface"), channels("accent")
+    paper, ink = channels("background"), channels("accent")
     with Image.open(path) as source:
         assert source.size == (48, 48)
         _, image = encode(source, "A4", "alpha") if themed else encode(source, "INDEX8")
@@ -205,20 +205,33 @@ def expected_icon(path, themed, palette):
     return bytes(pixels)
 
 
-def check_icons(frame, expected):
-    # Filesystem order varies. Require every full 48x48 tile exactly once.
+def check_icons(frame, expected, background):
+    # Filesystem order varies. Require every full 48x48 icon exactly once.
     pending = expected.copy()
-    positions = [(50, 61), (182, 61), (50, 147), (182, 147)]
+    rows = {}
     with Image.open(frame) as image:
-        for x, y in positions:
-            tile = image.crop((x, y, x + 48, y + 48)).tobytes()
-            assert tile in pending, (frame, x, y, list(pending.values()))
-            del pending[tile]
+        # All space outside icons, labels, dividers and scrollbar is plain background.
+        blank = Image.new("RGB", image.size, background)
+        content = image.copy()
+        for row in range(4):
+            y = 8 + 56 * row
+            icon = (24, y + 4, 72, y + 52)
+            pixels = image.crop(icon).tobytes()
+            assert pixels in pending, (frame, row, list(pending.values()))
+            rows[pending.pop(pixels)] = y
+            content.paste(background, icon)
+            label = (84, y + 12, 248, y + 44)
+            assert ImageChops.difference(image.crop(label), blank.crop(label)).getbbox(), (frame, row)
+            content.paste(background, label)
+            content.paste(background, (84, y + 55, 252, y + 56))
+        content.paste(background, (269, 43, 272, 197))
+        assert not ImageChops.difference(content, blank).getbbox(), frame
     assert not pending
+    return rows
 
 
-# Four factory tiles plus four installed apps. Installing all eight faces must
-# not add tiles. Only the system.watchfaces app uses the stock clock glyph.
+# Four factory rows plus four installed apps. Installing all eight faces must
+# not add rows. Only the system.watchfaces app uses the stock clock glyph.
 with tempfile.TemporaryDirectory(dir=ROOT / "temp") as work:
     directory = Path(work)
     catalog = directory / "factory"
@@ -248,9 +261,13 @@ with tempfile.TemporaryDirectory(dir=ROOT / "temp") as work:
         assert len(stock) == len(installed) == 4
         for language in ("ru", "en"):
             home = output / f"{language}-sections.ppm"
-            check_icons(home, stock)
-            check_icons(output / f"{language}-apps.ppm", installed)
-            # The chooser contact changes exactly one card, never its neighbours.
+            background = rgb(palette["background"])
+            rows = check_icons(home, stock, background)
+            check_icons(output / f"{language}-apps.ppm", installed, background)
+            # Only the chooser row reacts to contact. Cancellation restores every pixel.
             with Image.open(home) as idle, Image.open(output / f"{language}-pressed.ppm") as down:
                 bounds = ImageChops.difference(idle, down).getbbox()
-                assert bounds in [(x, y, x+124, y+80) for x in (12, 144) for y in (56, 142)]
+                y = rows["clock"]
+                assert bounds and y <= bounds[1] < bounds[3] <= y + 56, (home, y, bounds)
+                with Image.open(output / f"{language}-cancelled.ppm") as cancelled:
+                    assert not ImageChops.difference(idle, cancelled).getbbox(), home

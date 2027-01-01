@@ -52,7 +52,7 @@ static int position(Core &core, int width, int height) {
     return -9999;
 }
 static int preview(const std::filesystem::path &source, Platform platform) {
-    // Keep both localized tiles visible regardless of directory enumeration order.
+    // Keep both localized rows visible regardless of directory enumeration order.
     namespace fs = std::filesystem;
     const auto factory = source.parent_path() / "preview-factory";
     fs::create_directory(factory);
@@ -136,7 +136,7 @@ static int preview(const std::filesystem::path &source, Platform platform) {
     CHECK(Reader{changed.payload}.n(2) == 0);
     const auto russian = [&] {
         const auto scene = text(core);
-        return scene.find("Приложения") != std::string::npos &&
+        return scene.find("Приложения") == std::string::npos &&
             scene.find("Настройки") != std::string::npos &&
             scene.find("Службы") != std::string::npos;
     };
@@ -213,11 +213,35 @@ int main(int argc, char **argv) {
     };
     CHECK(core.launch("system.launcher", "main") == Error::ok);
     const auto aligned = firstIconX();
-    CHECK(aligned >= 0);
-    CHECK(touch(InputKind::touch_down, 140, 223));
-    CHECK(touch(InputKind::touch_move, 135, 161));
-    CHECK(core.runtime().manifest().id == "system.launcher");
-    CHECK(touch(InputKind::touch_up, 135, 158));
+    CHECK(aligned == 24);
+    const auto inApps = [&] { return core.runtime().manifest().id == "system.launcher"; };
+    const auto listOffset = [&]() -> int {
+        FlintRender::Scene scene;
+        if (core.scene(scene) == Error::ok)
+            for (unsigned i = 0; i < scene.count; ++i) {
+                const auto &op = scene.ops[i];
+                if (op.kind == FlintRender::CatalogIcon)
+                    return 12 + 56 * (int(op.extra) - 1) - op.y;
+            }
+        return -9999;
+    };
+    const auto swipeRight = [&](int dx, int dy) {
+        return touch(InputKind::touch_down, 90, 100) &&
+            touch(InputKind::touch_move, 90 + dx, 100 + dy) && inApps() &&
+            touch(InputKind::touch_up, 90 + dx, 100 + dy);
+    };
+    CHECK(listOffset() == 0);
+    // The last row owns y=231. Only the bottom eight pixels start Home in Apps.
+    CHECK(touch(InputKind::touch_down, 140, 231));
+    CHECK(touch(InputKind::touch_move, 135, 168));
+    CHECK(listOffset() > 0);
+    CHECK(touch(InputKind::touch_up, 135, 168));
+    frames(30);
+    CHECK(inApps() && listOffset() > 0 && listOffset() % 56 == 0);
+    CHECK(touch(InputKind::touch_down, 140, 232));
+    CHECK(touch(InputKind::touch_move, 135, 184));
+    CHECK(inApps());
+    CHECK(touch(InputKind::touch_up, 135, 184));
     CHECK(core.runtime().manifest().id == "system.clock");
     const auto nearLauncher = [&](int offset) {
         const int origin = std::max(1, offset);
@@ -225,25 +249,22 @@ int main(int argc, char **argv) {
             touch(InputKind::touch_move, 0, 120) && firstIconX() == aligned + origin &&
             touch(InputKind::touch_up, 0, 120) && firstIconX() == aligned + offset;
     };
-    // A confirmed new tap on the preview reaches the same launcher tile. At
-    // offset 8, x=143 is the first column on screen but the second if unshifted.
-    std::string firstTile;
+    // At offset 8 the screen coordinate x=275 maps to x=267 in the first row.
+    std::vector<std::string> rows;
     core.packages().visit([&](const Installed &installed) {
         for (const auto &component : installed.manifest.components)
-            if (launcherApp(installed, component)) {
-                firstTile = installed.manifest.id;
-                return false;
-            }
-        return true;
+            if (launcherApp(installed, component))
+                rows.push_back(installed.manifest.id);
+        return rows.size() < 4;
     });
-    CHECK(!firstTile.empty());
+    CHECK(rows.size() >= 4);
     core.tick();
     CHECK(!text(core).empty() && core.prewarmLauncherPreview());
     for (int offset : {0, 8}) {
-        const int x = offset ? 143 : 70;
+        const int x = offset ? 275 : 70;
         const auto generation = core.runtime().generation();
         CHECK(nearLauncher(offset));
-        CHECK(touch(InputKind::touch_down, x, 90, 2));
+        CHECK(touch(InputKind::touch_down, x, 36, 2));
         // Clock-only settings must not invalidate a tap on an unchanged launcher.
         Session owner{true, true, 6};
         Writer seconds;
@@ -251,34 +272,34 @@ int main(int argc, char **argv) {
         seconds.text(offset ? "0" : "1");
         const auto saved = core.handle({Method::settings_set, 1, false, seconds.data}, owner);
         CHECK(Reader{saved.payload}.n(2) == 0);
-        CHECK(touch(InputKind::touch_up, x, 90, 1)); // Wrong pointer.
+        CHECK(touch(InputKind::touch_up, x, 36, 1)); // Wrong pointer.
         CHECK(core.runtime().generation() == generation);
-        CHECK(touch(InputKind::touch_up, x, 90, 2));
+        CHECK(touch(InputKind::touch_up, x, 36, 2));
         frames(20);
-        CHECK(core.runtime().manifest().id == firstTile);
-        CHECK(core.postInput({InputKind::touch_up, 0, generation, int16_t(x), 90, 2, now}) ==
+        CHECK(core.runtime().manifest().id == rows.front());
+        CHECK(core.postInput({InputKind::touch_up, 0, generation, int16_t(x), 36, 2, now}) ==
             Error::stale_handle);
         CHECK(core.launch("system.clock", "main") == Error::ok);
     }
 
-    // A small move can cross a tile boundary even inside the tap tolerance.
+    // A small move can cross a row boundary even inside the tap tolerance.
     CHECK(nearLauncher(0));
-    CHECK(touch(InputKind::touch_down, 139, 90));
-    CHECK(touch(InputKind::touch_move, 141, 90));
-    CHECK(touch(InputKind::touch_move, 139, 90));
-    CHECK(touch(InputKind::touch_up, 139, 90));
+    CHECK(touch(InputKind::touch_down, 139, 63));
+    CHECK(touch(InputKind::touch_move, 139, 64));
+    CHECK(touch(InputKind::touch_move, 139, 63));
+    CHECK(touch(InputKind::touch_up, 139, 63));
     frames(4);
     CHECK(core.runtime().manifest().id == "system.launcher");
     CHECK(core.launch("system.clock", "main") == Error::ok);
 
     // A batch may contain more than one complete contact before a tick.
     CHECK(nearLauncher(0));
-    for (int16_t x : {70, 210})
+    for (int16_t y : {36, 92})
         for (auto kind : {InputKind::touch_down, InputKind::touch_up})
             CHECK(
-                core.postInput({kind, 0, core.runtime().generation(), x, 90, 0, now}) == Error::ok);
+                core.postInput({kind, 0, core.runtime().generation(), 70, y, 0, now}) == Error::ok);
     frames(4);
-    CHECK(core.runtime().manifest().id == firstTile);
+    CHECK(core.runtime().manifest().id == rows.front());
     CHECK(core.launch("system.clock", "main") == Error::ok);
 
     // Moving away, even temporarily, invalidates the tap. A rebuilt catalog or
@@ -286,14 +307,14 @@ int main(int argc, char **argv) {
     enum class Reject { moved, refreshed, early };
     for (auto reason : {Reject::moved, Reject::refreshed, Reject::early}) {
         CHECK(nearLauncher(reason == Reject::early ? 9 : 0));
-        CHECK(touch(InputKind::touch_down, 70, 90));
+        CHECK(touch(InputKind::touch_down, 70, 36));
         if (reason == Reject::moved) {
-            CHECK(touch(InputKind::touch_move, 70, 99));
-            CHECK(touch(InputKind::touch_move, 70, 90));
+            CHECK(touch(InputKind::touch_move, 70, 45));
+            CHECK(touch(InputKind::touch_move, 70, 36));
         } else if (reason == Reject::refreshed) {
             CHECK(core.packages().begin() == Error::ok);
         }
-        CHECK(touch(InputKind::touch_up, 70, 90));
+        CHECK(touch(InputKind::touch_up, 70, 36));
         frames(20);
         CHECK(core.runtime().manifest().id == "system.launcher");
         CHECK(core.launch("system.clock", "main") == Error::ok);
@@ -301,23 +322,23 @@ int main(int argc, char **argv) {
     for (auto interrupt : {InputKind::touch_cancel, InputKind::focus_lost}) {
         const auto generation = core.runtime().generation();
         CHECK(nearLauncher(0));
-        CHECK(touch(InputKind::touch_down, 70, 90));
-        CHECK(touch(interrupt, 70, 90));
-        CHECK(touch(InputKind::touch_up, 70, 90));
+        CHECK(touch(InputKind::touch_down, 70, 36));
+        CHECK(touch(interrupt, 70, 36));
+        CHECK(touch(InputKind::touch_up, 70, 36));
         frames(20);
         CHECK(core.runtime().generation() == generation && firstIconX() == -1);
     }
 
     // A slight rightward wobble stays a tap despite its instantaneous speed.
     CHECK(nearLauncher(0));
-    CHECK(touch(InputKind::touch_down, 70, 90));
-    CHECK(touch(InputKind::touch_move, 75, 90));
-    CHECK(touch(InputKind::touch_up, 75, 90));
+    CHECK(touch(InputKind::touch_down, 70, 36));
+    CHECK(touch(InputKind::touch_move, 75, 36));
+    CHECK(touch(InputKind::touch_up, 75, 36));
     frames(20);
-    CHECK(core.runtime().manifest().id == firstTile);
+    CHECK(core.runtime().manifest().id == rows.front());
     CHECK(core.launch("system.clock", "main") == Error::ok);
     // A selected provider that differs from the preview must never receive its
-    // tap. Settings has the same Back control, which a replay would activate.
+    // tap. A replay of the first row tap would activate Back in Settings.
     {
         Session roleSession{true, true, 6};
         const auto selectLauncher = [&](std::string_view target) {
@@ -374,7 +395,8 @@ int main(int argc, char **argv) {
         Error::stale_handle);
     CHECK(touch(InputKind::touch_down, 24, 24));
     CHECK(touch(InputKind::touch_up, 24, 24));
-    CHECK(core.runtime().manifest().id == "system.clock");
+    CHECK(core.runtime().manifest().id == rows.front());
+    CHECK(core.launch("system.clock", "main") == Error::ok);
     CHECK(touch(InputKind::touch_down, 268, 120));
     CHECK(touch(InputKind::touch_move, 190, 120));
     CHECK(image(core, output / "edge-01.ppm", true));
@@ -389,7 +411,50 @@ int main(int argc, char **argv) {
     }
     CHECK(core.runtime().manifest().id == "system.launcher");
     CHECK(image(core, output / "apps.ppm"));
-    // Drag does not activate a tile; release transfers its velocity to the scroll controller.
+    // No hidden header/footer actions, including the old Back button.
+    for (const auto &[x, y] : {std::pair{7, 36}, {272, 36}, {140, 7}, {140, 232}, {140, 239}}) {
+        CHECK(touch(InputKind::touch_down, x, y));
+        CHECK(touch(InputKind::touch_up, x, y));
+        CHECK(inApps() && listOffset() == 0);
+    }
+    for (const auto &[x, y] : {std::pair{8, 8}, {271, 63}, {8, 64}, {271, 231}}) {
+        CHECK(touch(InputKind::touch_down, x, y));
+        CHECK(inApps());
+        CHECK(touch(InputKind::touch_up, x, y));
+        CHECK(core.runtime().manifest().id == rows[(y - 8) / 56]);
+        CHECK(core.launch("system.launcher", "main") == Error::ok);
+        core.tick();
+    }
+    // Movement beyond tap slop cannot disappear when consecutive moves are coalesced.
+    for (int dx : {9, 8}) {
+        const auto post = [&](InputKind kind, int x) {
+            now += 16;
+            return core.postInput({kind, 0, core.runtime().generation(), int16_t(x), 36, 0, now});
+        };
+        CHECK(post(InputKind::touch_down, 100) == Error::ok);
+        CHECK(post(InputKind::touch_move, 100 + dx) == Error::ok);
+        CHECK(post(InputKind::touch_move, 100) == Error::ok);
+        CHECK(post(InputKind::touch_up, 100) == Error::ok);
+        core.tick();
+        CHECK(core.lastLogicError() == Error::ok);
+        CHECK(dx == 9 ? inApps() : core.runtime().manifest().id == rows.front());
+    }
+    CHECK(core.launch("system.launcher", "main") == Error::ok);
+    core.tick();
+    // Stop a moving list with one touch. The same release must never launch a row.
+    CHECK(touch(InputKind::touch_down, 70, 200));
+    CHECK(touch(InputKind::touch_move, 70, 130));
+    const auto dragged = listOffset();
+    CHECK(dragged > 0);
+    CHECK(touch(InputKind::touch_up, 70, 130));
+    frames(1);
+    const auto moving = listOffset();
+    CHECK(moving > dragged);
+    CHECK(touch(InputKind::touch_down, 70, 120));
+    CHECK(listOffset() == moving);
+    CHECK(touch(InputKind::touch_up, 70, 120));
+    frames(30);
+    CHECK(inApps() && listOffset() >= 0 && listOffset() % 56 == 0);
     CHECK(touch(InputKind::touch_down, 70, 200));
     CHECK(touch(InputKind::touch_move, 70, 76));
     CHECK(image(core, output / "apps-drag.ppm"));
@@ -398,24 +463,19 @@ int main(int argc, char **argv) {
         frames(1);
         CHECK(image(core, output / ("apps-inertia-" + std::to_string(i) + ".ppm")));
     }
-    CHECK(core.runtime().manifest().id == "system.launcher");
-    const auto before = position(core, 124, 80);
+    CHECK(inApps());
+    const auto before = listOffset();
+    CHECK(before > 0);
     CHECK(touch(InputKind::touch_down, 70, 120));
-    CHECK(position(core, 124, 80) == before); // Regrab cannot jump the list.
+    CHECK(listOffset() == before); // Regrab cannot jump the list.
     CHECK(touch(InputKind::touch_cancel, 70, 120));
-    frames(20);
-    CHECK(before != -9999);
-    // The margin below the list cannot launch a partially visible row.
-    CHECK(touch(InputKind::touch_down, 70, 222));
-    CHECK(touch(InputKind::touch_up, 70, 222));
-    CHECK(core.runtime().manifest().id == "system.launcher");
-    // The 58x56 header target extends beyond the painted circle.
-    CHECK(touch(InputKind::touch_down, 57, 55));
-    CHECK(image(core, output / "apps-back-pressed.ppm"));
-    CHECK(touch(InputKind::touch_up, 58, 55));
-    CHECK(core.runtime().manifest().id == "system.launcher");
-    CHECK(touch(InputKind::touch_down, 57, 55));
-    CHECK(touch(InputKind::touch_up, 57, 55));
+    frames(30);
+    CHECK(inApps() && listOffset() % 56 == 0);
+    CHECK(swipeRight(55, 0) && inApps());
+    CHECK(swipeRight(56, 38) && inApps()); // Below the 3:2 dominance ratio.
+    frames(30);
+    CHECK(swipeRight(-70, 0) && inApps());
+    CHECK(swipeRight(57, 38)); // Exactly 3:2.
     CHECK(core.runtime().manifest().id == "system.clock");
     // A short edge swipe cancels. No application launch occurs on pointer-down.
     CHECK(touch(InputKind::touch_down, 268, 120));
@@ -438,7 +498,7 @@ int main(int argc, char **argv) {
     CHECK(touch(InputKind::touch_up, 240, 120));
     frames(5);
     CHECK(core.runtime().manifest().id == "system.clock");
-    // Settings is a tile in the Apps panel, never a second watchface shortcut.
+    // Settings is a row in the Apps panel, never a second watchface shortcut.
     CHECK(touch(InputKind::touch_down, 268, 120));
     CHECK(touch(InputKind::touch_move, 80, 120));
     CHECK(touch(InputKind::touch_up, 80, 120));
@@ -474,7 +534,7 @@ int main(int argc, char **argv) {
             settingsY = op.y + 24;
         }
     }
-    CHECK(settingsX >= 0 && settingsY >= 56 && settingsY < 240);
+    CHECK(settingsX == 48 && settingsY >= 36 && settingsY <= 204 && (settingsY - 36) % 56 == 0);
     CHECK(touch(InputKind::touch_down, settingsX, settingsY));
     CHECK(touch(InputKind::touch_up, settingsX, settingsY));
     CHECK(core.runtime().manifest().id == "system.settings");
@@ -610,13 +670,13 @@ int main(int argc, char **argv) {
     CHECK(touch(InputKind::touch_move, 125, 89));
     CHECK(touch(InputKind::touch_up, 125, 89));
     const auto released = text(core);
+    CHECK(listOffset() > 0 && listOffset() % 56 == 0);
     frames(8);
     CHECK(text(core) == released);
     CHECK(touch(InputKind::touch_down, 125, 98));
     CHECK(touch(InputKind::touch_move, 125, 205));
     CHECK(touch(InputKind::touch_up, 125, 205));
-    CHECK(touch(InputKind::touch_down, 24, 24));
-    CHECK(touch(InputKind::touch_up, 24, 24));
+    CHECK(swipeRight(56, 0));
     CHECK(core.runtime().manifest().id == "system.clock");
 
     // A tap and even a fast 11 px wobble must leave the declarative clock untouched.
@@ -660,19 +720,18 @@ int main(int argc, char **argv) {
     CHECK(!core.prewarmLauncherPreview());
     CHECK(core.runtime().manifest().id == "system.clock");
     // The same preview follows changes to the active locale during the drag.
-    CHECK(text(core).find("Apps") != std::string::npos);
+    CHECK(firstIconX() > aligned && text(core).find("Sync time in Flare") != std::string::npos);
     Writer locale;
     locale.n(unsigned(Role::locale), 1);
     locale.text("system.locale-ru/ru");
     const auto changed = core.handle({Method::role_set, 1, false, locale.data}, session);
     CHECK(Reader{changed.payload}.n(2) == 0);
-    CHECK(text(core).find("Приложения") != std::string::npos);
+    CHECK(firstIconX() > aligned && text(core).find("Задайте время") != std::string::npos);
     now += 100; // Settle velocity so only the original down-to-up distance counts.
     CHECK(touch(InputKind::touch_up, 65, 122));
     frames(18);
     CHECK(core.runtime().manifest().id == "system.launcher");
-    CHECK(touch(InputKind::touch_down, 24, 24));
-    CHECK(touch(InputKind::touch_up, 24, 24));
+    CHECK(swipeRight(56, 0));
     CHECK(core.runtime().manifest().id == "system.clock");
 
     const auto hostilePath = std::filesystem::path(argv[1]).parent_path() / "hostile.ignit";
@@ -783,7 +842,7 @@ int main(int argc, char **argv) {
     CHECK(touch(InputKind::touch_up, 230, 112));
     CHECK(core.runtime().manifest().id == "system.launcher");
 
-    // A user-installed package follows every factory tile, outside the initial window.
+    // A user-installed package follows every factory row, outside the initial window.
     // Its claimed role cannot inherit a localized factory label or survive removal.
     CHECK(core.launch("system.launcher", "main") == Error::ok);
     core.tick();
@@ -793,6 +852,6 @@ int main(int argc, char **argv) {
     CHECK(core.packages().remove(id) == Error::ok);
     core.tick();
     CHECK(text(core).find("Hostile") == std::string::npos);
-    std::cout << "Animated boot, edge tracking/cancellation/reversal, home swipe, touch tiles, "
+    std::cout << "Animated boot, edge tracking/cancellation/reversal, home swipe, touch rows, "
                  "inertial scrolling, settings and reduced motion passed\n";
 }
