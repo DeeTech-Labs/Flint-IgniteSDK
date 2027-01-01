@@ -32,6 +32,7 @@ The format follows Keep a Changelog.
 - Keep revocation denied in RAM if durable persistence fails, suppress pending readings after revoke, and distinguish saved output policy from failed hardware acknowledgement.
 
 ### Added
+- Provide a JSON Schema for editor completion and validation of Ignite projects, with regression checks against example and system projects.
 - Documentation checks for local/cross-repository links, anchors, config examples, generated registry drift and compiled/replayed examples.
 - Isolated per-component background Lua services, explicit execute/autostart consent, model-bounded memory and one fixed shared service CPU pool, independent of foreground budgets.
 - Typed same-package IPC, atomic revision-checked RAM state, asynchronous globally throttled persistence and bounded six-reading thermometer history.

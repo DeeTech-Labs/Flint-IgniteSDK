@@ -1,0 +1,1346 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FlinT Ignite project",
+  "type": "object",
+  "properties": {
+    "id": {
+      "$ref": "#/$defs/identifier"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 96,
+      "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+    },
+    "publisher": {
+      "$ref": "#/$defs/identifier"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "components": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/component"
+      },
+      "maxItems": 32,
+      "minItems": 1,
+      "contains": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "const": "service"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "minContains": 0,
+      "maxContains": 1
+    },
+    "resources": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/resource"
+      },
+      "maxItems": 1023
+    },
+    "icons": {
+      "$ref": "#/$defs/icons"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "publisher",
+    "components"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-z0-9_-]+(?:\\.[a-z0-9_-]+)*$"
+    },
+    "section": {
+      "type": "integer",
+      "minimum": 2,
+      "maximum": 4294967295
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\u0000]+$",
+      "description": "Path inside the project directory."
+    },
+    "permissionId": {
+      "enum": [
+        "app.background.autostart",
+        "app.background.execute",
+        "app.ipc",
+        "app.lifecycle",
+        "audio.background",
+        "audio.play",
+        "audio.record",
+        "audio.volume.write",
+        "bluetooth.advertise",
+        "bluetooth.connect",
+        "bluetooth.gatt.read",
+        "bluetooth.gatt.write",
+        "bluetooth.pairing",
+        "bluetooth.scan",
+        "bluetooth.status",
+        "calendar.delete",
+        "calendar.read",
+        "calendar.write",
+        "camera.capture",
+        "companion.pc.app.launch",
+        "companion.pc.audio.control",
+        "companion.pc.audio.status",
+        "companion.pc.automation",
+        "companion.pc.clipboard.read",
+        "companion.pc.clipboard.write",
+        "companion.pc.files.read",
+        "companion.pc.files.write",
+        "companion.pc.games.status",
+        "companion.pc.input.keyboard",
+        "companion.pc.input.mouse",
+        "companion.pc.media.control",
+        "companion.pc.media.read",
+        "companion.pc.metrics",
+        "companion.pc.metrics.processes",
+        "companion.pc.network.stats",
+        "companion.pc.notifications",
+        "companion.pc.power",
+        "companion.pc.presentation",
+        "companion.pc.screen.capture",
+        "companion.pc.status",
+        "companion.pc.storage.stats",
+        "companion.pc.window.read",
+        "events.publish",
+        "events.subscribe",
+        "events.system",
+        "haptics.background",
+        "haptics.feedback",
+        "hardware.gpio",
+        "hardware.memory",
+        "input.focused",
+        "input.gestures",
+        "input.global",
+        "input.inject",
+        "location.background",
+        "location.coarse",
+        "location.foreground",
+        "location.precise",
+        "network.background",
+        "network.http",
+        "network.listen",
+        "network.local",
+        "network.status",
+        "network.websocket",
+        "notifications.background",
+        "notifications.read",
+        "notifications.reply",
+        "notifications.show",
+        "packages.activate",
+        "packages.install",
+        "packages.list",
+        "packages.remove",
+        "resources.read",
+        "sensors.ambient_light",
+        "sensors.health.history",
+        "sensors.health.write",
+        "sensors.heart_rate",
+        "sensors.humidity",
+        "sensors.motion",
+        "sensors.pressure",
+        "sensors.sleep",
+        "sensors.spo2",
+        "sensors.steps",
+        "sensors.temperature",
+        "storage.backup",
+        "storage.cache",
+        "storage.file.export",
+        "storage.file.import",
+        "storage.other_app",
+        "storage.private",
+        "storage.secure",
+        "storage.settings",
+        "storage.shared.read",
+        "storage.shared.write",
+        "storage.system",
+        "system.developer",
+        "system.diagnostics",
+        "system.factory_reset",
+        "system.firmware.update",
+        "system.info",
+        "system.locale.read",
+        "system.power.status",
+        "system.reboot",
+        "system.resources",
+        "system.settings.read",
+        "system.settings.write",
+        "system.shutdown",
+        "system.theme.apply",
+        "system.theme.read",
+        "system.uptime",
+        "time.alarm.create",
+        "time.alarm.exact",
+        "time.alarm.modify",
+        "time.monotonic",
+        "time.read",
+        "time.set",
+        "time.timer.create",
+        "time.timer.persistent",
+        "ui.always_on",
+        "ui.brightness",
+        "ui.complication",
+        "ui.dialog",
+        "ui.navigation",
+        "ui.overlay",
+        "ui.render",
+        "ui.resources",
+        "ui.screen.capture",
+        "ui.watchface",
+        "wifi.configure",
+        "wifi.info",
+        "wifi.scan"
+      ]
+    },
+    "serviceForbidden": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^(?:ui\\.|input[.]focused$)"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "pattern": "^(?:ui\\.|input[.]focused$)"
+            }
+          },
+          "required": [
+            "id"
+          ]
+        }
+      ]
+    },
+    "permission": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/permissionId"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/permissionId"
+            },
+            "scope": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 192,
+              "pattern": "^[^\\u0000]*$"
+            }
+          },
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "budget": {
+      "type": "object",
+      "properties": {
+        "internal": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "external": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "instructions": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      },
+      "required": [
+        "internal",
+        "external",
+        "instructions"
+      ],
+      "additionalProperties": false
+    },
+    "logic": {
+      "type": "object",
+      "properties": {
+        "language": {
+          "const": "lua"
+        },
+        "path": {
+          "$ref": "#/$defs/path"
+        },
+        "includes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/path"
+          },
+          "maxItems": 8
+        },
+        "section": {
+          "$ref": "#/$defs/section"
+        }
+      },
+      "required": [
+        "language",
+        "path"
+      ],
+      "additionalProperties": false,
+      "description": "Combined UTF-8 source including generated UI names must fit in 16384 bytes."
+    },
+    "icons": {
+      "type": "object",
+      "properties": {
+        "main": {
+          "$ref": "#/$defs/section"
+        },
+        "mask": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "light": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "dark": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        }
+      },
+      "additionalProperties": false,
+      "dependentRequired": {
+        "mask": [
+          "main"
+        ],
+        "light": [
+          "main"
+        ],
+        "dark": [
+          "main"
+        ]
+      }
+    },
+    "resource": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/section"
+        },
+        "path": {
+          "$ref": "#/$defs/path"
+        },
+        "format": {
+          "enum": [
+            "image",
+            "font"
+          ]
+        },
+        "size": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4294967295
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 320
+              },
+              "maxItems": 2,
+              "minItems": 2
+            }
+          ]
+        },
+        "characters": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 65535,
+          "pattern": "^[^\\u0000]*$"
+        },
+        "preview": {
+          "$ref": "#/$defs/path"
+        },
+        "representation": {
+          "enum": [
+            "A4",
+            "INDEX8",
+            "RGB565+A8"
+          ]
+        },
+        "mask": {
+          "enum": [
+            "alpha",
+            "luminance"
+          ]
+        },
+        "colors": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256
+        }
+      },
+      "required": [
+        "id",
+        "path"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "format": {
+                "const": "font"
+              }
+            },
+            "required": [
+              "format"
+            ]
+          },
+          "then": {
+            "required": [
+              "characters"
+            ],
+            "properties": {
+              "size": {
+                "type": "integer"
+              }
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "preview"
+                  ]
+                },
+                {
+                  "required": [
+                    "representation"
+                  ]
+                },
+                {
+                  "required": [
+                    "mask"
+                  ]
+                },
+                {
+                  "required": [
+                    "colors"
+                  ]
+                }
+              ]
+            }
+          },
+          "else": {
+            "not": {
+              "required": [
+                "characters"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "format": {
+                "const": "image"
+              }
+            },
+            "required": [
+              "format"
+            ]
+          },
+          "then": {
+            "properties": {
+              "size": {
+                "type": "array"
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "type": "object",
+                  "properties": {
+                    "representation": {
+                      "const": "A4"
+                    }
+                  },
+                  "required": [
+                    "representation"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "mask"
+                  ]
+                },
+                "else": {
+                  "not": {
+                    "required": [
+                      "mask"
+                    ]
+                  }
+                }
+              },
+              {
+                "if": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "pattern": "\\.[sS][vV][gG]$"
+                    }
+                  },
+                  "required": [
+                    "path"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "size"
+                  ]
+                }
+              }
+            ]
+          },
+          "else": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "preview"
+                  ]
+                },
+                {
+                  "required": [
+                    "representation"
+                  ]
+                },
+                {
+                  "required": [
+                    "mask"
+                  ]
+                },
+                {
+                  "required": [
+                    "colors"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "not": {
+              "required": [
+                "format"
+              ]
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "size"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "color": {
+      "type": "string",
+      "pattern": "^(?:#?[0-9a-fA-F]{6}|theme\\.(?:background|text|accent|surface|pressed|muted))$"
+    },
+    "dimension": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 640
+    },
+    "coordinate": {
+      "type": "integer",
+      "minimum": -320,
+      "maximum": 640
+    },
+    "rectNode": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "rect"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "x": {
+          "$ref": "#/$defs/coordinate"
+        },
+        "y": {
+          "$ref": "#/$defs/coordinate"
+        },
+        "color": {
+          "$ref": "#/$defs/color"
+        },
+        "w": {
+          "$ref": "#/$defs/dimension"
+        },
+        "h": {
+          "$ref": "#/$defs/dimension"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "roundedNode": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "rounded"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "x": {
+          "$ref": "#/$defs/coordinate"
+        },
+        "y": {
+          "$ref": "#/$defs/coordinate"
+        },
+        "color": {
+          "$ref": "#/$defs/color"
+        },
+        "w": {
+          "$ref": "#/$defs/dimension"
+        },
+        "h": {
+          "$ref": "#/$defs/dimension"
+        },
+        "extra": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "lineNode": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "line"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "x": {
+          "$ref": "#/$defs/coordinate"
+        },
+        "y": {
+          "$ref": "#/$defs/coordinate"
+        },
+        "color": {
+          "$ref": "#/$defs/color"
+        },
+        "w": {
+          "$ref": "#/$defs/dimension"
+        },
+        "h": {
+          "$ref": "#/$defs/dimension"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "textNode": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "text"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "x": {
+          "$ref": "#/$defs/coordinate"
+        },
+        "y": {
+          "$ref": "#/$defs/coordinate"
+        },
+        "color": {
+          "$ref": "#/$defs/color"
+        },
+        "w": {
+          "$ref": "#/$defs/dimension"
+        },
+        "h": {
+          "$ref": "#/$defs/dimension"
+        },
+        "font": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 31
+        },
+        "text": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 192,
+          "pattern": "^[^\\u0000]*$"
+        },
+        "center": {
+          "type": "boolean"
+        },
+        "overflow": {
+          "enum": [
+            "clip",
+            "wrap",
+            "ellipsis"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "overflow"
+            ]
+          },
+          "then": {
+            "required": [
+              "w",
+              "h"
+            ],
+            "properties": {
+              "w": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 640
+              },
+              "h": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 640
+              }
+            }
+          }
+        }
+      ]
+    },
+    "bitmapNode": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "bitmap"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "x": {
+          "$ref": "#/$defs/coordinate"
+        },
+        "y": {
+          "$ref": "#/$defs/coordinate"
+        },
+        "color": {
+          "$ref": "#/$defs/color"
+        },
+        "bits": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[0-9a-fA-F]{64}$"
+        },
+        "scale": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6
+        }
+      },
+      "required": [
+        "kind",
+        "bits"
+      ],
+      "additionalProperties": false
+    },
+    "imageNode": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "image"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "x": {
+          "$ref": "#/$defs/coordinate"
+        },
+        "y": {
+          "$ref": "#/$defs/coordinate"
+        },
+        "color": {
+          "$ref": "#/$defs/color"
+        },
+        "w": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 640
+        },
+        "h": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 640
+        },
+        "resource": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 65535
+        }
+      },
+      "required": [
+        "kind",
+        "w",
+        "h",
+        "resource"
+      ],
+      "additionalProperties": false
+    },
+    "catalog_iconNode": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "catalog_icon"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "x": {
+          "$ref": "#/$defs/coordinate"
+        },
+        "y": {
+          "$ref": "#/$defs/coordinate"
+        },
+        "color": {
+          "$ref": "#/$defs/color"
+        },
+        "w": {
+          "const": 48
+        },
+        "h": {
+          "const": 48
+        },
+        "extra": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        }
+      },
+      "required": [
+        "kind",
+        "w",
+        "h"
+      ],
+      "additionalProperties": false
+    },
+    "node": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/rectNode"
+        },
+        {
+          "$ref": "#/$defs/roundedNode"
+        },
+        {
+          "$ref": "#/$defs/lineNode"
+        },
+        {
+          "$ref": "#/$defs/textNode"
+        },
+        {
+          "$ref": "#/$defs/bitmapNode"
+        },
+        {
+          "$ref": "#/$defs/imageNode"
+        },
+        {
+          "$ref": "#/$defs/catalog_iconNode"
+        }
+      ]
+    },
+    "ui": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/node"
+      },
+      "maxItems": 32,
+      "minItems": 1,
+      "prefixItems": [
+        {
+          "properties": {
+            "kind": {
+              "const": "rect"
+            },
+            "x": {
+              "const": 0
+            },
+            "y": {
+              "const": 0
+            },
+            "w": {
+              "const": 280
+            },
+            "h": {
+              "const": 240
+            }
+          },
+          "required": [
+            "w",
+            "h"
+          ]
+        }
+      ]
+    },
+    "component": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "type": {
+          "enum": [
+            "app",
+            "watchface",
+            "theme",
+            "locale",
+            "resource",
+            "service",
+            "widget",
+            "complication"
+          ]
+        },
+        "role": {
+          "enum": [
+            "none",
+            "clock",
+            "launcher",
+            "settings",
+            "theme",
+            "locale"
+          ]
+        },
+        "section": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "ui": {
+          "$ref": "#/$defs/ui"
+        },
+        "values": {
+          "type": "object",
+          "maxProperties": 65535,
+          "propertyNames": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 65535,
+            "pattern": "^[^\\u0000]*$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 65535,
+            "pattern": "^[^\\u0000]*$"
+          }
+        },
+        "logic": {
+          "$ref": "#/$defs/logic"
+        },
+        "budget": {
+          "$ref": "#/$defs/budget"
+        },
+        "capabilities": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        },
+        "permissions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/permission"
+          },
+          "maxItems": 64,
+          "uniqueItems": true
+        },
+        "app_api": {
+          "enum": [
+            0,
+            1
+          ]
+        },
+        "sensor_api": {
+          "enum": [
+            0,
+            1
+          ]
+        },
+        "ipc_api": {
+          "enum": [
+            0,
+            1
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "budget",
+        "capabilities",
+        "permissions"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "const": "service"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "logic"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "ui"
+                  ]
+                },
+                {
+                  "required": [
+                    "values"
+                  ]
+                }
+              ]
+            },
+            "properties": {
+              "section": {
+                "const": 0
+              },
+              "role": {
+                "const": "none"
+              },
+              "permissions": {
+                "contains": {
+                  "anyOf": [
+                    {
+                      "const": "app.background.execute"
+                    },
+                    {
+                      "properties": {
+                        "id": {
+                          "const": "app.background.execute"
+                        },
+                        "scope": {
+                          "const": ""
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                },
+                "items": {
+                  "not": {
+                    "$ref": "#/$defs/serviceForbidden"
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "section": {
+                "$ref": "#/$defs/section"
+              },
+              "permissions": {
+                "not": {
+                  "contains": {
+                    "anyOf": [
+                      {
+                        "const": "app.background.autostart"
+                      },
+                      {
+                        "properties": {
+                          "id": {
+                            "const": "app.background.autostart"
+                          },
+                          "scope": {
+                            "const": ""
+                          }
+                        },
+                        "required": [
+                          "id"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "enum": [
+                        "app",
+                        "watchface",
+                        "widget",
+                        "complication"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "ui"
+                  ],
+                  "not": {
+                    "required": [
+                      "values"
+                    ]
+                  }
+                },
+                "else": {
+                  "required": [
+                    "values"
+                  ],
+                  "not": {
+                    "required": [
+                      "ui"
+                    ]
+                  }
+                }
+              },
+              {
+                "if": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "sensor_api": {
+                          "const": 1
+                        }
+                      },
+                      "required": [
+                        "sensor_api"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "ipc_api": {
+                          "const": 1
+                        }
+                      },
+                      "required": [
+                        "ipc_api"
+                      ]
+                    }
+                  ]
+                },
+                "then": {
+                  "type": "object",
+                  "properties": {
+                    "app_api": {
+                      "const": 1
+                    }
+                  },
+                  "required": [
+                    "app_api"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "app_api": {
+                "const": 1
+              }
+            },
+            "required": [
+              "app_api"
+            ]
+          },
+          "then": {
+            "required": [
+              "logic"
+            ]
+          },
+          "else": {
+            "properties": {
+              "ui": {
+                "items": {
+                  "not": {
+                    "required": [
+                      "id"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "ui"
+            ]
+          },
+          "then": {
+            "properties": {
+              "budget": {
+                "properties": {
+                  "internal": {
+                    "minimum": 16384
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "logic"
+            ]
+          },
+          "then": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "app",
+                  "watchface",
+                  "service"
+                ]
+              },
+              "budget": {
+                "properties": {
+                  "internal": {
+                    "type": "integer",
+                    "minimum": 49152,
+                    "maximum": 147456
+                  },
+                  "instructions": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100000
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "logic"
+            ],
+            "not": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "const": "service"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            }
+          },
+          "then": {
+            "properties": {
+              "capabilities": {
+                "description": "Lua requires capability bit 64.",
+                "minimum": 64
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
