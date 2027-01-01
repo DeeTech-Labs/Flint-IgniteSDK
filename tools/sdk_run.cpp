@@ -1,8 +1,10 @@
 #include "doctor.h"
+#include "sdk_profile.h"
 #include <algorithm>
 #include <charconv>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <flint/core.h>
 #include <flint/sensor_simulation.h>
@@ -158,12 +160,20 @@ bool number(std::string_view text, uint64_t &out) {
 struct RunOptions {
     std::string_view component, locale;
     std::optional<uint64_t> localSeconds;
+    bool profile{}, timings{};
     const char *storage{}, *factory{};
 };
 
 bool parseOptions(int argc, char **argv, RunOptions &options) {
     for (int i = 5; i < argc;) {
         const std::string_view key = argv[i++];
+        if (key == "--profile" || key == "--profile-timings") {
+            if (options.profile || std::string_view(argv[4]) != "-")
+                return false;
+            options.profile = true;
+            options.timings = key == "--profile-timings";
+            continue;
+        }
         if (i == argc)
             return false;
         const std::string_view value = argv[i++];
@@ -187,7 +197,7 @@ bool parseOptions(int argc, char **argv, RunOptions &options) {
         } else
             return false;
     }
-    return true;
+    return !(options.profile && options.storage);
 }
 
 const flint::ComponentInfo *selectUI(const flint::Manifest &manifest, std::string_view id) {
@@ -208,6 +218,38 @@ const flint::ComponentInfo *selectUI(const flint::Manifest &manifest, std::strin
             first = &component;
     }
     return first;
+}
+
+// Direct PATH invocations can pass a bare argv[0]. Resolve the executable before
+// looking up bundled providers, including when a launcher is a symbolic link.
+fs::path previewProviders(const fs::path &program) {
+    std::error_code error;
+    fs::path executable = program;
+    if (!program.has_parent_path()) {
+#ifdef _WIN32
+        std::vector<wchar_t> path(32768);
+        const auto size = GetModuleFileNameW(nullptr, path.data(), DWORD(path.size()));
+        if (!size || size >= path.size())
+            return {};
+        executable = fs::path(path.data(), path.data() + size);
+#else
+        const auto *path = std::getenv("PATH");
+        if (!path)
+            return {};
+        std::string_view remaining(path);
+        for (;;) {
+            const auto end = remaining.find(':');
+            executable = fs::path(remaining.substr(0, end)) / program;
+            if (fs::is_regular_file(executable, error) && access(executable.c_str(), X_OK) == 0)
+                break;
+            if (end == std::string_view::npos)
+                return {};
+            remaining.remove_prefix(end + 1);
+        }
+#endif
+    }
+    const auto runner = fs::canonical(executable, error);
+    return error ? fs::path{} : runner.parent_path() / "ignite-preview";
 }
 
 bool selectLocale(flint::Core &core, std::string_view locale) {
@@ -308,9 +350,12 @@ int main(int argc, char **argv) {
     if (argc < 5 || !parseOptions(argc, argv, options)) {
         std::cerr << "Usage: ignite-run package.ignit frames press-every output.ppm "
                      "[--component id] [--time HH:MM[:SS]] [--locale en|ru] "
-                     "[--scenario storage factory]\n";
+                     "[--scenario storage factory]\n"
+                     "       ignite-run package.ignit frames press-every - --profile[-timings] "
+                     "[--component id] [--time HH:MM[:SS]] [--locale en|ru]\n";
         return 2;
     }
+    const bool profile = options.profile;
     const bool scenario = options.storage != nullptr;
     uint64_t frames{}, interval{};
     if (!number(argv[2], frames) || !number(argv[3], interval) || !frames || frames > 3600 ||
@@ -318,7 +363,7 @@ int main(int argc, char **argv) {
         return 2;
     std::error_code fsError;
     try {
-        if (fs::symlink_status(argv[4]).type() != fs::file_type::not_found &&
+        if (!profile && fs::symlink_status(argv[4]).type() != fs::file_type::not_found &&
             (!regularEntry(argv[4], fs::file_type::regular) || fs::equivalent(argv[1], argv[4]) ||
                 fs::equivalent(argv[0], argv[4], fsError)))
             return 2;
@@ -364,11 +409,17 @@ int main(int argc, char **argv) {
         return 1;
     }
     const bool declarative = foreground && !foreground->logicSection;
-    if (declarative || options.localSeconds) {
+    if (profile && declarative && interval) {
+        std::cerr << "Profiling with presses requires a Lua component\n";
+        return 2;
+    }
+    if (declarative && !options.localSeconds)
+        options.localSeconds = 10 * 3600 + 9 * 60;
+    if (options.localSeconds) {
         // 2025-01-01 local midnight at Core's default UTC+03:00. Reboot preserves
         // simulated elapsed time without creating an epoch file in persistent storage.
         constexpr uint64_t midnight = 1735689600 - 3 * 3600;
-        const auto initial = midnight + options.localSeconds.value_or(10 * 3600 + 9 * 60);
+        const auto initial = midnight + *options.localSeconds;
         platform.rtc_read = [initial, &now](uint64_t &epoch) {
             epoch = initial + (now - start) / 1000;
             return flint::Error::ok;
@@ -445,12 +496,7 @@ int main(int argc, char **argv) {
             return 1;
         storage = temporary.path.string();
     }
-    fs::path providers;
-    if (fs::path(argv[0]).has_parent_path()) {
-        const auto runner = fs::canonical(argv[0], fsError);
-        if (!fsError)
-            providers = runner.parent_path() / "ignite-preview";
-    }
+    const auto providers = previewProviders(argv[0]);
     if (factory.empty()) {
         if (declarative || !options.locale.empty()) {
             if (providers.empty()) {
@@ -463,11 +509,13 @@ int main(int argc, char **argv) {
         } else
             factory = (fs::path(storage) / "factory").string();
     }
-    const auto imageParent = fs::absolute(argv[4], fsError).parent_path();
-    if (fsError || (!providers.empty() && fs::equivalent(providers, imageParent, fsError)) ||
-        fs::equivalent(factory, imageParent, fsError)) {
-        std::cerr << "Image must be outside the factory package directory\n";
-        return 2;
+    if (!profile) {
+        const auto imageParent = fs::absolute(argv[4], fsError).parent_path();
+        if (fsError || (!providers.empty() && fs::equivalent(providers, imageParent, fsError)) ||
+            fs::equivalent(factory, imageParent, fsError)) {
+            std::cerr << "Image must be outside the factory package directory\n";
+            return 2;
+        }
     }
     std::unique_ptr<flint::Core> core;
     const auto begin = [&] {
@@ -707,18 +755,34 @@ int main(int argc, char **argv) {
         if (!std::cin.eof())
             return 2;
     } else {
+        constexpr uint64_t stepMs = 33;
+        std::optional<ignite::UiProfile> profiler;
+        if (profile)
+            profiler.emplace();
         for (uint64_t i = 0; i < frames; ++i) {
             if (core->runtime().scripted() && interval && i % interval == 0 &&
                 core->postInput({flint::InputKind::press, 1, core->runtime().generation()}) !=
-                    flint::Error::ok)
+                    flint::Error::ok) {
+                if (profile)
+                    std::cerr << "Press rejected at frame " << i << " (check input.focused)\n";
                 return 1;
-            now += 33;
-            core->tick();
+            }
+            now += stepMs;
+            const bool invalidated = core->tick();
             if (core->lastLogicError() != flint::Error::ok) {
                 std::cerr << "Lua application failed at frame " << i << '\n';
                 return 1;
             }
+            if (profiler && !profiler->sample(*core, invalidated)) {
+                std::cerr << "Cannot profile scene at frame " << i << '\n';
+                return 1;
+            }
         }
+        if (profiler)
+            return profiler->report(*core, interval, stepMs, options.timings,
+                       options.localSeconds, options.locale)
+                ? 0
+                : 1;
     }
     if (core->scene(scene) != flint::Error::ok)
         return 1;

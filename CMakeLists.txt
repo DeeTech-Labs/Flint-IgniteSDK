@@ -140,8 +140,10 @@ endif()
 
 if(FLINT_PLATFORM_TESTS AND FLINT_SDK_TOOLS)
     set(_flint_sdk_lua_arg)
+    set(_flint_profile_filter)
     if(NOT FLINT_ENABLE_LUA)
         set(_flint_sdk_lua_arg --without-lua)
+        set(_flint_profile_filter -k declarative)
     endif()
     add_executable(watchface_tests tests/watchfaces.cpp)
     target_link_libraries(watchface_tests PRIVATE flint_platform)
@@ -150,6 +152,9 @@ if(FLINT_PLATFORM_TESTS AND FLINT_SDK_TOOLS)
         $<TARGET_FILE:ignite-check> $<TARGET_FILE:watchface_tests>
         ${CMAKE_CURRENT_BINARY_DIR}/watchface-previews ${_flint_sdk_lua_arg})
 
+    add_test(NAME sdk_ui_profile COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_ui_profile.py $<TARGET_FILE:ignite-run> ${_flint_profile_filter})
+    set_tests_properties(sdk_ui_profile PROPERTIES TIMEOUT 120)
     add_test(NAME sdk_workflow COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_sdk.py $<TARGET_FILE:ignite-check> ${_flint_sdk_lua_arg})
 endif()
@@ -179,7 +184,8 @@ if(FLINT_SDK_TOOLS)
     install(TARGETS ignite-check ignite-run RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
     install(FILES ${_ignite_preview_packages} DESTINATION ${CMAKE_INSTALL_BINDIR}/ignite-preview)
     install(PROGRAMS tools/ignite.py DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME ignite)
-    install(FILES tools/ignite_doctor.py tools/compile_ignite.py tools/build_package.py tools/flim.py
+    install(FILES tools/ignite_doctor.py tools/ui_profile.py
+        tools/compile_ignite.py tools/build_package.py tools/flim.py
         DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
 
