@@ -723,6 +723,7 @@ Error Core::launch(std::string_view id, std::string_view component) {
         notice("app_error", std::string(id), "error_" + std::to_string(unsigned(result)));
     }
     if (result == Error::ok) {
+        closeQuick();
         if (notice_ && noticeKey_ != "pairing") {
             presentation_.reset();
             operationUntil_ = UINT64_MAX;
@@ -1175,11 +1176,15 @@ Error Core::scene(FlintRender::Scene &scene) {
     TimingScope timing(platform_.microseconds, sceneTiming_);
     if (chooser_ && !chooserValid())
         closeChooser();
+    if (quick_.owner &&
+        (runtime_.consumerGeneration() != quick_.owner || runtime_.state() != State::active))
+        closeQuick();
     auto error = presentation_ ? operationRender(scene)
         : chooser_             ? chooserRender(scene)
         : edge_                ? edgeRender(scene)
                                : runtime_.render(bindings(), scene);
     if (error != Error::ok && presentation_) {
+        closeQuick();
         presentation_.reset();
         operationUntil_ = UINT64_MAX;
         error = runtime_.render(bindings(), scene);

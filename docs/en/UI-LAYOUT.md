@@ -54,17 +54,41 @@ Cards start 12 px from the edge. The palette uses `theme.surface` for cards,
   saving and removal. Compare the pairing code with Flare and confirm in
   Flare. You can reject the request on the watch.
 
+### Quick settings from the watchface
+
+Swipe down from the top edge of the watchface and lift your finger. Swipe up
+on the panel or tap the chevron at the top left to return to the clock.
+
+![Quick settings with sound enabled](../../.github/assets/quick-en.png)
+
+- Tap the track or drag the slider to preview a percentage. Release on the
+  track to save manual mode and a brightness level from 5 to 100% together.
+  The backlight may take up to a second to change. Move off the track before
+  lifting your finger to cancel.
+- Auto appears when an ambient light sensor is available. Tap again to
+  restore your saved manual brightness.
+- The bell shows the current sound mode. Tap to switch modes. If it shows
+  Error, tap again to retry applying the saved mode.
+- The gear opens the built-in Settings app. Gray controls are unavailable.
+  For example, a build without Lua supports the panel but disables the
+  built-in Settings app. A pairing request takes priority and closes the panel.
+
+These Core captures show [Auto with a simulated light sensor](../../.github/assets/quick-automatic.png)
+and [the panel without Lua or a light sensor](../../.github/assets/quick-no-lua.png).
+
 ### Host checks
 
 For an SDK build with Lua, run these checks from the repository root.
-Replace `build/docs-sdk` with your build directory.
+Replace `build/docs-sdk` with your build directory. Without Lua, select only
+the panel test with `-R "^quick_settings$"`.
 
 ```sh
-ctest --test-dir build/docs-sdk -C Debug -R "^(touch_navigation|system_ui|services_ui)$" --output-on-failure
+ctest --test-dir build/docs-sdk -C Debug -R "^(quick_settings|touch_navigation|system_ui|services_ui)$" --output-on-failure
 ```
 
 | Check | Scenarios | PPM directory in the build |
 | --- | --- | --- |
+| `quick_settings` | Brightness, sound, cancellation, errors and pairing with and without Lua | `quick-previews/` |
 | `touch_navigation` | Power-on, swipe, reversal, re-grab, scrolling, settings and reduced motion | `touch-previews/` |
 | `system_ui` | English and Russian screens, long names, empty grid, package operations, errors and pairing | `system-ui-previews/` |
 | `services_ui` | Service list and controls, cancelled touch, instance replacement and keyboard selection | `services-previews/` |
