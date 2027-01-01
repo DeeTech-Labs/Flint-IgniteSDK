@@ -11,8 +11,6 @@ import tempfile
 from pathlib import Path
 
 
-HEADER = struct.Struct("<8sHHIIIII32s")
-ENTRY = struct.Struct("<IHHIIII")
 LIMITS = ("package_bytes", "resource_bytes", "internal_bytes", "external_bytes", "instructions")
 
 
@@ -64,7 +62,7 @@ def validate_snapshot(path, validator):
 
 
 def inspect_package(args):
-    from build_package import MAX_MANIFEST_BYTES, MAX_PACKAGE_BYTES, TYPES
+    from build_package import ENTRY, HEADER, MAX_MANIFEST_BYTES, MAX_PACKAGE_BYTES, TYPES
     from compile_ignite import COMPONENTS
 
     section_names = {number: name for name, number in TYPES.items()}
