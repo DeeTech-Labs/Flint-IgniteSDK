@@ -47,6 +47,7 @@ Error Core::loadChooserApp() {
     auto &c = *chooser_;
     c.preview = false;
     c.view.stop();
+    c.view.host({});
     Installed app;
     File file;
     Package package;
@@ -152,9 +153,31 @@ Error Core::previewClock() {
     if (!std::any_of(face.manifest.components.begin(), face.manifest.components.end(),
             [&](const auto &component) { return component.id == id && clockFace(component); }))
         return Error::source_unavailable;
-    // No foreground host or input. Scripts can only contribute an isolated initial frame.
-    // Declarative values are populated from the preview's own declarations.
+    // The isolated initial update and its text bindings share one clock sample.
+    // Runtime still enforces the candidate's own declarations. The snapshot has
+    // no foreground host, storage, input, output or live platform callbacks.
     c.view.stop();
+    c.previewEpoch = now();
+    int offset{};
+    c.previewOffset = utcOffset(offset) == Error::ok ? std::optional<int>(offset) : std::nullopt;
+    c.view.host({&c,
+        [](void *context, AppService service, std::string_view key, std::string_view,
+            AppReply &reply) {
+            const auto &snapshot = *static_cast<const ClockChooser *>(context);
+            if (service == AppService::time && key.empty()) {
+                if (!snapshot.previewEpoch || snapshot.previewEpoch > uint64_t(INT64_MAX))
+                    return Error::source_unavailable;
+                reply.number = int64_t(snapshot.previewEpoch);
+            } else if (service == AppService::settings && key == "utc_offset_minutes") {
+                if (!snapshot.previewOffset)
+                    return Error::source_unavailable;
+                reply.number = *snapshot.previewOffset;
+            } else
+                return Error::not_supported;
+            reply.numeric = true;
+            return Error::ok;
+        },
+        nullptr, true});
     return c.view.launchValidated(
         file, package, std::move(face.manifest), id, platform_.memory, platform_.capabilities);
 }
@@ -264,7 +287,7 @@ Error Core::chooserRender(FlintRender::Scene &scene) {
     auto &c = *chooser_;
     if (c.preview) {
         Values values;
-        fillBindings(values, c.view, now(), false);
+        fillBindings(values, c.view, c.view.scripted() ? c.previewEpoch : now(), false);
         c.error = c.view.render(values, scene);
         if (c.error == Error::ok)
             return Error::ok;

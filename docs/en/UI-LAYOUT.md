@@ -75,7 +75,7 @@ bottom row uses `normal` with INDEX8 artwork. The first two columns show the six
 system apps before and after scrolling by two rows. The right column shows the four
 installed apps. Storage determines row order. Authors supply app names in
 the manifest. [Watch faces](../../system/watchfaces.json) uses the clock icon
-and lists all eight installed watch faces.
+and lists all ten installed watch faces.
 
 The stock set uses 48×48 px canvases. Each 46×46 px tile has a 14 px radius
 and a 1 px inset. The main strokes are 3 px wide with round caps. Bells
@@ -193,7 +193,7 @@ python3 tests/spark_gallery.py build/docs-sdk
 | `system_calendar` | Local dates, month navigation, keyboard, storage and recovery | `system-calendar-previews/` |
 | `system_timer` | Background countdown, repeat, alert priority and return to the app | `system-timer-previews/` |
 | `calendar`, `calculator`, `timer`, `stopwatch` | Month boundaries, extreme values, errors, presses and cancellation | `calendar-previews/`, `calculator-previews/`, `timer-previews/`, `stopwatch-previews/` |
-| `watchfaces` | Eight styles, unavailable RTC, leap day and midnight | `watchface-previews/` |
+| `watchfaces` | Ten styles with Lua, eight without, unavailable RTC, leap day and midnight | `watchface-previews/` |
 
 The [corner check](../../tests/spark_screen.h) compares painted pixels with
 the scene’s solid background, including vertical scroll frames. Content

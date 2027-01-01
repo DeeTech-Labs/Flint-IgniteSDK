@@ -232,7 +232,7 @@ def check_icons(frame, expected, background, labels):
     return rows
 
 
-# Six factory rows plus four installed apps. Installing all eight faces must
+# Six factory rows plus four installed apps. Installing all ten faces must
 # not add rows. Only the system.watchfaces app uses the stock clock glyph.
 with tempfile.TemporaryDirectory(dir=ROOT / "temp") as work:
     directory = Path(work)
@@ -242,7 +242,7 @@ with tempfile.TemporaryDirectory(dir=ROOT / "temp") as work:
     install.mkdir()
     apps = ("calendar", "calculator", "timer", "stopwatch")
     faces = sorted(EXAMPLES_DIR.glob("face-*/sample.ignit"))
-    assert len(faces) == 8
+    assert len(faces) == 10
     for package in faces + [EXAMPLES_DIR / name / "sample.ignit" for name in apps]:
         shutil.copyfile(package, install / (package.parent.name + ".ignit"))
     theme = json.loads((ROOT / "system/theme.json").read_text(encoding="utf-8"))

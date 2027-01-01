@@ -1,0 +1,79 @@
+{
+    "id": "flint.face.orbit",
+    "name": "Orbit",
+    "publisher": "deetech",
+    "version": 1,
+    "resources": [
+        {
+            "id": 100,
+            "path": "dial.png",
+            "format": "image",
+            "representation": "INDEX8"
+        },
+        {
+            "id": 117,
+            "path": "disc-17.png",
+            "format": "image",
+            "representation": "A4",
+            "mask": "alpha"
+        },
+        {
+            "id": 113,
+            "path": "disc-13.png",
+            "format": "image",
+            "representation": "A4",
+            "mask": "alpha"
+        },
+        {
+            "id": 109,
+            "path": "disc-9.png",
+            "format": "image",
+            "representation": "A4",
+            "mask": "alpha"
+        },
+        {
+            "id": 105,
+            "path": "disc-5.png",
+            "format": "image",
+            "representation": "A4",
+            "mask": "alpha"
+        }
+    ],
+    "components": [
+        {
+            "id": "main",
+            "type": "watchface",
+            "role": "clock",
+            "app_api": 1,
+            "capabilities": 195,
+            "permissions": [
+                "ui.render",
+                "ui.resources",
+                "time.read",
+                "system.settings.read",
+                "time.timer.create"
+            ],
+            "budget": {
+                "internal": 49152,
+                "external": 0,
+                "instructions": 4096
+            },
+            "logic": {
+                "language": "lua",
+                "path": "main.lua"
+            },
+            "ui": [
+                {"kind": "rect", "w": 280, "h": 240, "color": "#090921"},
+                {"kind": "image", "id": "dial", "resource": 100, "x": 24, "y": 4, "w": 232, "h": 232},
+                {"kind": "image", "resource": 117, "x": 0, "y": 0, "w": 17, "h": 17, "color": "#623452", "id": "hour"},
+                {"kind": "image", "resource": 113, "x": 0, "y": 0, "w": 13, "h": 13, "color": "#ffab77"},
+                {"kind": "image", "resource": 113, "x": 0, "y": 0, "w": 13, "h": 13, "color": "#16607a", "id": "minute"},
+                {"kind": "image", "resource": 109, "x": 0, "y": 0, "w": 9, "h": 9, "color": "#67fff4"},
+                {"kind": "image", "resource": 109, "x": 0, "y": 0, "w": 9, "h": 9, "color": "#534690", "id": "second"},
+                {"kind": "image", "resource": 105, "x": 0, "y": 0, "w": 5, "h": 5, "color": "#e4dfff"},
+                {"kind": "text", "x": 140, "y": 136, "center": true, "text": "${time.read}", "color": "#f7f5ff", "font": 2, "id": "time"},
+                {"kind": "text", "x": 140, "y": 172, "center": true, "text": "${time.date}", "color": "#b5c7ed", "font": 0, "id": "date"}
+            ]
+        }
+    ]
+}

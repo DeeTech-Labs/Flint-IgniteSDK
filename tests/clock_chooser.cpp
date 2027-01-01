@@ -57,10 +57,11 @@ int main(int argc, char **argv) {
     const auto down = InputKind::touch_down, up = InputKind::touch_up;
     const auto tap = [&](int x, int y) { return touch(down, x, y) && touch(up, x, y); };
     const auto hold = [&] {
-        if (!touch(down, 200, 201))
+        const int x = core->runtime().scripted() ? 255 : 200;
+        if (!touch(down, x, 201))
             return false;
         at += 600;
-        return core->tick() && touch(up, 200, 201);
+        return core->tick() && touch(up, x, 201);
     };
     const auto text = [&]() -> std::string {
         FlintRender::Scene scene;
@@ -214,7 +215,7 @@ int main(int argc, char **argv) {
                 targets.push_back(p.manifest.id + "/" + component.id);
         return true;
     });
-    CHECK(targets.size() == (argc == 4 ? 15 : 9) && targets.front() == stock);
+    CHECK(targets.size() == (argc == 4 ? 15u : size_t(argc - 2)) && targets.front() == stock);
     Writer epoch;
     epoch.n(1700000000, 8);
     CHECK(call(Method::time_set, epoch) == Error::ok);
@@ -326,7 +327,8 @@ int main(int argc, char **argv) {
     at += 600;
     CHECK(core->tick() && touch(up, 255, 100));
     CHECK(text().find("Циферблаты") != std::string::npos);
-    CHECK(tap(140, 150) && text() == "idle");
+    CHECK(tap(140, 150) && text() == "snapshot");
+    CHECK(!fs::exists(store / "app-test.interactive.kv"));
     CHECK(tap(120, 100) && tap(30, 28) && text() == "released");
 #endif
     // A newly generated face must be selectable, including after a restart.

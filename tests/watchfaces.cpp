@@ -1,8 +1,10 @@
 #include "spark_screen.h"
+#include <cmath>
 #include <filesystem>
 #include <flint/core.h>
 #include <fstream>
 #include <iostream>
+#include <numbers>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -55,6 +57,38 @@ static int capture(Core &core, const fs::path &path, std::string_view time, std:
     return 0;
 }
 
+// Compare the actual projected nodes with the mathematical clock, independently
+// of the package's fixed-point lookup and the reference pictures.
+static int geometry(Core &core, bool classic, unsigned minute, unsigned second) {
+    FlintRender::Scene scene;
+    CHECK(core.scene(scene) == Error::ok && scene.valid);
+    CHECK(scene.count == (classic ? 15 : 10));
+    const auto at = [&](int index, int r, double turns) {
+        const auto &op = scene.ops[index];
+        const auto angle = turns * 2 * std::numbers::pi;
+        const auto x = op.x + op.w / 2, y = op.y + op.h / 2;
+        return op.kind == FlintRender::ResourceImage &&
+            std::abs(x - 140 - r * std::sin(angle)) <= 1 &&
+            std::abs(y - (classic ? 103 : 120) + r * std::cos(angle)) <= 1;
+    };
+    if (classic) {
+        for (int i = 0; i < 3; ++i) {
+            CHECK(at(2 + i, 7 + 16 * i, minute / 720.0));
+            CHECK(scene.ops[2 + i].extra == 200 + (minute + 6) / 12 % 30);
+        }
+        for (int i = 0; i < 5; ++i) {
+            CHECK(at(5 + i, 7 + 15 * i, minute / 60.0));
+            CHECK(scene.ops[5 + i].extra == 200 + minute % 30);
+        }
+        CHECK(at(12, 88, second / 60.0));
+    } else {
+        CHECK(at(3, 89, minute / 720.0));
+        CHECK(at(5, 100, minute / 60.0));
+        CHECK(at(7, 110, second / 60.0));
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
     CHECK(argc == 6);
     const fs::path output(argv[4]);
@@ -88,7 +122,9 @@ int main(int argc, char **argv) {
     };
     CHECK(select(Role::clock, id + "/main") == Error::ok);
     CHECK(core.runtime().manifest().id == id && core.runtime().component().role == Role::clock);
-    CHECK(!core.runtime().scripted());
+    const bool classic = id == "flint.face.classic";
+    const bool scripted = classic || id == "flint.face.orbit";
+    CHECK(core.runtime().scripted() == scripted);
     CHECK(setting("show_seconds", "1") == Error::ok);
     CHECK(select(Role::locale, "system.locale/en") == Error::ok);
     CHECK(capture(core, output / "unset-en.ppm", "--:--", "Sync time in Flare") == 0);
@@ -98,16 +134,48 @@ int main(int argc, char **argv) {
     // UTC+01:00 crosses local midnight two seconds after synchronization.
     CHECK(setting("utc_offset", "60") == Error::ok);
     Writer epoch;
-    epoch.n(1709247598, 8);
+    epoch.n(1709247598 - scripted, 8);
     CHECK(request(Method::time_set, epoch) == Error::ok);
+    if (scripted)
+        now += 1000;
     core.tick();
     CHECK(capture(core, output / "before.ppm", "23:59", "29.02.2024") == 0);
-    CHECK(core.nextWake() == now + 2000);
+    CHECK(core.nextWake() == now + (scripted ? 1000 : 2000));
+    if (scripted)
+        CHECK(geometry(core, classic, 719, 58) == 0);
     now += 2000;
     CHECK(core.tick());
     CHECK(capture(core, output / "after.ppm", "00:00", "01.03.2024") == 0);
+    if (scripted)
+        CHECK(geometry(core, classic, 0, 0) == 0);
     CHECK(setting("utc_offset", "-285") == Error::ok);
+    now += 1000;
+    core.tick();
+    if (scripted)
+        CHECK(geometry(core, classic, 375, 1) == 0);
     CHECK(capture(core, output / "offset.ppm", "18:15", "29.02.2024") == 0);
+
+    CHECK(setting("utc_offset", "60") == Error::ok);
+    Writer daytime;
+    daytime.n(1709164800 + 9 * 3600 + 8 * 60 + 37, 8);
+    CHECK(request(Method::time_set, daytime) == Error::ok);
+    now += 1000;
+    core.tick();
+    CHECK(capture(core, output / "gallery.ppm", "10:08", "29.02.2024") == 0);
+    if (scripted) {
+        for (unsigned i = 0; i < 720; ++i) {
+            CHECK(core.lastLogicError() == Error::ok);
+            CHECK(geometry(core, classic, (608 + i) % 720, 38) == 0);
+            now += 60000;
+            core.tick();
+        }
+        for (unsigned i = 0; i < 60; ++i) {
+            CHECK(geometry(core, classic, 608 + (i + 38) / 60, (i + 38) % 60) == 0);
+            now += 1000;
+            core.tick();
+        }
+        CHECK(core.lastLogicError() == Error::ok);
+    }
 
     // A saved epoch cannot establish how long a powered-off watch spent without an RTC.
     platform.rtc_read = [](uint64_t &) { return Error::source_unavailable; };

@@ -1,0 +1,84 @@
+{
+    "id": "flint.face.classic",
+    "name": "FlinT Classic",
+    "publisher": "deetech",
+    "version": 1,
+    "resources": [
+        {"id": 100, "path": "dial.png", "format": "image", "representation": "INDEX8"},
+        {"id": 108, "path": "disc-8.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 114, "path": "disc-14.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 107, "path": "disc-7.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 200, "path": "strokes/0.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 201, "path": "strokes/6.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 202, "path": "strokes/12.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 203, "path": "strokes/18.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 204, "path": "strokes/24.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 205, "path": "strokes/30.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 206, "path": "strokes/36.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 207, "path": "strokes/42.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 208, "path": "strokes/48.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 209, "path": "strokes/54.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 210, "path": "strokes/60.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 211, "path": "strokes/66.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 212, "path": "strokes/72.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 213, "path": "strokes/78.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 214, "path": "strokes/84.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 215, "path": "strokes/90.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 216, "path": "strokes/96.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 217, "path": "strokes/102.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 218, "path": "strokes/108.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 219, "path": "strokes/114.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 220, "path": "strokes/120.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 221, "path": "strokes/126.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 222, "path": "strokes/132.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 223, "path": "strokes/138.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 224, "path": "strokes/144.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 225, "path": "strokes/150.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 226, "path": "strokes/156.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 227, "path": "strokes/162.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 228, "path": "strokes/168.png", "format": "image", "representation": "A4", "mask": "alpha"},
+        {"id": 229, "path": "strokes/174.png", "format": "image", "representation": "A4", "mask": "alpha"}
+    ],
+    "components": [
+        {
+            "id": "main",
+            "type": "watchface",
+            "role": "clock",
+            "app_api": 1,
+            "capabilities": 195,
+            "permissions": [
+                "ui.render",
+                "ui.resources",
+                "time.read",
+                "system.settings.read",
+                "time.timer.create"
+            ],
+            "budget": {
+                "internal": 49152,
+                "external": 0,
+                "instructions": 4096
+            },
+            "logic": {
+                "language": "lua",
+                "path": "main.lua"
+            },
+            "ui": [
+                {"kind": "rect", "w": 280, "h": 240, "color": "#081421"},
+                {"kind": "image", "id": "dial", "resource": 100, "x": 42, "y": 5, "w": 196, "h": 196},
+                {"kind": "image", "resource": 200, "x": 128, "y": 91, "w": 24, "h": 24, "color": "#fff4da", "id": "hour"},
+                {"kind": "image", "resource": 200, "x": 128, "y": 91, "w": 24, "h": 24, "color": "#fff4da"},
+                {"kind": "image", "resource": 200, "x": 128, "y": 91, "w": 24, "h": 24, "color": "#fff4da"},
+                {"kind": "image", "resource": 200, "x": 128, "y": 91, "w": 24, "h": 24, "color": "#efbd79", "id": "minute"},
+                {"kind": "image", "resource": 200, "x": 128, "y": 91, "w": 24, "h": 24, "color": "#efbd79"},
+                {"kind": "image", "resource": 200, "x": 128, "y": 91, "w": 24, "h": 24, "color": "#efbd79"},
+                {"kind": "image", "resource": 200, "x": 128, "y": 91, "w": 24, "h": 24, "color": "#efbd79"},
+                {"kind": "image", "resource": 200, "x": 128, "y": 91, "w": 24, "h": 24, "color": "#efbd79"},
+                {"kind": "image", "resource": 114, "x": 0, "y": 0, "w": 14, "h": 14, "color": "#091829", "id": "hub"},
+                {"kind": "image", "resource": 108, "x": 0, "y": 0, "w": 8, "h": 8, "color": "#ff7341", "id": "pin"},
+                {"kind": "image", "resource": 107, "x": 0, "y": 0, "w": 7, "h": 7, "color": "#ff7341", "id": "second"},
+                {"kind": "text", "x": 72, "y": 225, "center": true, "text": "${time.read}", "color": "#fff4da", "font": 0, "id": "time"},
+                {"kind": "text", "x": 181, "y": 225, "center": true, "text": "${time.date}", "color": "#efbd79", "font": 0, "id": "date"}
+            ]
+        }
+    ]
+}

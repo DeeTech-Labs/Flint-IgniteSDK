@@ -36,7 +36,20 @@ def scripted_face(directory):
 return {
     update = function(dt)
         if dt == 0 then
-            ignite.value('touch', 'idle')
+            local utc = ignite.read('time.read')
+            local zone = ignite.read('system.settings.read','utc_offset_minutes')
+            local profile = ignite.read('system.info')
+            if not utc or not zone then
+                ignite.value('touch','clock missing')
+            elseif profile then
+                ignite.value('touch','idle')
+            else
+                -- This is the isolated preview. Declarations alone cannot enable writes
+                -- or access to unrelated settings, even with a foreground app installed.
+                local setting = ignite.read('system.settings.read','show_seconds')
+                local result = ignite.storage_set('probe','denied')
+                ignite.value('touch',not setting and result == 4 and 'snapshot' or 'leak')
+            end
             ignite.schedule(0)
         end
     end,
@@ -48,7 +61,8 @@ return {
     component = {
         'id': 'main', 'type': 'watchface', 'role': 'clock', 'capabilities': 2241,
         'app_api': 1, 'logic': {'language': 'lua', 'path': 'main.lua'},
-        'permissions': ['ui.render', 'input.focused', 'time.timer.create'],
+        'permissions': ['ui.render', 'input.focused', 'time.timer.create', 'time.read',
+                        'system.info', 'system.settings.read', 'storage.private'],
         'budget': {'internal': 49152, 'external': 0, 'instructions': 4096},
         'ui': [{'kind': 'rect', 'w': 280, 'h': 240},
                {'kind': 'text', 'x': 40, 'y': 120, 'text': '${app.touch}'}],
@@ -76,8 +90,8 @@ def exercise(output, samples=None):
         scripted_face(root)
         if samples is None:
             samples = [fixture(root, 'many', 14)]
-        elif len(samples) != 8:
-            raise RuntimeError('Expected eight face packages')
+        elif len(samples) not in (8, 10):
+            raise RuntimeError('Expected eight or ten face packages')
         subprocess.run([sys.argv[1], root, output, *samples], check=True)
     with Image.open(output / "only-stock.ppm") as idle, Image.open(output / "back-pressed.ppm") as down:
         assert ImageChops.difference(idle, down).getbbox() == (14, 10, 52, 48)
@@ -86,5 +100,9 @@ def exercise(output, samples=None):
 output = Path(sys.argv[2])
 external = os.getenv('FLINT_TEST_FACES')
 exercise(output, sorted(Path(external).glob('face-*.ignit')) if external else None)
-# Also compare full-screen previews with active faces for all eight SDK projects.
-exercise(output / 'collection', sorted(EXAMPLES_DIR.glob('face-*/sample.ignit')))
+# Compare full-screen previews with active faces for each supported SDK project.
+lua = sys.argv[3] == '1'
+faces = [p for p in sorted(EXAMPLES_DIR.glob('face-*/sample.ignit'))
+         if lua or not (ROOT / 'examples' / p.parent.name / 'main.lua').exists()]
+assert len(faces) == (10 if lua else 8)
+exercise(output / 'collection', faces)

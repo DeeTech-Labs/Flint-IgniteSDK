@@ -106,12 +106,12 @@ with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
             data / "third_party/Lato/Lato-LICENSE.txt").read_bytes()
 
     faces = sorted(examples.glob("face-*/project.json"))
-    assert len(faces) == 8
+    assert len(faces) == 10
     for source in [*faces, *(examples / name / "project.json" for name in apps)]:
         name = source.parent.name
         package = root / (name + ".ignit")
         sample = source.parent / "sample.ignit"
-        supported = name not in apps or doctor["simulator"]["lua"]
+        supported = not (source.parent / "main.lua").exists() or doctor["simulator"]["lua"]
         assert sample.is_file() == supported, name
         if supported:
             installed("build", source, package)

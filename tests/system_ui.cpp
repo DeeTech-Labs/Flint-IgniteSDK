@@ -233,7 +233,7 @@ int main(int argc, char **argv) {
     constexpr int lastStock = stockRows - visibleRows;
     constexpr int lastPage = totalRows - visibleRows;
     if (iconList) {
-        // Four actual user apps and eight watchfaces join the stock factory.
+        // Four actual user apps and ten watchfaces join the stock factory.
         for (const auto &file : std::filesystem::directory_iterator(argv[4])) {
             std::filesystem::copy_file(file.path(), core.packages().staging());
             std::string id;
