@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Keep Spark running when the Python Companion client reopens its built-in USB Serial/JTAG port on Linux. The client no longer pulses the reset lines during connection.
 - Keep the clock unset on RTC-equipped devices until a valid reading or synchronization arrives. Report the source in diagnostics and apply small manual brightness changes exactly.
 - Validate a rollback target and stage its reference before changing permissions or stopping an app. Reload the selected theme and locale after rollback. Report failed factory role activation or rendering during recovery.
 - Discard corrupt and explicitly cancelled uploads while retaining interrupted transfers for resume. A retry of a rejected transfer starts at byte zero.
@@ -32,6 +33,7 @@ The format follows Keep a Changelog.
 
 ### Added
 - Choose a 5, 10, 15, 30 or 60 second screen timeout in factory Settings or through authenticated Companion settings. The default is 15 seconds. OS adapters can read the saved preference with `Core::screenTimeoutSeconds()`.
+- Provide a JSON Schema for editor completion and validation of Ignite projects, with regression checks against example and system projects.
 - Documentation checks for local/cross-repository links, anchors, config examples, generated registry drift and compiled/replayed examples.
 - Isolated per-component background Lua services, explicit execute/autostart consent, model-bounded memory and one fixed shared service CPU pool, independent of foreground budgets.
 - Typed same-package IPC, atomic revision-checked RAM state, asynchronous globally throttled persistence and bounded six-reading thermometer history.
