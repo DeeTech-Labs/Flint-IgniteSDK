@@ -33,89 +33,89 @@
                     "y": 0,
                     "w": 280,
                     "h": 240,
-                    "color": "#0e151f"
+                    "color": "theme.background"
                 },
                 {
                     "kind": "text",
                     "id": "title",
                     "x": 24,
-                    "y": 31,
+                    "y": 35,
                     "text": "${app.title}",
-                    "color": "#f5f8ff"
+                    "color": "theme.text"
                 },
                 {
                     "kind": "text",
                     "x": 176,
-                    "y": 31,
+                    "y": 35,
                     "text": "${app.repeat}",
                     "center": true,
-                    "color": "#c1ccdb"
+                    "color": "theme.text"
                 },
                 {
                     "kind": "rounded",
                     "id": "track",
                     "x": 218,
-                    "y": 13,
+                    "y": 17,
                     "w": 39,
                     "h": 22,
                     "extra": 11,
-                    "color": "#47586d"
+                    "color": "theme.pressed"
                 },
                 {
                     "kind": "rounded",
                     "id": "knob",
                     "x": 221,
-                    "y": 16,
+                    "y": 20,
                     "w": 16,
                     "h": 16,
                     "extra": 8,
-                    "color": "#ffffff"
+                    "color": "theme.text"
                 },
                 {
                     "kind": "rounded",
                     "id": "minus",
-                    "x": 10,
+                    "x": 12,
                     "y": 53,
                     "w": 44,
                     "h": 44,
                     "extra": 22,
-                    "color": "#233245"
+                    "color": "theme.surface"
                 },
                 {
                     "kind": "rounded",
-                    "x": 23,
+                    "x": 25,
                     "y": 74,
                     "w": 18,
                     "h": 3,
                     "extra": 1,
-                    "color": "#ff982e"
+                    "color": "theme.accent"
                 },
                 {
                     "kind": "rounded",
-                    "x": 226,
+                    "x": 224,
                     "y": 53,
                     "w": 44,
                     "h": 44,
                     "extra": 22,
-                    "color": "#233245"
+                    "color": "theme.surface"
                 },
                 {
                     "kind": "rounded",
-                    "x": 239,
+                    "x": 237,
                     "y": 74,
                     "w": 18,
                     "h": 3,
                     "extra": 1,
-                    "color": "#ff982e"
+                    "color": "theme.accent"
                 },
                 {
                     "kind": "rounded",
-                    "x": 247,
+                    "x": 245,
                     "y": 66,
                     "w": 3,
                     "h": 19,
                     "extra": 1,
-                    "color": "#ff982e"
+                    "color": "theme.accent"
                 },
                 {
                     "kind": "text",
@@ -124,7 +124,7 @@
                     "text": "${app.m1}${app.m2}:${app.s1}${app.s2}",
                     "font": 2,
                     "center": true,
-                    "color": "#f5f8ff"
+                    "color": "theme.text"
                 },
                 {
                     "kind": "rounded",
@@ -134,7 +134,7 @@
                     "w": 67,
                     "h": 3,
                     "extra": 1,
-                    "color": "#ff982e"
+                    "color": "theme.accent"
                 },
                 {
                     "kind": "rounded",
@@ -143,7 +143,7 @@
                     "w": 60,
                     "h": 39,
                     "extra": 13,
-                    "color": "#233245"
+                    "color": "theme.surface"
                 },
                 {
                     "kind": "text",
@@ -151,7 +151,7 @@
                     "y": 143,
                     "text": "${app.p0}",
                     "center": true,
-                    "color": "#c1ccdb"
+                    "color": "theme.text"
                 },
                 {
                     "kind": "rounded",
@@ -160,7 +160,7 @@
                     "w": 60,
                     "h": 39,
                     "extra": 13,
-                    "color": "#233245"
+                    "color": "theme.surface"
                 },
                 {
                     "kind": "text",
@@ -168,7 +168,7 @@
                     "y": 143,
                     "text": "${app.p1}",
                     "center": true,
-                    "color": "#c1ccdb"
+                    "color": "theme.text"
                 },
                 {
                     "kind": "rounded",
@@ -177,7 +177,7 @@
                     "w": 60,
                     "h": 39,
                     "extra": 13,
-                    "color": "#233245"
+                    "color": "theme.surface"
                 },
                 {
                     "kind": "text",
@@ -185,7 +185,7 @@
                     "y": 143,
                     "text": "${app.p2}",
                     "center": true,
-                    "color": "#c1ccdb"
+                    "color": "theme.text"
                 },
                 {
                     "kind": "rounded",
@@ -194,7 +194,7 @@
                     "w": 60,
                     "h": 39,
                     "extra": 13,
-                    "color": "#233245"
+                    "color": "theme.surface"
                 },
                 {
                     "kind": "text",
@@ -202,7 +202,7 @@
                     "y": 143,
                     "text": "${app.p3}",
                     "center": true,
-                    "color": "#c1ccdb"
+                    "color": "theme.text"
                 },
                 {
                     "kind": "text",
@@ -212,7 +212,7 @@
                     "text": "${app.m1}${app.m2}:${app.s1}${app.s2}",
                     "font": 1,
                     "center": true,
-                    "color": "#f5f8ff"
+                    "color": "theme.text"
                 },
                 {
                     "kind": "rounded",
@@ -221,7 +221,7 @@
                     "w": 232,
                     "h": 6,
                     "extra": 3,
-                    "color": "#233245"
+                    "color": "theme.pressed"
                 },
                 {
                     "kind": "rounded",
@@ -231,7 +231,7 @@
                     "w": 232,
                     "h": 6,
                     "extra": 3,
-                    "color": "#ff982e"
+                    "color": "theme.accent"
                 },
                 {
                     "kind": "text",
@@ -240,17 +240,16 @@
                     "y": 153,
                     "text": "${app.detail}",
                     "center": true,
-                    "color": "#c1ccdb"
+                    "color": "theme.muted"
                 },
                 {
                     "kind": "rounded",
-                    "id": "reset",
                     "x": 12,
                     "y": 166,
                     "w": 101,
                     "h": 46,
                     "extra": 18,
-                    "color": "#233245"
+                    "color": "theme.surface"
                 },
                 {
                     "kind": "text",
@@ -258,7 +257,7 @@
                     "y": 196,
                     "text": "${app.reset}",
                     "center": true,
-                    "color": "#f5f8ff"
+                    "color": "theme.text"
                 },
                 {
                     "kind": "rounded",
@@ -268,7 +267,7 @@
                     "w": 147,
                     "h": 46,
                     "extra": 18,
-                    "color": "#ff982e"
+                    "color": "theme.accent"
                 },
                 {
                     "kind": "text",
@@ -276,7 +275,7 @@
                     "y": 196,
                     "text": "${app.action}",
                     "center": true,
-                    "color": "#0e151f"
+                    "color": "theme.background"
                 },
                 {
                     "kind": "rounded",
@@ -286,7 +285,7 @@
                     "w": 34,
                     "h": 3,
                     "extra": 1,
-                    "color": "#ffffff"
+                    "color": "theme.text"
                 }
             ]
         }

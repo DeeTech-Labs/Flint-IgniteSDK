@@ -135,10 +135,12 @@ int main(int argc, char **argv) {
     using enum InputKind;
     const auto idle = frame("idle", ru ? "Секундомер" : "Stopwatch");
     CHECK(core.runtime().nextWake() == UINT64_MAX);
-    post(touch_down, 200, 190);
+    tap(143, 190); // The gap between the two buttons cannot start a run.
+    CHECK(core.runtime().nextWake() == UINT64_MAX);
+    post(touch_down, 144, 190);
     tick();
     CHECK(frame("pressed", "00:00") != idle);
-    post(touch_cancel, 200, 190);
+    post(touch_cancel, 144, 190);
     post(touch_up, 200, 190);
     post(touch_down, 200, 190);
     post(touch_move, 210, 190);
@@ -216,7 +218,12 @@ int main(int argc, char **argv) {
     tap(200, 190);
     now += 360000000;
     tick();
-    frame("limit", ru ? "99ч" : "99h");
+    const auto limit = frame("limit", ru ? "99ч" : "99h");
+    post(touch_down, 206, 190);
+    tick();
+    CHECK(frame("limit-pressed", "59:59") == limit);
+    post(touch_up, 206, 190);
+    tick();
     CHECK(core.runtime().nextWake() == UINT64_MAX);
     tap(70, 190);
     tap(200, 190);

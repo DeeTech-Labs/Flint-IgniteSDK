@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Show inactive Timer controls at both duration limits. Use Spark theme colors and consistent press feedback in Timer, Calculator and Calendar, and align Stopwatch actions with their touch targets.
 - Keep scrolling Apps tiles clear of Spark’s rounded corners and exclude the lower margin from taps. Align the alarm editor and watchface chooser with the system header and button grid.
 - Keep all five Spark guides usable after relocation by installing the projects, previews and both font licenses with the SDK.
 - Find bundled preview packages when launching `ignite-run` directly through PATH.

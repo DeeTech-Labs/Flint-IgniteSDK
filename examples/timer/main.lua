@@ -5,28 +5,32 @@ local titles = ru and {'Таймер', 'Отсчёт', 'Пауза', 'Готов
 local actions = ru and {'Старт', 'Пауза', 'Продолжить', 'Ещё раз', 'Заново'}
                    or {'Start', 'Pause', 'Resume', 'Again', 'Retry'}
 local presets = {30000, 60000, 300000, 900000}
-local labels = ru and {'30 с', '1 м', '5 м', '15 м'} or {'30 s', '1 m', '5 m', '15 m'}
-for i = 1, 4 do value('p' .. (i-1), labels[i]) end
+value('p0', ru and '30 с' or '30 s')
+local minutes = ru and ' м' or ' m'
+for i = 2, 4 do value('p' .. (i-1), presets[i] // 60000 .. minutes) end
 value('reset', ru and 'Сброс' or 'Reset')
 value('repeat', ru and 'Повтор' or 'Repeat')
 
-local READY, RUNNING, PAUSED, DONE, FAILED = 1, 2, 3, 4, 5
+local READY <const>, RUNNING <const>, PAUSED <const>, DONE <const>, FAILED <const> = 1, 2, 3, 4, 5
 local mode, duration, left, unit = nil, 300000, 300000, 60000
 local stamp, repeating, silent = 0, false, false
 local pointer, held, x0, y0
 local focus, keyboard = 1, false
-local orange, mint, white = 0xfcc5, 0x67b6, 0xffff
-
+local accent <const>, bg <const>, text <const> = 0xfffe, 0xfffd, 0xfffc
+local pressed <const>, muted <const> = 0xfffa, 0xfff9
+local disabled
 -- Slots: main action, reset, repeat, minus, minutes, seconds, plus, presets.
-local centers = {194, 62, 176, 32, 99, 181, 248, 42, 107, 172, 237}
-local edges = {204, 204, 36, 89, 106, 106, 89, 149, 149, 149, 149}
+local centers = {194, 62, 176, 34, 99, 181, 246, 42, 107, 172, 237}
+local edges = {204, 204, 40, 89, 106, 106, 89}
 local function highlight()
     local slot = held or keyboard and focus
+    set(ui.primary, 'color', held == 1 and pressed or accent)
+    set(ui.primary+1, 'color', held == 1 and text or bg)
     set(ui.focus, 'visible', slot and 1 or 0)
     if slot then
         set(ui.focus, 'x', centers[slot]-17)
-        set(ui.focus, 'y', edges[slot])
-        set(ui.focus, 'color', slot == 1 and 0x10a3 or held and white or mint)
+        set(ui.focus, 'y', edges[slot] or 149)
+        set(ui.focus, 'color', held and text or slot == 1 and bg or accent)
     end
 end
 
@@ -37,6 +41,13 @@ local function display()
     value('m2', n // 60 % 10)
     value('s1', n % 60 // 10)
     value('s2', n % 10)
+    if mode == READY then
+        disabled = duration == 1000 and 4 or duration == 5999000 and 7 or nil
+        set(ui.minus+1, 'color', disabled == 4 and muted or accent)
+        local plus = disabled == 7 and muted or accent
+        set(ui.minus+3, 'color', plus)
+        set(ui.minus+4, 'color', plus)
+    end
     set(ui.bar, 'w', (232 * left + duration-1) // duration)
 end
 
@@ -50,8 +61,7 @@ local function change(nextMode)
     if mode ~= nextMode then mode, held, focus = nextMode, nil, 1 end
     value('title', titles[mode])
     value('action', actions[mode])
-    set(ui.title, 'color', mode == DONE and mint or white)
-    set(ui.primary, 'color', mode == RUNNING and mint or orange)
+    set(ui.title, 'color', mode == DONE and accent or text)
     local info = ru and 'Пока открыт' or 'While open'
     if mode == FAILED then info = ru and 'Нет отсчёта' or 'Timer unavailable'
     elseif silent then info = ru and 'Без звука' or 'No sound'
@@ -129,9 +139,9 @@ local function activate(slot)
         display()
     end
     if slot == 2 or slot == 3 then
-        set(ui.track, 'color', repeating and orange or 0x42cd)
+        set(ui.track, 'color', repeating and accent or pressed)
         set(ui.knob, 'x', repeating and 238 or 221)
-        set(ui.knob, 'color', repeating and 0x10a3 or white)
+        set(ui.knob, 'color', repeating and bg or text)
     end
 end
 
@@ -161,6 +171,7 @@ local function event(kind, v, x, y, id)
         return
     elseif kind == 'touch_down' and not pointer then
         pointer, x0, y0, keyboard, held = id, x, y, false, hit(x, y)
+        if held == disabled then held = nil end
     elseif pointer then
         if pointer ~= id or (kind ~= 'touch_move' and kind ~= 'touch_up') then return end
         local dx, dy = x-x0, y-y0
@@ -180,6 +191,9 @@ local function event(kind, v, x, y, id)
         held = nil
         activate(focus)
     else return end
+    if keyboard and focus == disabled then
+        focus = focus + (kind == 'rotate' and v < 0 and -1 or 1)
+    end
     highlight()
 end
 

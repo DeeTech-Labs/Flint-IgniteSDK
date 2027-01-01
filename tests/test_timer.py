@@ -35,6 +35,17 @@ with tempfile.TemporaryDirectory(dir=ROOT / "temp") as directory:
 
 # Keep the guides and the renderer in sync for each language.
 for language in ("en", "ru"):
+    with Image.open(output / f"{language}-ready.ppm") as ready, \
+            Image.open(output / f"{language}-pressed.ppm") as pressed:
+        assert ImageChops.difference(ready, pressed).getbbox() == (121, 166, 268, 212)
+        enabled = ready.getpixel((34, 75))
+        assert enabled == ready.getpixel((246, 75))
+    for limit, x in (("minimum", 34), ("maximum", 246)):
+        with Image.open(output / f"{language}-{limit}.ppm") as idle, \
+                Image.open(output / f"{language}-{limit}-down.ppm") as down:
+            assert idle.getpixel((x, 75)) != enabled
+            assert idle.getpixel((280-x, 75)) == enabled
+            assert not ImageChops.difference(idle, down).getbbox(), limit
     with Image.open(ROOT / "docs" / language / "timer.png") as guide:
         assert guide.size == (840, 240)
         for index, state in enumerate(("seconds", "running", "done")):

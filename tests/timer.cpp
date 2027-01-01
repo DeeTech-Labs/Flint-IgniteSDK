@@ -187,7 +187,12 @@ static void exercise(const fs::path &store, const char *factory, const char *pac
     tap(32, 75);
     tap(180, 75);
     tap(32, 75);
-    frame("00:01");
+    frame("00:01", "minimum");
+    post(InputKind::touch_down, 34, 75);
+    tick();
+    frame("00:01", "minimum-down");
+    post(InputKind::touch_up, 34, 75);
+    tick();
     tap(230, 22);
     tap(190, 190);
     tick(7777);
@@ -210,6 +215,11 @@ static void exercise(const fs::path &store, const char *factory, const char *pac
     for (int i = 0; i < 101; ++i)
         tap(248, 75);
     frame("99:59", "maximum");
+    post(InputKind::touch_down, 246, 75);
+    tick();
+    frame("99:59", "maximum-down");
+    post(InputKind::touch_up, 246, 75);
+    tick();
     tap(190, 190);
     for (int i = 0; i < 5999; ++i)
         tick(1000);
