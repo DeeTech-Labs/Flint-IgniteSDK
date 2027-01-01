@@ -37,6 +37,8 @@ The format follows Keep a Changelog.
 
 ### Added
 - Install prebuilt Spark packages under `share/FlintIgniteSDK/examples/` for eight watchfaces and, in Lua builds, four apps.
+- Compare generated OS and Flare factory directories with `tools/compare_factory.py`. The report identifies missing, unexpected, corrupt and byte-different packages.
+  Both copies must pass the SDK header checks even when their bytes and checksums agree.
 - Run `ignite doctor` in a checkout or installed SDK to diagnose Python, Pillow, package compilation, native tools, registry fingerprints and counts, contract revisions, simulator capabilities and bundled preview packages. Use `--json` for CI.
 - Choose a 5, 10, 15, 30 or 60 second screen timeout in factory Settings or through authenticated Companion settings. The default is 15 seconds. OS adapters can read the saved preference with `Core::screenTimeoutSeconds()`.
 - Provide a JSON Schema for editor completion and validation of Ignite projects, with regression checks against example and system projects.
@@ -81,3 +83,6 @@ The format follows Keep a Changelog.
 - Render alpha against the RGB565 canvas using bounded scratch storage without decoded-image caches or an additional framebuffer.
 - Skip allocating platform UI bindings that the active component does not declare; rebuilding an unprivileged app's bindings no longer copies the locale and settings maps.
 - Keep build outputs under `build/` and temporary artifacts under `temp/`.
+
+### Removed
+- Removed the ten obsolete `factory/*.ignit` snapshots. Generate packages from `system/` and point manual simulator runs at `build/generated/factory` as described in the [factory guide](factory/README.md).
