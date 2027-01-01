@@ -32,6 +32,7 @@ The format follows Keep a Changelog.
 - Keep revocation denied in RAM if durable persistence fails, suppress pending readings after revoke, and distinguish saved output policy from failed hardware acknowledgement.
 
 ### Added
+- Schedule up to three [local alarms](docs/en/ALARMS.md) with weekday repeats, five-minute snooze and mute-aware alerts across apps. Rebuild Core and factory packages together. Consumers with explicit source lists must add `src/core_alarms.cpp`.
 - Choose a 5, 10, 15, 30 or 60 second screen timeout in factory Settings or through authenticated Companion settings. The default is 15 seconds. OS adapters can read the saved preference with `Core::screenTimeoutSeconds()`.
 - Provide a JSON Schema for editor completion and validation of Ignite projects, with regression checks against example and system projects.
 - Documentation checks for local/cross-repository links, anchors, config examples, generated registry drift and compiled/replayed examples.

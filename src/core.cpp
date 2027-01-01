@@ -116,6 +116,8 @@ void Core::prepareLauncher(
                         item.label = "clock";
                     else if (component.role == Role::settings)
                         item.label = "settings";
+                    else if (manifest.id == "system.alarms")
+                        item.label = "alarms";
                     else if (manifest.id == "system.services")
                         item.label = "services";
                 }
@@ -152,6 +154,22 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
             return allowed;
         if (service == AppService::beep && authorize(host, "audio.background") != Error::ok)
             return Error::permission_denied;
+    }
+    const bool alarmReadRequest = service == AppService::settings && key.starts_with("alarm.");
+    if (alarmReadRequest || (service == AppService::system_action && value.starts_with("alarm."))) {
+        if (&host != &foregroundBinding_ || manifest.id != "system.alarms" ||
+            runtime_.component().id != "main")
+            return Error::permission_denied;
+        const auto owner = caller(host);
+        if (!owner.system || (!alarmReadRequest && !owner.active))
+            return Error::permission_denied;
+        if (alarmReadRequest)
+            return alarmRead(key, reply);
+        // Runtime already checked ui.navigation and focused release. Only the trusted
+        // local editor can change the schedule, never a package claiming a role.
+        if (presentation_ || install_ || !pendingUiAction_.empty() || ringing_)
+            return Error::invalid_state;
+        return alarmEdit(value);
     }
     if (service == AppService::beep || service == AppService::brightness) {
         unsigned first{}, second{};
@@ -221,6 +239,11 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
             const auto label = locale_.find(item.label);
             if (label != locale_.end())
                 result = label->second;
+            else if (std::string_view(item.label) == "alarms") {
+                const auto code = locale_.find("language_code");
+                if (code != locale_.end() && code->second == "ru")
+                    result = "Будильники";
+            }
         }
         result = uiText(std::move(result), 114);
         if (row) {
@@ -365,8 +388,9 @@ uint64_t Core::nextWake() const {
     if (!pendingUiAction_.empty() || install_ || operationDirty_ || (edge_ && edge_->dirty) ||
         !events_.empty())
         return at;
-    auto next = std::min({runtime_.nextWake(), sensors_.nextWake(foregroundBinding_.key),
-        backgroundNextWake(), systemNext_, nextEpochSave_, startupUntil_, operationUntil_});
+    auto next = std::min(
+        {runtime_.nextWake(), sensors_.nextWake(foregroundBinding_.key), backgroundNextWake(),
+            systemNext_, alarmNext_, nextEpochSave_, startupUntil_, operationUntil_});
     // Backend conversion/sampling deadlines must wake an otherwise idle Core. Do not use
     // Broker's combined wake here: a throttled service's pending event must wait for tokens.
     if (platform_.sensors)
@@ -561,6 +585,11 @@ Error Core::begin() {
         muteError_ = platform_.mute_apply(
             settings_.contains("audio_muted") && settings_.at("audio_muted") == "1");
     systemTick(platform_.monotonic());
+    alarmStorage_ = loadAlarms();
+    alarmReadOnly_ = alarmStorage_ != Error::ok;
+    if (std::any_of(
+            alarms_.begin(), alarms_.end(), [](const auto &a) { return a.day || a.snoozeUtc; }))
+        alarmNext_ = 0;
     backgroundBegin();
     // Use the launcher's full pass to index factory providers before choosing the
     // initial roles. Configured services still share the first tick's catalog pass.
@@ -706,7 +735,7 @@ Error Core::launch(std::string_view id, std::string_view component) {
         notice("app_error", std::string(id), "error_" + std::to_string(unsigned(result)));
     }
     if (result == Error::ok) {
-        if (notice_ && noticeKey_ != "pairing") {
+        if (notice_ && noticeKey_ != "pairing" && !alarmVisible()) {
             presentation_.reset();
             operationUntil_ = UINT64_MAX;
             operationDirty_ = true;
@@ -980,6 +1009,7 @@ bool Core::tick() {
         companion_.valid = false;
         events_.post({2, 0, runtime_.generation()});
     }
+    alarmTick(platform_.monotonic());
     const bool operationDirty = operationTick();
     const bool edgeDirty = edgeTick();
     bool dirty = logicDirty || operationDirty || edgeDirty;
@@ -1535,6 +1565,8 @@ Frame Core::handle(const Frame &request, Session &session) {
             values["install_steps"] = std::to_string(installSteps_);
             values["install_active"] = install_ ? "1" : "0";
             values["install_publishing"] = install_ && install_->publishing() ? "1" : "0";
+            values["alarm_storage_error"] = std::to_string(unsigned(alarmStorage_));
+            values["alarm_audio_error"] = std::to_string(unsigned(alarmAudio_));
             values["epoch_durable_writes"] = std::to_string(epochWrites_);
             values["epoch_write_errors"] = std::to_string(epochWriteErrors_);
             values["time_source"] = trustedTimeSet_ ? "companion"
@@ -1879,6 +1911,8 @@ Frame Core::handle(const Frame &request, Session &session) {
                 epochFailures_ = 0;
                 lastSave_ = base_;
                 trustedTimeSet_ = true;
+                alarmNext_ = 0;
+                bindingsDirty_ = true;
                 nextEpochSave_ =
                     platform_.rtc_read || base_ > UINT64_MAX - 60000 ? UINT64_MAX : base_ + 60000;
                 if (platform_.rtc_set) {
@@ -1985,6 +2019,10 @@ Frame Core::handle(const Frame &request, Session &session) {
             error = persistSettings();
             if (error != Error::ok)
                 settings_ = std::move(old);
+            else {
+                alarmNext_ = 0;
+                bindingsDirty_ = true;
+            }
             break;
         }
         case Method::permissions_get: {

@@ -142,6 +142,32 @@ class Core {
     uint64_t systemNext_{UINT64_MAX};
     Error brightnessError_{Error::ok};
     Error muteError_{Error::ok};
+
+    // Day numbers count local calendar days since 1970. A zero day is disarmed.
+    struct Alarm {
+        uint16_t minute{};
+        uint8_t days{}; // Monday = bit 0, zero = once.
+        bool present{};
+        uint32_t day{};
+        uint64_t snoozeUtc{};
+        bool operator==(const Alarm &) const = default;
+    };
+    using Alarms = std::array<Alarm, 3>;
+    Alarms alarms_{};
+    uint64_t alarmNext_{UINT64_MAX}, ringUntil_{}, beepAt_{};
+    uint8_t ringing_{};
+    uint16_t ringMinute_{};
+    Error alarmStorage_{Error::ok}, alarmAudio_{Error::ok};
+    bool alarmReadOnly_{}, snoozeFailed_{};
+    Error loadAlarms();
+    Error commitAlarms(const Alarms &);
+    bool alarmClock(uint64_t at, uint64_t &utc, int &offset) const;
+    Error alarmRead(std::string_view, AppReply &);
+    Error alarmEdit(std::string_view);
+    void alarmTick(uint64_t);
+    bool alarmVisible() const;
+    Error dismissAlarm(bool snooze);
+    void alarmBindings(Values &) const;
     IconCache icons_{platform_.read_only_factory};
     Values settings_, theme_, locale_;
     EventBus events_;
@@ -343,6 +369,10 @@ public:
     bool continuesLauncherTouch(uint64_t previous, uint64_t at) const;
     // Owner thread. Validated idle interval for the OS display adapter, in seconds.
     unsigned screenTimeoutSeconds() const;
+    // Owner-thread signal for display policy. No hardware wake source is implied.
+    bool alarmRinging() const {
+        return ringing_ != 0;
+    }
     uint64_t nextWake() const;
     Error lastLogicError() const {
         return lastLogicError_;

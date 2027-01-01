@@ -31,8 +31,16 @@ Error Core::postInput(InputEvent event) {
         presentationPointer_ = -1;
         return Error::ok;
     }
+    const bool alarm = alarmVisible();
+    const auto button = [&](int x, int y) {
+        if (!alarm)
+            return int(presentationButton(x, y));
+        if (y < 168 || y >= 222)
+            return 0;
+        return x >= 12 && x < 136 ? 1 : x >= 144 && x < 268 ? 2 : 0;
+    };
     if (event.kind == InputKind::touch_down && presentationPointer_ == -1) {
-        if (!presentationButton(event.x, event.y))
+        if (!button(event.x, event.y))
             return Error::ok;
         presentationPointer_ = event.pointer;
         operationDirty_ = true;
@@ -41,7 +49,7 @@ Error Core::postInput(InputEvent event) {
         return Error::ok;
     }
     if (event.kind == InputKind::touch_move && presentationPointer_ == event.pointer) {
-        if (!presentationButton(event.x, event.y) ||
+        if (button(event.x, event.y) != button(presentationX_, presentationY_) ||
             std::abs(event.x - presentationX_) + std::abs(event.y - presentationY_) > 8) {
             presentationPointer_ = -1;
             operationDirty_ = true;
@@ -57,8 +65,10 @@ Error Core::postInput(InputEvent event) {
     if (presentationPointer_ >= 0)
         operationDirty_ = true;
     presentationPointer_ = -1;
-    if (!tapped || !presentationButton(event.x, event.y))
+    if (!tapped || button(event.x, event.y) != button(presentationX_, presentationY_))
         return Error::ok;
+    if (alarm)
+        return dismissAlarm(presentationX_ < 140);
     if (!notice_ &&
         (operationPhase_ == OperationPhase::publishing ||
             operationPhase_ == OperationPhase::removing))
@@ -262,7 +272,9 @@ Error Core::operationRender(FlintRender::Scene &scene) {
         const auto found = locale_.find(key);
         return found == locale_.end() ? fallback : found->second;
     };
-    if (notice_) {
+    if (alarmVisible()) {
+        alarmBindings(values);
+    } else if (notice_) {
         values["status.title"] = local(noticeKey_.c_str(), "Status");
         values["status.subject"] = noticeSubject_;
         values["status.detail"] = local(noticeDetail_.c_str(), noticeDetail_.c_str());
@@ -325,7 +337,7 @@ Error Core::operationRender(FlintRender::Scene &scene) {
     if (error == Error::ok && (disabled || presentationPointer_ >= 0)) {
         for (unsigned i = 0; i < scene.count; ++i) {
             auto &op = scene.ops[i];
-            if (op.y < 180)
+            if (alarmVisible() ? op.y < 168 || (op.x < 140) != (presentationX_ < 140) : op.y < 180)
                 continue;
             if (op.kind == FlintRender::Rounded)
                 op.color = disabled ? 0xfffb : 0xfffa;

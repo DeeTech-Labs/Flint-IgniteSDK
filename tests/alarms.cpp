@@ -1,0 +1,398 @@
+#include "spark_screen.h"
+#include <cstdlib>
+#include <filesystem>
+#include <flint/core.h>
+#include <fstream>
+#include <vector>
+using namespace flint;
+namespace fs = std::filesystem;
+#define CHECK(x)                                                                                   \
+    do {                                                                                           \
+        if (!(x)) {                                                                                \
+            std::cerr << __LINE__ << ": " #x "\n";                                                 \
+            std::exit(1);                                                                          \
+        }                                                                                          \
+    } while (false)
+namespace {
+constexpr uint64_t Monday = 1793592000; // 2026-11-02 04:00 UTC, 07:00 UTC+3.
+constexpr uint64_t Day = 86400;
+struct Rig {
+    fs::path root, factory, output;
+    std::unique_ptr<Core> core;
+    uint64_t at{}, rtc{};
+    unsigned beeps{}, lastDuration{};
+    bool muted{};
+    Platform::PairingPrompt pairing;
+    void boot(uint64_t time, bool hasRtc = true, bool audio = true) {
+        core.reset();
+        rtc = time;
+        at = 1000;
+        Platform p;
+        p.system_ui = true;
+        p.monotonic = [&] { return at; };
+        if (hasRtc)
+            p.rtc_read = [&](uint64_t &epoch) {
+                epoch = rtc;
+                return rtc ? Error::ok : Error::source_unavailable;
+            };
+        if (audio)
+            p.beep = [&](unsigned hz, unsigned ms) {
+                CHECK(!muted && hz >= 100 && hz <= 10000 && ms > 0 && ms <= 180);
+                lastDuration = ms;
+                ++beeps;
+                return Error::ok;
+            };
+        p.mute_apply = [&](bool on) {
+            muted = on;
+            return Error::ok;
+        };
+        p.pairing_prompt = [&] { return pairing; };
+        core = std::make_unique<Core>(root.string(), factory.string(), p);
+        CHECK(core->begin() == Error::ok);
+        tick();
+    }
+    void tick(uint64_t ms = 0) {
+        at += ms;
+        core->tick();
+        CHECK(core->lastLogicError() == Error::ok);
+    }
+    void launch(std::string_view id = "system.alarms") {
+        CHECK(core->launch(id, "main") == Error::ok);
+        tick();
+    }
+    void send(Method method, const Writer &w) {
+        Session session{true, true, 1};
+        auto response = core->handle({method, 1, false, w.data}, session);
+        CHECK(Reader{response.payload}.n(2) == 0);
+        tick();
+    }
+    void sync(uint64_t epoch) {
+        Writer w;
+        w.n(epoch, 8);
+        send(Method::time_set, w);
+    }
+    void setting(const char *key, const char *value) {
+        Writer w;
+        w.text(key);
+        w.text(value);
+        send(Method::settings_set, w);
+    }
+    void russian() {
+        Writer w;
+        w.n(unsigned(Role::locale), 1);
+        w.text("system.locale-ru/ru");
+        send(Method::role_set, w);
+    }
+    void input(InputKind kind, int16_t x, int16_t y, Error expected = Error::ok) {
+        CHECK(core->postInput({kind, 0, core->runtime().generation(), x, y, 0, at}) == expected);
+        tick();
+    }
+    void tap(int x, int y, Error expected = Error::ok) {
+        input(InputKind::touch_down, x, y);
+        input(InputKind::touch_up, x, y, expected);
+    }
+    void frame(std::string_view expected, const std::string &name = {}) {
+        FlintRender::Scene scene;
+        CHECK(core->scene(scene) == Error::ok && scene.valid);
+        CHECK(scene.width == 280 && scene.height == 240);
+        std::string_view text(reinterpret_cast<const char *>(scene.data), scene.used);
+        if (text.find(expected) == std::string_view::npos)
+            std::cerr << "Expected '" << expected << "' in " << text << " at " << core->now()
+                      << '\n';
+        CHECK(text.find(expected) != std::string_view::npos);
+        std::vector<uint16_t> pixels(280 * 240);
+        FlintRender::Canvas canvas(pixels.data(), 280, 240);
+        core->paint(scene, canvas);
+        CHECK(clearSparkCorners(canvas, scene.ops[0].color, 2));
+        if (name.empty())
+            return;
+        fs::create_directories(output);
+        std::ofstream file(output / (name + ".ppm"), std::ios::binary);
+        file << "P6\n280 240\n255\n";
+        for (auto pixel : pixels) {
+            const char rgb[]{char(((pixel >> 11) & 31) * 255 / 31),
+                char(((pixel >> 5) & 63) * 255 / 63), char((pixel & 31) * 255 / 31)};
+            file.write(rgb, 3);
+        }
+        CHECK(file);
+    }
+};
+
+void lifecycle(Rig &r, bool ru) {
+    const std::string prefix = ru ? "ru-" : "en-";
+    r.boot(0);
+    if (ru)
+        r.russian();
+    r.launch();
+    r.frame(ru ? "Задайте время" : "Set time first", prefix + "unset");
+    r.tap(80, 80);
+    r.tap(193, 201);
+    r.frame(ru ? "Задайте время" : "Set time first");
+    CHECK(!fs::exists(r.root / "alarms.bin"));
+    r.tap(30, 26);
+    r.sync(Monday - 10);
+    r.tick(1000);
+    r.tap(80, 80);
+    r.frame("07:00", prefix + "once");
+    r.tap(247, 110);
+    r.frame("07:59");
+    r.tap(246, 69);
+    r.tap(35, 68);
+    r.frame("08:00");
+    r.tap(35, 105);
+    r.tap(195, 203);
+    r.frame("07:00");
+    CHECK(fs::file_size(r.root / "alarms.bin") == 56);
+    r.tap(232, 78);
+    r.frame(ru ? "Выкл" : "Off");
+    r.tap(232, 78);
+    r.tap(80, 138);
+    r.tap(29, 156);
+    r.tap(103, 156);
+    r.frame(ru ? "Повтор" : "Repeat", prefix + "edit");
+    r.tap(195, 201);
+    r.frame(ru ? "Пн Ср" : "Mo We", prefix + "list");
+    r.launch("system.settings");
+    const auto generation = r.core->runtime().generation();
+    r.tick(8999);
+    CHECK(!r.core->alarmRinging() && r.core->nextWake() == r.at + 1);
+    r.tick(1);
+    CHECK(r.core->alarmRinging() && r.beeps == 1);
+    r.frame(ru ? "Ещё 5 мин" : "Snooze 5m", prefix + "ring");
+    r.input(InputKind::touch_down, 70, 190);
+    r.input(InputKind::touch_cancel, 70, 190);
+    r.input(InputKind::touch_up, 70, 190);
+    r.input(InputKind::touch_down, 70, 190);
+    r.input(InputKind::touch_up, 210, 190);
+    CHECK(r.core->alarmRinging() && r.core->nextWake() == r.at + 1500);
+    r.tick(1500);
+    CHECK(r.beeps == 2);
+    const auto blocker = r.root / "alarms.bin.tmp";
+    fs::create_directory(blocker);
+    r.tap(70, 190, Error::io_error);
+    CHECK(r.core->alarmRinging());
+    r.frame(ru ? "Не удалось отложить" : "Snooze failed", prefix + "failed");
+    fs::remove(blocker);
+    r.tap(70, 190);
+    CHECK(!r.core->alarmRinging() && r.core->runtime().generation() == generation);
+    r.boot(Monday + 2);
+    CHECK(!r.core->alarmRinging());
+    r.launch();
+    r.frame(ru ? "Отложен" : "Snoozed", prefix + "snoozed");
+    r.launch("system.clock");
+    r.tick(298999);
+    CHECK(!r.core->alarmRinging());
+    r.tick(1);
+    CHECK(r.core->alarmRinging() && r.beeps == 3);
+    r.tap(210, 190);
+    CHECK(!r.core->alarmRinging());
+    r.boot(Monday + 301);
+    CHECK(!r.core->alarmRinging());
+    r.sync(Monday - 1);
+    r.tick(1000);
+    CHECK(!r.core->alarmRinging());
+    r.sync(Monday + Day);
+    CHECK(!r.core->alarmRinging());
+    r.setting("audio_muted", "1");
+    r.sync(Monday + 2 * Day + 3);
+    CHECK(r.core->alarmRinging() && r.beeps == 3);
+    r.frame(ru ? "Без звука" : "Silent", prefix + "muted");
+    r.tick(30000);
+    CHECK(!r.core->alarmRinging() && r.beeps == 3);
+    r.setting("audio_muted", "0");
+    r.sync(Monday + 7 * Day + 60); // No replay outside the due minute.
+    r.sync(Monday + 7 * Day);
+    CHECK(!r.core->alarmRinging());
+    r.sync(Monday + 9 * Day);
+    CHECK(r.core->alarmRinging() && r.beeps == 4);
+    r.tick(29950);
+    CHECK(r.beeps == 5 && r.lastDuration == 50);
+    r.tick(50);
+    CHECK(!r.core->alarmRinging() && r.beeps == 5);
+    r.boot(Monday + 9 * Day + 1);
+    CHECK(!r.core->alarmRinging());
+    r.launch();
+    r.frame(ru ? "Выкл" : "Off");
+    r.tap(95, 138);
+    r.tap(55, 204);
+    r.sync(Monday + 14 * Day);
+    CHECK(!r.core->alarmRinging());
+}
+
+void faults(Rig &r) {
+    r.boot(Monday - 60);
+    r.launch();
+    r.tap(80, 80);
+    r.tap(200, 200);
+    const auto path = r.root / "alarms.bin";
+    const auto snapshot = readText(path, 56);
+    CHECK(snapshot.size() == 56);
+    fs::create_directory(r.root / "alarms.bin.tmp");
+    r.tap(215, 80);
+    r.frame("Save failed");
+    r.tick(60000);
+    CHECK(!r.core->alarmRinging() && !r.beeps && readText(path, 56) == snapshot);
+    fs::remove(r.root / "alarms.bin.tmp");
+    r.tick(5000);
+    CHECK(r.core->alarmRinging() && r.beeps == 1);
+    r.tap(205, 198);
+    r.launch();
+    r.tap(220, 80);
+    r.sync(Monday + Day - 1);
+    r.boot(0, false); // A checkpoint alone must not arm the schedule.
+    r.tick(1000);
+    CHECK(!r.core->alarmRinging());
+    r.boot(0);
+    CHECK(r.core->nextWake() <= r.at + 1000);
+    r.rtc = Monday + Day;
+    r.tick(1000);
+    CHECK(r.core->alarmRinging() && r.beeps == 2);
+    r.tap(205, 198);
+    auto bad = snapshot;
+    bad[5] ^= 1;
+    CHECK(writeAtomic(path, {reinterpret_cast<const uint8_t *>(bad.data()), bad.size()}));
+    r.boot(Monday);
+    r.launch();
+    r.frame("Read failed", "corrupt");
+    r.tap(70, 80);
+    CHECK(!r.core->alarmRinging() && readText(path, 56) == bad);
+    // A correct checksum must not make an invalid time valid.
+    Writer invalid;
+    invalid.data.assign(snapshot.begin(), snapshot.end() - 4);
+    invalid.data[5] = 6; // Minute exceeds 23:59.
+    invalid.n(crc32(invalid.data));
+    CHECK(writeAtomic(path, invalid.data));
+    r.boot(Monday);
+    r.launch();
+    r.frame("Read failed");
+    invalid.data.pop_back();
+    CHECK(writeAtomic(path, invalid.data));
+    r.boot(Monday);
+    r.launch();
+    r.frame("Read failed");
+}
+
+void editor(Rig &r, bool ru) {
+    const std::string prefix = ru ? "ru-" : "en-";
+    r.boot(Monday);
+    if (ru)
+        r.russian();
+    r.launch("system.launcher");
+    r.frame(ru ? "Будильники" : "Alarms", prefix + "launcher");
+    // Factory enumeration order depends on the filesystem.
+    int index = -1, count = 0;
+    r.core->packages().visit([&](const Installed &installed) {
+        for (const auto &component : installed.manifest.components)
+            if (launcherApp(installed, component)) {
+                if (installed.manifest.id == "system.alarms")
+                    index = count;
+                ++count;
+            }
+        return true;
+    });
+    const int columns = count <= 2 ? 1 : 2;
+    CHECK(index >= 0 && index < 2 * columns);
+    r.tap(70 + 132 * (index % columns), 90 + 90 * (index / columns));
+    CHECK(r.core->runtime().manifest().id == "system.alarms");
+    // There is only one Add row. Dragging off it also cancels a press.
+    r.tap(78, 137);
+    r.input(InputKind::touch_down, 78, 80);
+    r.input(InputKind::touch_move, 88, 80);
+    r.input(InputKind::touch_up, 78, 80);
+    r.frame(ru ? "Будильники" : "Alarms");
+    for (int row = 0; row < 3; ++row) {
+        r.tap(70, 80 + 59 * row);
+        for (int i = 0; i < row; ++i)
+            r.tap(249, 65);
+        if (row == 2)
+            for (int i = 0; i < 6; ++i)
+                r.tap(29 + 37 * i, 157);
+        r.tap(185, 200);
+    }
+    r.frame(ru ? "Кроме Вс" : "Except Su", prefix + "full");
+    r.tap(70, 80);
+    r.tap(40, 202); // Delete first, check row mapping after compaction.
+    r.tap(230, 80);
+    r.tap(70, 80);
+    r.frame("07:01", prefix + "existing");
+    r.tap(35, 30);
+    r.sync(Monday + 60);
+    CHECK(!r.core->alarmRinging());
+    r.sync(Monday + 120);
+    CHECK(r.core->alarmRinging() && r.beeps == 1);
+    r.setting("audio_muted", "1");
+    r.frame(ru ? "Без звука" : "Silent");
+    r.tick(1500);
+    CHECK(r.beeps == 1);
+    r.setting("audio_muted", "0");
+    r.tick(1500);
+    CHECK(r.beeps == 2);
+    r.tap(214, 194);
+    r.tick(1000);
+    r.frame("07:02");
+}
+
+void untrusted(Rig &r, const fs::path &source) {
+    // Even the exact same package installed as a user app has no factory authority.
+    fs::create_directories(r.factory);
+    for (const auto &entry : fs::directory_iterator(source))
+        if (entry.path().extension() == ".ignit" && entry.path().filename() != "alarms.ignit")
+            fs::copy_file(entry.path(), r.factory / entry.path().filename());
+    r.boot(Monday);
+    auto &packages = r.core->packages();
+    fs::copy_file(source / "alarms.ignit", packages.staging());
+    std::string id;
+    CHECK(packages.commit(packages.staging(), id) == Error::ok && id == "system.alarms");
+    r.launch();
+    r.frame("Read failed");
+    r.tap(80, 80);
+    r.tap(200, 200);
+    CHECK(!fs::exists(r.root / "alarms.bin"));
+}
+
+void offset(Rig &r) {
+    r.boot(Monday - 3600, true, false);
+    r.launch();
+    r.tap(70, 80);
+    r.tap(29, 155);
+    r.tap(190, 204);
+    r.launch("system.clock");
+    r.pairing.code = 123456;
+    r.tick();
+    r.setting("utc_offset", "240");
+    CHECK(r.core->alarmRinging());
+    r.frame("123456");
+    r.pairing.code = -1;
+    r.tick();
+    r.tick(1500);
+    r.frame("Silent", "no-audio");
+    r.tap(210, 190);
+    r.setting("utc_offset", "180");
+    r.tick(3600000);
+    CHECK(!r.core->alarmRinging());
+    r.setting("utc_offset", "-720");
+    r.sync(Monday + 7 * Day + 15 * 3600);
+    CHECK(r.core->alarmRinging());
+    r.tap(210, 190);
+    r.setting("utc_offset", "840");
+    r.sync(Monday + 14 * Day - 11 * 3600);
+    CHECK(r.core->alarmRinging());
+}
+} // namespace
+
+int main(int argc, char **argv) {
+    CHECK(argc == 4);
+    const fs::path root = argv[1];
+    for (bool ru : {false, true}) {
+        Rig rig{root / (ru ? "ru" : "en"), argv[2], argv[3]};
+        lifecycle(rig, ru);
+        Rig full{root / (ru ? "full-ru" : "full-en"), argv[2], argv[3]};
+        editor(full, ru);
+    }
+    Rig bad{root / "faults", argv[2], argv[3]};
+    faults(bad);
+    Rig shifted{root / "offset", argv[2], argv[3]};
+    offset(shifted);
+    Rig copy{root / "copy", root / "limited", argv[3]};
+    untrusted(copy, argv[2]);
+}

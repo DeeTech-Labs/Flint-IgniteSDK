@@ -207,6 +207,91 @@
                 "instructions": 4096
             },
             "capabilities": 1
+        },
+        {
+            "id": "alarm",
+            "type": "app",
+            "ui": [
+                {
+                    "kind": "rect",
+                    "w": 280,
+                    "h": 240,
+                    "color": "theme.background"
+                },
+                {
+                    "kind": "text",
+                    "x": 140,
+                    "y": 35,
+                    "text": "${alarm.title}",
+                    "color": "theme.accent",
+                    "font": 0,
+                    "center": true
+                },
+                {
+                    "kind": "text",
+                    "x": 140,
+                    "y": 115,
+                    "text": "${alarm.time}",
+                    "color": "theme.text",
+                    "font": 1,
+                    "center": true
+                },
+                {
+                    "kind": "text",
+                    "x": 140,
+                    "y": 149,
+                    "text": "${alarm.note}",
+                    "color": "theme.muted",
+                    "font": 0,
+                    "center": true
+                },
+                {
+                    "kind": "rounded",
+                    "x": 12,
+                    "y": 168,
+                    "w": 124,
+                    "h": 54,
+                    "extra": 17,
+                    "color": "theme.surface"
+                },
+                {
+                    "kind": "text",
+                    "x": 74,
+                    "y": 202,
+                    "text": "${alarm.snooze}",
+                    "color": "theme.text",
+                    "font": 0,
+                    "center": true
+                },
+                {
+                    "kind": "rounded",
+                    "x": 144,
+                    "y": 168,
+                    "w": 124,
+                    "h": 54,
+                    "extra": 17,
+                    "color": "theme.accent"
+                },
+                {
+                    "kind": "text",
+                    "x": 206,
+                    "y": 202,
+                    "text": "${alarm.stop}",
+                    "color": "theme.background",
+                    "font": 0,
+                    "center": true
+                }
+            ],
+            "permissions": [
+                "ui.render",
+                "system.locale.read"
+            ],
+            "budget": {
+                "internal": 24576,
+                "external": 0,
+                "instructions": 4096
+            },
+            "capabilities": 1
         }
     ]
 }
