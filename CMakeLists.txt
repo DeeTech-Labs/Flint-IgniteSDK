@@ -202,6 +202,13 @@ if(FLINT_PLATFORM_TESTS AND FLINT_SDK_TOOLS AND FLINT_ENABLE_LUA)
         --validator $<TARGET_FILE:ignite-check> --runner $<TARGET_FILE:ignite-run>)
     set_tests_properties(documentation_examples PROPERTIES TIMEOUT 60 ENVIRONMENT
         "PYTHONDONTWRITEBYTECODE=1;TMPDIR=${CMAKE_CURRENT_SOURCE_DIR}/temp;TEMP=${CMAKE_CURRENT_SOURCE_DIR}/temp;TMP=${CMAKE_CURRENT_SOURCE_DIR}/temp")
+    add_executable(calendar_tests tests/calendar.cpp)
+    target_link_libraries(calendar_tests PRIVATE flint_platform)
+    add_test(NAME calendar COMMAND ${Python3_EXECUTABLE} -B
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_calendar.py
+        $<TARGET_FILE:calendar_tests> $<TARGET_FILE:ignite-check>
+        ${CMAKE_CURRENT_BINARY_DIR}/calendar-previews)
+    set_tests_properties(calendar PROPERTIES TIMEOUT 90)
     add_test(NAME lua_packages COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lua_packages.py
         $<TARGET_FILE:ignite-check> $<TARGET_FILE:ignite-run>)

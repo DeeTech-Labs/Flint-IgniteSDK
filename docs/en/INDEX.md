@@ -4,6 +4,8 @@
 
 [Spark screens, gestures and layout](UI-LAYOUT.md) covers navigation, settings, services, rounded corners and text placement.
 
+[Spark Calendar](CALENDAR.md) covers month navigation, today’s date and time synchronization.
+
 SDK owns shared API/permission/format documentation; OS owns firmware and hardware,
 Flare owns desktop workflows. Cross-repository links are checked against local
 checkouts; that does not assert that the new pages have been published on GitHub.

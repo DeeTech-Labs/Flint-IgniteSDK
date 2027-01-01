@@ -25,6 +25,7 @@
 
 ## Решение задач
 
+- [Календарь Spark](CALENDAR.md) — просмотр месяцев, текущая дата и синхронизация времени.
 - [Ресурсы и иконки](FLIM.md): подготовка PNG/SVG/шрифтов на компьютере.
 - [Датчики](SENSORS.md): subscriptions, freshness, диагностика и отсутствие оборудования.
 - [UI + service](BACKGROUND-SERVICES.md): отдельные VM, IPC, сохранение и autostart.
