@@ -36,6 +36,7 @@ The format follows Keep a Changelog.
 
 ### Added
 - Compare generated OS and Flare factory directories with `tools/compare_factory.py`. The report identifies missing, unexpected, corrupt and byte-different packages.
+  Both copies must pass the SDK header checks even when their bytes and checksums agree.
 - Run `ignite doctor` in a checkout or installed SDK to diagnose Python, Pillow, package compilation, native tools, registry fingerprints and counts, contract revisions, simulator capabilities and bundled preview packages. Use `--json` for CI.
 - Choose a 5, 10, 15, 30 or 60 second screen timeout in factory Settings or through authenticated Companion settings. The default is 15 seconds. OS adapters can read the saved preference with `Core::screenTimeoutSeconds()`.
 - Provide a JSON Schema for editor completion and validation of Ignite projects, with regression checks against example and system projects.

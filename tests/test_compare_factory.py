@@ -17,7 +17,8 @@ TOOL = ROOT / "tools/compare_factory.py"
 
 class FactoryComparisonTests(unittest.TestCase):
     def setUp(self):
-        work = tempfile.TemporaryDirectory(prefix="factory comparison ", dir=FACTORY_DIR.parent)
+        (ROOT / "temp").mkdir(exist_ok=True)
+        work = tempfile.TemporaryDirectory(prefix="factory comparison ", dir=ROOT / "temp")
         self.addCleanup(work.cleanup)
         self.root = Path(work.name)
         self.os_dir = self.root / "os"
@@ -85,6 +86,22 @@ class FactoryComparisonTests(unittest.TestCase):
         report = self.compare(1)
         self.assertIn("Flare boot.ignit: contract 0x00000000 differs", report)
         self.assertIn("OS theme.ignit: corrupt package length", report)
+
+    def test_same_invalid_header_with_consistent_digest(self):
+        shutil.copytree(FACTORY_DIR, self.os_dir)
+        # The two generators could agree on a malformed container. Match the
+        # envelope checks in PackageValidation::begin before comparing bytes.
+        oversized_index = (FACTORY_DIR / "theme.ignit").stat().st_size // 24 + 1
+        for name, offset, value in (("boot", 20, 0), ("clock", 20, 1025),
+                                    ("theme", 20, oversized_index), ("settings", 24, 65),
+                                    ("status", 28, 1)):
+            data = bytearray((FACTORY_DIR / f"{name}.ignit").read_bytes())
+            struct.pack_into("<I", data, offset, value)
+            data[32:64] = hashlib.sha256(data[:32] + bytes(32) + data[64:]).digest()
+            for directory in (self.os_dir, self.flare_dir):
+                (directory / f"{name}.ignit").write_bytes(data)
+        report = self.compare(1)
+        self.assertEqual(report.count("corrupt or unsupported package header"), 10)
 
     def test_missing_empty_and_same_directories(self):
         self.compare(2)

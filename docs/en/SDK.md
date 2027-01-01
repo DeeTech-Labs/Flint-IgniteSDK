@@ -331,7 +331,7 @@ Unchanged outputs retain their timestamps. Changed files publish through individ
 
 `build_system_icons.py --output <dir>` and `build_builtin_fonts.py --font-dir <fonts> --output <dir>` also default to `build/generated/`. Updating maintained PNG/font sources requires a separate reviewed copy, never an implicit build side effect.
 
-Current touch/UI contracts use `ContractRevision=0x20261115` with nominal Application API 1. Consume the matching SDK tree as a whole: headers, `core_ui.cpp`, `core_touch.cpp`, assets and system packages. Equal nominal API versions do not make older revisions compatible. OS and Flare consume build-local generated paths; source snapshots do not replace generation.
+Current touch/UI contracts use `ContractRevision=0x20261115` with nominal Application API 1. Consume the matching SDK tree as a whole: headers, `core_ui.cpp`, `core_touch.cpp`, assets and system packages. Equal nominal API versions do not make older revisions compatible. OS and Flare use the factory packages generated in their respective build directories.
 
 
 [Background services, FLM3 component budgets, IPC and atomic shared state](BACKGROUND-SERVICES.md).
@@ -350,7 +350,7 @@ For a coordinated release use the same SDK commit for both products and
 the tool. Different commits can produce different packages even when the
 contract revision matches.
 
-From the SDK root with Python 3.11+, pass the two package directories in
+From the SDK source checkout with Python 3.11+, pass the two package directories in
 OS, Flare order. This example assumes sibling repositories.
 
 ```sh
@@ -360,9 +360,11 @@ python3 -B tools/compare_factory.py \
 ```
 
 The tool reads files without modifying them. It checks names against
-`system/*.json`, checks the header, length, contract revision and embedded
-SHA-256, then compares bytes. The checksum also catches identical damage
-in both copies. The report sorts filenames and shows whole-file SHA-256
+`system/*.json`, checks the header, file length, contract revision and embedded
+SHA-256, then compares bytes. It rejects invalid section counts, index offsets,
+nonzero reserved flags and index tables that extend past the end of the file.
+The checksum also catches identical damage in both copies.
+The report sorts filenames and shows whole-file SHA-256
 digests. Linked packages and files shared between builds are errors.
 
 Exit code `0` means a match, `1` indicates a catalog, integrity or content
