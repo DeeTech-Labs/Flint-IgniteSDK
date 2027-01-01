@@ -4,10 +4,10 @@
 
 Install each watchface as a separate Ignite package. All installed faces appear
 in the Watch faces app. Each can be updated independently. These Core screenshots
-show 23:59 local time on 29 February 2024. The table follows the rows from
+show 10:08 local time on 29 February 2024. The table follows the rows from
 left to right. Select a name to open its source.
 
-![Eight watchfaces on a 280×240 display](../watchfaces.png)
+![Ten watchfaces on a 280×240 display](../watchfaces.png)
 
 | Watchface | What you see |
 | --- | --- |
@@ -19,6 +19,8 @@ left to right. Select a name to open its source.
 | [Dusk](../../examples/face-dusk/project.json) | A lakeside sunset above the time and date |
 | [Pulse](../../examples/face-pulse/project.json) | Digits with a two-tone shadow |
 | [Dashboard](../../examples/face-dashboard/project.json) | Device profile, language code and UTC offset in minutes |
+| [FlinT Classic](../../examples/face-classic/project.json) | Ivory hour hand, gold minute hand, orange seconds dot and a digital readout |
+| [Orbit](../../examples/face-orbit/project.json) | Peach hour marker on the inner track, turquoise minutes in the middle, pale seconds on the outside |
 
 The moon, sunset and patterns are decorative. All faces use `${time.read}`
 for local time in HH:MM format. The Seconds setting applies to the factory
@@ -34,7 +36,8 @@ whole hours, check the UTC offset in Settings.
 2. Connect the watch to Flare, check compatibility and install the file in
    Ignite Hub. Installation keeps your current choice.
 3. Open **Apps → Watch faces** or hold the face for 0.6 seconds.
-   Swipe left or right to browse.
+   On Classic and Orbit, start the hold or the swipe to Apps within the
+   rightmost 36 pixels. Swipe left or right in the chooser to browse.
    Tap **Preview** for the full screen, then tap once to return.
 4. Tap **Apply** to see the face whenever you return home. Use the top-left
    arrow to cancel. To restore the built-in face, tap **Default**, then **Apply**.
@@ -45,9 +48,18 @@ In a client that supports roles, assign `flint.face.ember/main` to the `clock`
 role for Ember or `system.clock/main` for the built-in face.
 See [gestures and quick settings](UI-LAYOUT.md).
 
-All eight packages use `ui.render` and `time.read`. Dusk also reads its own
+All ten packages use `ui.render` and `time.read`. Dusk also reads its own
 landscape through `ui.resources`. Dashboard uses `system.info`,
-`system.locale.read` and `system.settings.read`. All these permissions are automatic.
+`system.locale.read` and `system.settings.read`. Classic and Orbit use `ui.resources` for the dial,
+`system.settings.read` for the UTC offset and `time.timer.create` for a one-second
+update while running. All these permissions are automatic.
+
+Classic and Orbit require Lua and a 48 KiB internal memory budget. Their
+full-screen preview freezes the local time at opening. Apply a face to see
+the seconds move. The hands and markers follow clock and offset changes on
+the next update, within one second when Core ticks on schedule. Until the
+time is set, both faces hide their indicators. The other eight faces are
+declarative and update once a minute. They also work in SDK builds without Lua.
 
 ## Build and preview on a computer
 
@@ -58,13 +70,13 @@ from the SDK root on Linux with Python 3 and Pillow.
 mkdir -p temp
 export TMPDIR="$PWD/temp"
 cmake -S . -B build/docs-sdk -DCMAKE_BUILD_TYPE=Debug
-cmake --build build/docs-sdk --target ignite-check watchface_tests --parallel 1
-ctest --test-dir build/docs-sdk -R '^watchfaces$' --output-on-failure
+cmake --build build/docs-sdk --target ignite-check watchface_tests clock_chooser_tests --parallel 1
+ctest --test-dir build/docs-sdk -R '^(watchfaces|clock_chooser)$' --output-on-failure
 ```
 
 CMake builds the packages at configure time. The test installs them in a
 local Core store and saves frames to `build/docs-sdk/watchface-previews/<name>/`.
-Open `unset-en.ppm` or `unset-ru.ppm` for the unsynchronized state,
+Open `gallery.ppm` for the image above, `unset-en.ppm` or `unset-ru.ppm` for the unsynchronized state,
 `before.ppm` and `after.ppm` for midnight, and `offset.ppm` for a changed
 UTC offset. The frame in `rtc-unavailable.ppm` shows a restart with an
 unavailable real-time clock. The test covers the SDK renderer. Check readability on the

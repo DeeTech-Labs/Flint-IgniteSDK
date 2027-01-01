@@ -229,7 +229,7 @@ int main(int argc, char **argv) {
     const auto fixtures = std::filesystem::path(argv[1]).parent_path();
     std::filesystem::create_directories(output);
     if (iconList) {
-        // Four actual user apps and eight watchfaces join the stock factory.
+        // Four actual user apps and ten watchfaces join the stock factory.
         for (const auto &file : std::filesystem::directory_iterator(argv[4])) {
             std::filesystem::copy_file(file.path(), core.packages().staging());
             std::string id;

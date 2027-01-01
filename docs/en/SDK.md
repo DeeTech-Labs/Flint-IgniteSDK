@@ -35,11 +35,11 @@ build/docs-installed/bin/ignite check build/my-clock.ignit
 build/docs-installed/bin/ignite run build/my-clock.ignit --time 12:34 --locale en --image build/my-clock.ppm
 ```
 
-The installed SDK includes sources for [eight watchfaces](WATCHFACES.md),
+The installed SDK includes sources for [ten watchfaces](WATCHFACES.md),
 [Calculator](CALCULATOR.md), [Calendar](CALENDAR.md), [Stopwatch](STOPWATCH.md)
 and [Timer](TIMER.md) in `share/FlintIgniteSDK/examples/`.
-Every watchface directory includes a ready-to-run `sample.ignit` package.
-With Lua enabled, each of the four apps also includes this package.
+The eight declarative faces include a ready-to-run `sample.ignit` package.
+Lua builds also include packages for Classic, Orbit and the four apps.
 
 Run `ignite doctor` to check a local installation. From a source checkout, specify the directory containing the built tools.
 
