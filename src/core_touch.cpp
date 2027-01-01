@@ -392,8 +392,9 @@ Error Core::clockInput(InputEvent event) {
         navigationContact_.reset();
         return runtime_.scripted() ? runtime_.postInput(event) : Error::ok;
     }
+    const auto now = platform_.monotonic();
     if (event.pointer > 15 || event.x < -320 || event.x > 640 || event.y < -320 || event.y > 640 ||
-        (event.at && (event.at < down.at || event.at > platform_.monotonic())))
+        (event.at && (event.at < down.at || event.at > now)))
         return Error::invalid_argument;
     if (event.pointer != down.pointer || event.kind == InputKind::touch_down)
         return Error::ok;
@@ -401,6 +402,13 @@ Error Core::clockInput(InputEvent event) {
         navigationContact_.reset();
         return Error::ok;
     }
+    // A batch may span the hold deadline. Only earlier samples can cancel an
+    // elapsed hold, even when the host drains the batch before the next tick.
+    if (!event.at)
+        event.at = now;
+    const auto deadline = clockHoldDeadline();
+    if (deadline != UINT64_MAX && event.at >= deadline)
+        return openChooser();
     const int dy = event.y - down.y, dx = std::abs(event.x - down.x);
     navigationContact_->holdCancelled |= dx + std::abs(dy) > TapSlop;
     if (dy >= 12 && dy > dx)
@@ -477,9 +485,10 @@ Error Core::edgeInput(InputEvent event) {
             navigationContact_.reset();
             return Error::invalid_argument;
         }
-        navigationContact_->moved |= std::abs(left) + vertical > TapSlop;
-        if (at != UINT64_MAX && at >= clockHoldDeadline())
+        const auto deadline = clockHoldDeadline();
+        if (deadline != UINT64_MAX && at >= deadline)
             return openChooser();
+        navigationContact_->moved |= std::abs(left) + vertical > TapSlop;
         if (left < threshold || left <= vertical) {
             // Keep a reserved-edge press paired until release on a scripted face.
             // Otherwise its controls would receive a release with no matching down.
