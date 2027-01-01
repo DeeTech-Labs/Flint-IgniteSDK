@@ -1,4 +1,5 @@
 """Build isolated chooser fixtures. Optional external packages stay outside the SDK."""
+import json
 import os
 from pathlib import Path
 import shutil
@@ -67,6 +68,11 @@ def exercise(output, samples=None):
             src = FACTORY_DIR / (name + '.ignit')
             shutil.copyfile(src, factory / src.name)
         fixture(root, 'other', 1, role='none')
+        starter = root / 'starter'
+        subprocess.run([sys.executable, ROOT / 'tools/ignite.py', 'init', starter,
+                        '--id', 'demo.clock', '--publisher', 'demo'], check=True)
+        project = json.loads((starter / 'project.json').read_text(encoding='utf-8'))
+        (root / 'starter.ignit').write_bytes(compile_project(project, starter))
         scripted_face(root)
         if samples is None:
             samples = [fixture(root, 'many', 14)]

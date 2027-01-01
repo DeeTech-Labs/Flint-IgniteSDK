@@ -30,6 +30,8 @@ with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
     assert doctor["ok"] and doctor["mode"] == "installed"
     assert doctor["checks"]["preview"]["ok"]
     run(sys.executable, sdk, "init", root / "clock", "--id", "demo.clock", "--publisher", "demo")
+    project = json.loads((root / "clock/project.json").read_text(encoding="utf-8"))
+    assert project["components"][0]["role"] == "clock"
     report = json.loads(run(sys.executable, sdk, "build", root / "clock/project.json",
                             root / "clock.ignit").stdout)
     assert report["runtime_compatible"] and not report["device_fit_verified"]
