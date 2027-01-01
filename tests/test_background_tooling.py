@@ -126,6 +126,39 @@ class BackgroundToolingTests(unittest.TestCase):
         self.assertEqual([method for method, _ in device.calls], ["hello"])
 
     @unittest.skipUnless(len(TOOLS) == 2, "requires ignite-run and ignite-check executable arguments")
+    def test_expect_service_reports_worker_error_and_missing_component(self):
+        (self.root / "worker.lua").write_text("return {event=function() while true do end end}")
+        project = {"id": "test.quota", "name": "Quota", "publisher": "tests", "version": 1,
+                   "components": [
+                       {"id": "main", "type": "app", "capabilities": 1,
+                        "budget": {"internal": 49152, "external": 0, "instructions": 4096},
+                        "permissions": ["ui.render"], "ui": [{"kind": "rect", "w": 280, "h": 240}]},
+                       {"id": "worker", "type": "service", "capabilities": 64,
+                        "budget": {"internal": 49152, "external": 0, "instructions": 4096},
+                        "permissions": ["app.background.execute"],
+                        "logic": {"language": "lua", "path": "worker.lua"}}]}
+        package = self.root / "quota.ignit"
+        package.write_bytes(compile_project(project, self.root))
+        steps = [{"op": "permission", "permission": "app.background.execute", "enabled": True},
+                 {"op": "service_start", "component": "worker"}, {"op": "advance", "ms": 0}]
+        for component, fields, expected in (
+            ("worker", {"state": 2}, "state=2 reason=any, actual state=4 reason=7 status=15"),
+            ("worker", {"state": 4, "reason": 0}, "state=4 reason=0, actual state=4 reason=7 status=15"),
+            ("absent", {"state": 2}, "state=2 reason=any, service not found"),
+        ):
+            with self.subTest(component=component, fields=fields):
+                check = {"op": "expect_service", "component": component, **fields}
+                result = subprocess.run(
+                    [TOOLS[0], str(package), "1", "0", str(self.root / "failed.ppm"),
+                     "--scenario", str(self.root / f"{component}-{fields['state']}"), ""],
+                    input="".join(self.script(step) for step in steps + [check]),
+                    capture_output=True, text=True, timeout=10)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("step 4 (expect_service)", result.stderr)
+                self.assertIn(f"test.quota/{component} expected {expected}", result.stderr)
+                self.assertFalse((self.root / "failed.ppm").exists())
+
+    @unittest.skipUnless(len(TOOLS) == 2, "requires ignite-run and ignite-check executable arguments")
     def test_actual_core_ui_and_service_lifecycle(self):
         runner, validator = map(str, TOOLS)
         (self.root / "ui.lua").write_text("ignite.schedule(0); return {update=function() end}")

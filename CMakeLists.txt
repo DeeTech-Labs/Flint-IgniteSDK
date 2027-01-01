@@ -249,6 +249,10 @@ if(FLINT_PLATFORM_TESTS AND FLINT_ENABLE_LUA)
 endif()
 
 if(FLINT_PLATFORM_TESTS AND FLINT_SDK_TOOLS AND FLINT_ENABLE_LUA)
+    add_executable(scenario_clock_tests tests/scenario_clock.cpp)
+    target_link_libraries(scenario_clock_tests PRIVATE flint_platform)
+    add_test(NAME scenario_clock COMMAND scenario_clock_tests)
+    set_tests_properties(scenario_clock PROPERTIES TIMEOUT 10)
     add_test(NAME documentation_examples COMMAND ${Python3_EXECUTABLE} -B
         ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_docs.py --examples
         --validator $<TARGET_FILE:ignite-check> --runner $<TARGET_FILE:ignite-run>)

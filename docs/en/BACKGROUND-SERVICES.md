@@ -28,6 +28,8 @@ Model/host `Platform.background` configures maximum count, RAM pool, instruction
 
 All services share a **fixed** instruction/native/wall pool per monotonic window. Adding VMs does not multiply it. Ready instances rotate, at most one callback batch per Core pass. Only dispatching a batch advances the rotation. Before consuming events, the Core reserves the service's declared instruction budget and the model's native-call quantum, then refunds unused tokens. Wake scheduling uses the same limits: a service need not wait for the full model instruction ceiling if its own budget fits. Insufficient global tokens defer execution until replenishment, without busy polling or faulting the service. All callbacks of one dispatch share its allowance.
 
+[CLI scenarios](SDK.md) charge thread CPU time on systems with a sufficiently precise thread clock. Otherwise the elapsed time includes waits. Measure device latency on the board.
+
 Foreground runs before services and retains its separate existing instruction/native budget; there is no combined foreground+service wall pool. Exceeding a service's own allowance/deadline/native-call limit faults that instance. Lua hooks and native call boundaries check elapsed time. A blocked C callback cannot be preempted by this mechanism: overrun is detected after it returns. Parser, allocator, GC, VFS/Flash and actual latency need measurement. Quotas do not establish hard realtime or battery-life guarantees.
 
 ## Typed IPC and shared state
