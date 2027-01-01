@@ -48,6 +48,7 @@ cmake --build build/readme --parallel 2
 | Написать логику | [Lua API](docs/ru/LUA-API.md), [полный исходник счётчика](examples/counter/main.lua) |
 | Добавить данные с датчика или фоновый сбор | [Датчики](docs/ru/SENSORS.md), [фоновые службы](docs/ru/BACKGROUND-SERVICES.md) |
 | Подключить SDK к приложению или прошивке | [Архитектура, Core и бинарные форматы](docs/ru/ARCHITECTURE.md), [подключение SDK](docs/ru/SDK.md) |
+| Сверить заводские пакеты OS и Flare | [Генерация и побайтное сравнение](docs/ru/SDK.md#factory) |
 
 ## Исполнение приложений
 

@@ -1,7 +1,7 @@
 """Prove that a relocated SDK works without its source checkout or Flare."""
 import json
-import re
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -45,24 +45,6 @@ with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
     limited = subprocess.run([*command, "--max-package-bytes", "0"], cwd=root, env=env,
                              capture_output=True)
     assert limited.returncode == 1 and json.loads(limited.stdout)["exceeded"] == ["package_bytes"]
-    # Follow the installed guides in a path containing spaces. Build with the
-    # relocated compiler, including on hosts where Lua execution is disabled.
-    data = prefix / "share/FlintIgniteSDK"
-    for language in ("en", "ru"):
-        for guide in ("CALCULATOR", "STOPWATCH", "WATCHFACES"):
-            page = data / "docs" / language / (guide + ".md")
-            for link in re.findall(r"\]\(([^)]+)\)", page.read_text(encoding="utf-8")):
-                assert (page.parent / link).is_file(), (page, link)
-    examples = data / "examples"
-    assert (examples / "calculator/Lato-LICENSE.txt").read_bytes() == (
-        data / "third_party/Lato/Lato-LICENSE.txt").read_bytes()
-    faces = sorted(examples.glob("face-*/project.json"))
-    assert len(faces) == 8
-    for source in [*faces, examples / "calculator/project.json", examples / "stopwatch/project.json"]:
-        name = source.parent.name
-        package = root / (name + ".ignit")
-        run(sys.executable, sdk.resolve().parent / "compile_ignite.py", source, package)
-        assert package.read_bytes() == (EXAMPLES_DIR / name / "sample.ignit").read_bytes(), name
     image = root / "clock.ppm"
     preview = json.loads(run(sys.executable, sdk, "run", root / "clock.ignit",
                              "--time", "12:34", "--locale", "ru", "--image", image).stdout)
@@ -92,6 +74,51 @@ with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
                             capture_output=True, text=True, cwd=root, env=environment)
     assert json.loads(native.stdout)["pixel_hash"] == preview["pixel_hash"]
     assert not (root / "-").exists()
+
+    # Every Spark guide and project must be usable after relocation.
+    data = prefix / "share/FlintIgniteSDK"
+    examples = data / "examples"
+    apps = ("calculator", "calendar", "stopwatch", "timer")
+    for language in ("en", "ru"):
+        for guide in (*apps, "watchfaces"):
+            page = data / "docs" / language / (guide.upper() + ".md")
+            for link in re.findall(r"\]\(([^)]+)\)", page.read_text(encoding="utf-8")):
+                assert (page.parent / link).is_file(), (page, link)
+    for name in ("calculator", "calendar"):
+        assert (examples / name / "Lato-LICENSE.txt").read_bytes() == (
+            data / "third_party/Lato/Lato-LICENSE.txt").read_bytes()
+
+    faces = sorted(examples.glob("face-*/project.json"))
+    assert len(faces) == 8
+    for source in [*faces, *(examples / name / "project.json" for name in apps)]:
+        name = source.parent.name
+        package = root / (name + ".ignit")
+        sample = source.parent / "sample.ignit"
+        supported = name not in apps or doctor["simulator"]["lua"]
+        assert sample.is_file() == supported, name
+        if supported:
+            installed("build", source, package)
+            assert sample.read_bytes() == package.read_bytes(), name
+        else:
+            # The compiler still works when the installed validator rejects Lua.
+            run(sys.executable, sdk.resolve().parent / "compile_ignite.py", source, package)
+        assert package.read_bytes() == (EXAMPLES_DIR / name / "sample.ignit").read_bytes(), name
+        if name not in apps:
+            continue
+        scenario = source.parent / "scenario.json"
+        assert scenario.is_file() and (source.parent / "main.lua").is_file(), name
+        if not supported:
+            continue
+        result = json.loads(installed("run", sample, "--image", image, "--scenario", scenario))
+        assert 0 < result["lua_peak_bytes"] <= 32768
+        if name == "calendar":
+            month = root / "month.json"
+            month.write_text(json.dumps({"steps": [
+                {"op": "expect_text", "text": "Январь 2025"},
+                {"op": "expect_text", "text": "Сегодня · 01.01"}]}), encoding="utf-8")
+            dated = json.loads(installed("run", sample, "--time", "12:34", "--locale", "ru",
+                                         "--scenario", month, "--image", image))
+            assert dated["pixel_hash"] != result["pixel_hash"]
 
     consumer = root / "consumer"
     consumer.mkdir()

@@ -1,0 +1,13 @@
+{
+    "steps": [
+        {"op": "expect_state", "state": "active"},
+        {"op": "expect_text", "text": "Time not set"},
+        {"op": "input", "kind": "rotate", "value": 1},
+        {"op": "input", "kind": "press"},
+        {"op": "suspend"},
+        {"op": "resume"},
+        {"op": "advance", "ms": 5000},
+        {"op": "expect_text", "text": "Sync time in Flare"},
+        {"op": "expect_error", "error": 0}
+    ]
+}

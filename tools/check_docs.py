@@ -35,7 +35,7 @@ def anchors(text):
 
 def documents(root):
     files = set(root.glob('*.md')) | set((root/'docs').rglob('*.md'))
-    for folder in ('examples', '.github'):
+    for folder in ('examples', 'factory', '.github'):
         files.update((root/folder).rglob('*.md'))
     return sorted(files)
 
