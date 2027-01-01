@@ -59,7 +59,7 @@ The format follows Keep a Changelog.
 - Hold the Spark clock to browse installed clock faces, preview them full-screen, save a selection or return to the built-in face. The chooser works on touch-enabled builds with or without Lua.
 - Swipe down from the top of a Spark watchface to adjust brightness, toggle silent mode or open Settings. The quick panel works without Lua and disables controls that the host cannot provide. Rebuild the factory packages together with Core.
 - OS adapters can read the current reduced motion preference with `Core::reducedMotion()` on the Core owner thread.
-- Install prebuilt Spark packages under `share/FlintIgniteSDK/examples/` for eight watchfaces and, in Lua builds, four apps.
+- Install prebuilt Spark packages under `share/FlintIgniteSDK/examples/` for eight declarative watchfaces and, in Lua builds, two scripted watchfaces and four apps.
 - Compare generated OS and Flare factory directories with `tools/compare_factory.py`. The report identifies missing, unexpected, corrupt and byte-different packages.
   Both copies must pass the SDK header checks even when their bytes and checksums agree.
 - Run `ignite doctor` in a checkout or installed SDK to diagnose Python, Pillow, package compilation, native tools, registry fingerprints and counts, contract revisions, simulator capabilities and bundled preview packages. Use `--json` for CI.
@@ -67,7 +67,7 @@ The format follows Keep a Changelog.
 - Add FlinT Ignite Tools for VS Code with project schema validation, Lua highlighting and completions, installed SDK diagnostics, nested project selection and previews for declarative screens, Lua and replayed scenarios. Problems links to failing scenario steps.
 - Provide a JSON Schema for editor completion and validation of Ignite projects, with regression checks against example and system projects.
 - Inspect validated Ignite packages with `ignite inspect` in a checkout or installed SDK. View section sizes, components and scoped permissions in a table or apply package, resource and declared budget limits in CI with `--json`.
-- Add eight installable [Spark watchfaces](docs/en/WATCHFACES.md) with local time, an explicit unset state and Core-rendered previews.
+- Add ten installable [Spark watchfaces](docs/en/WATCHFACES.md), including the analog FlinT Classic and the three time tracks of Orbit. Lua previews can read a snapshot of the clock and UTC offset with declared permissions. Rebuild Core for the updated previews.
 - Add the [Spark Calculator](docs/en/CALCULATOR.md) Ignite example with a touch keypad, decimal arithmetic, editable input and English and Russian error messages.
 - Add the [Stopwatch example](docs/en/STOPWATCH.md) with touch controls, eight lap times and a saved result that can be resumed after relaunch.
 - Profile declarative and Lua screens with `ignite profile` using the same component, clock and locale as `ignite run`. Compare dirty area, paint operations and memory with `ignite profile-diff`. Both commands can create a JSON report without overwriting existing files.

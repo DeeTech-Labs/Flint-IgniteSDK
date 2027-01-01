@@ -135,6 +135,19 @@ void Core::prepareLauncher(
         launcherCatalog_ = revision;
     }
 }
+Error Core::utcOffset(int &offset) const {
+    const auto found = settings_.find("utc_offset");
+    if (found == settings_.end())
+        return Error::source_unavailable;
+    char *end{};
+    const auto minutes = strtol(found->second.c_str(), &end, 10);
+    if (found->second.empty() || end != found->second.data() + found->second.size() ||
+        minutes < -720 || minutes > 840)
+        return Error::invalid_argument;
+    offset = int(minutes);
+    return Error::ok;
+}
+
 static bool calendarDay(uint32_t date) {
     constexpr unsigned lengths[]{31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
     const auto year = date / 10000, month = date / 100 % 100, day = date % 100;
@@ -452,15 +465,9 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
     if (service == AppService::power)
         return platform_.power ? platform_.power(key, reply) : Error::not_supported;
     if (service == AppService::settings && key == "utc_offset_minutes") {
-        const auto found = settings_.find("utc_offset");
-        if (found == settings_.end())
-            return Error::source_unavailable;
         int offset{};
-        const auto parsed = std::from_chars(
-            found->second.data(), found->second.data() + found->second.size(), offset);
-        if (parsed.ec != std::errc{} || parsed.ptr != found->second.data() + found->second.size() ||
-            offset < -720 || offset > 840)
-            return Error::invalid_argument;
+        if (auto error = utcOffset(offset); error != Error::ok)
+            return error;
         reply.numeric = true;
         reply.number = offset;
         return Error::ok;
@@ -1217,14 +1224,11 @@ void Core::fillBindings(Values &values, const Runtime &source, uint64_t epoch, b
     };
     if (declares("time.read")) {
         if (epoch) {
-            int offset = 0;
-            const auto setting = settings_.find("utc_offset");
-            if (setting != settings_.end()) {
-                char *end = nullptr;
-                const auto parsed = strtol(setting->second.c_str(), &end, 10);
-                if (end && *end == 0 && parsed >= -720 && parsed <= 840)
-                    offset = static_cast<int>(parsed);
-            }
+            int offset{};
+            if (chooser_ && &source == &chooser_->view && source.scripted())
+                offset = chooser_->previewOffset.value_or(0);
+            else if (utcOffset(offset) != Error::ok)
+                offset = 0;
             const time_t local = epoch + offset * 60;
             struct tm tm{};
             gmtime_r(&local, &tm);

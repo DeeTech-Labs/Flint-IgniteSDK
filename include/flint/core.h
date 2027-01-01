@@ -298,6 +298,8 @@ class Core {
         std::array<Face, 12> page;
         size_t first{}, count{}, index{}, stock{SIZE_MAX};
         uint64_t owner{}, revision{};
+        uint64_t previewEpoch{};
+        std::optional<int> previewOffset;
         std::string current;
         Error error{Error::ok};
         bool preview{}, dirty{true};
@@ -314,6 +316,7 @@ class Core {
     void closeChooser();
     bool chooserValid() const;
     Error previewClock();
+    Error utcOffset(int &minutes) const;
     Error chooserRender(FlintRender::Scene &scene);
     Runtime &drawingRuntime();
     void fillBindings(Values &values, const Runtime &source, uint64_t epoch, bool metrics);

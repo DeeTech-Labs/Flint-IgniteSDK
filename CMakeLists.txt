@@ -104,7 +104,7 @@ if(FLINT_PLATFORM_TESTS)
     target_link_libraries(clock_chooser_tests PRIVATE flint_platform)
     add_test(NAME clock_chooser COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_clock_chooser.py $<TARGET_FILE:clock_chooser_tests>
-        ${CMAKE_CURRENT_BINARY_DIR}/chooser-previews)
+        ${CMAKE_CURRENT_BINARY_DIR}/chooser-previews $<BOOL:${FLINT_ENABLE_LUA}>)
     add_executable(quick_settings_tests tests/quick_settings.cpp)
     target_link_libraries(quick_settings_tests PRIVATE flint_platform)
     add_test(NAME quick_settings COMMAND ${Python3_EXECUTABLE} -B
@@ -327,9 +327,10 @@ install(DIRECTORY examples/text-layout examples/thermometer-service
 # Ship prebuilt packages only when this SDK can run them.
 set(_spark_faces face-dashboard face-dusk face-ember face-essential
     face-midnight face-mono face-pulse face-terminal)
+set(_spark_scripted_faces face-classic face-orbit)
 set(_spark_apps calculator calendar stopwatch timer)
 set(_spark_examples "${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/examples")
-foreach(_example IN LISTS _spark_faces _spark_apps)
+foreach(_example IN LISTS _spark_faces _spark_scripted_faces _spark_apps)
     install(DIRECTORY "examples/${_example}" DESTINATION "${_spark_examples}"
         FILES_MATCHING PATTERN "project.json" PATTERN "scenario.json" PATTERN "*.lua"
         PATTERN "*.png" PATTERN "Lato-Calculator.ttf" PATTERN "Lato-Calendar.ttf"
