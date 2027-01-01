@@ -245,7 +245,8 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
                 runtime_.component().role != Role::settings)
                 return Error::permission_denied;
             if (value != "ble_toggle" && value != "offset_up" && value != "offset_down" &&
-                value != "language" && value != "motion" && value != "seconds")
+                value != "language" && value != "motion" && value != "seconds" &&
+                value != "screen_timeout")
                 return Error::invalid_argument;
         } else if (key == "role") {
             if (value != "clock" && value != "launcher" && value != "settings")
@@ -327,6 +328,31 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
 bool Core::isSystemClock() const {
     return runtime_.component().type == Component::watchface &&
         runtime_.manifest().id == "system.clock" && runtime_.component().id == "main";
+}
+static constexpr std::array<unsigned, 5> ScreenTimeouts{5, 10, 15, 30, 60};
+static constexpr unsigned DefaultScreenTimeout = 15;
+static unsigned parseScreenTimeout(std::string_view text) {
+    if (text.empty() || text.front() == '0')
+        return 0;
+    unsigned seconds{};
+    const auto end = text.data() + text.size();
+    const auto parsed = std::from_chars(text.data(), end, seconds);
+    if (parsed.ec != std::errc{} || parsed.ptr != end ||
+        std::find(ScreenTimeouts.begin(), ScreenTimeouts.end(), seconds) == ScreenTimeouts.end())
+        return 0;
+    return seconds;
+}
+unsigned Core::screenTimeoutSeconds() const {
+    const auto it = settings_.find("screen_timeout_s");
+    const auto seconds = it == settings_.end() ? 0 : parseScreenTimeout(it->second);
+    return seconds ? seconds : DefaultScreenTimeout;
+}
+unsigned Core::nextScreenTimeout() const {
+    const auto current = screenTimeoutSeconds();
+    for (const auto seconds : ScreenTimeouts)
+        if (seconds > current)
+            return seconds;
+    return ScreenTimeouts.front();
 }
 bool Core::clockShowsSeconds() const {
     if (presentation_ || runtime_.state() != State::active || !isSystemClock())
@@ -486,6 +512,9 @@ Error Core::begin() {
     }
     if (!settings_.contains("reduce_motion"))
         settings_["reduce_motion"] = "0";
+    auto &timeout = settings_["screen_timeout_s"];
+    if (!parseScreenTimeout(timeout))
+        timeout = std::to_string(DefaultScreenTimeout);
     if (!settings_.contains("show_seconds"))
         settings_["show_seconds"] = "0";
     if ((platform_.capabilities & CapBlePolicy) && platform_.ble_check && platform_.ble_apply) {
@@ -1901,16 +1930,22 @@ Frame Core::handle(const Frame &request, Session &session) {
                 error = systemSetting(key, value);
                 break;
             }
-            if (key == "reduce_motion" || key == "show_seconds") {
-                if (value != "0" && value != "1") {
+            if (key == "reduce_motion" || key == "show_seconds" || key == "screen_timeout_s") {
+                const bool valid = key == "screen_timeout_s" ? parseScreenTimeout(value) != 0
+                                                             : value == "0" || value == "1";
+                if (!valid) {
                     fail(Error::invalid_argument);
                     break;
                 }
-                const auto old = settings_;
-                settings_[key] = value;
+                auto [entry, inserted] = settings_.try_emplace(key);
+                entry->second.swap(value);
                 error = persistSettings();
-                if (error != Error::ok)
-                    settings_ = old;
+                if (error != Error::ok) {
+                    if (inserted)
+                        settings_.erase(entry);
+                    else
+                        entry->second.swap(value);
+                }
                 break;
             }
             if (key == "ble_enabled") {

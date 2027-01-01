@@ -31,6 +31,11 @@ Cards start 12 px from the edge. The palette uses `theme.surface` for cards,
   can be toggled when available. The − and + buttons adjust the UTC offset
   in 15-minute steps from −12:00 to +14:00. Each button becomes inactive at
   its limit. Lifting your finger over the other button cancels the change.
+- **Screen timeout.** In Settings, tap this row to choose how long the screen
+  can stay on without input. Each tap cycles through 5, 10, 15, 30 and 60 seconds,
+  then back to 5. The default is 15 seconds. Settings saves the change immediately.
+  If saving fails, the previous interval stays in effect. The OS controls display
+  shutdown.
 - **Reduce motion.** The clock stays still until you release your finger,
   then Apps opens immediately. Lists scroll without inertia or overscroll.
   The power-on screen shows the complete mark from the start.
