@@ -1,0 +1,97 @@
+{
+    "id": "flint.face.terminal",
+    "name": "Terminal",
+    "publisher": "deetech",
+    "version": 1,
+    "components": [
+        {
+            "id": "main",
+            "type": "watchface",
+            "role": "clock",
+            "capabilities": 1,
+            "permissions": [
+                "ui.render",
+                "time.read"
+            ],
+            "budget": {
+                "internal": 16384,
+                "external": 0,
+                "instructions": 32
+            },
+            "ui": [
+                {
+                    "kind": "rect",
+                    "w": 280,
+                    "h": 240,
+                    "color": "#041410"
+                },
+                {
+                    "kind": "rounded",
+                    "x": 16,
+                    "y": 18,
+                    "w": 248,
+                    "h": 204,
+                    "color": "#235c46",
+                    "extra": 18
+                },
+                {
+                    "kind": "rounded",
+                    "x": 18,
+                    "y": 20,
+                    "w": 244,
+                    "h": 200,
+                    "color": "#041410",
+                    "extra": 16
+                },
+                {
+                    "kind": "text",
+                    "x": 33,
+                    "y": 49,
+                    "text": "> date",
+                    "color": "#66e9a3"
+                },
+                {
+                    "kind": "rect",
+                    "x": 111,
+                    "y": 41,
+                    "w": 128,
+                    "h": 1,
+                    "color": "#235c46"
+                },
+                {
+                    "kind": "text",
+                    "x": 34,
+                    "y": 61,
+                    "w": 216,
+                    "h": 24,
+                    "overflow": "ellipsis",
+                    "text": "${time.date}",
+                    "color": "#ccffdd"
+                },
+                {
+                    "kind": "text",
+                    "x": 33,
+                    "y": 117,
+                    "text": "> time",
+                    "color": "#66e9a3"
+                },
+                {
+                    "kind": "text",
+                    "x": 34,
+                    "y": 182,
+                    "text": "${time.read}",
+                    "color": "#63ffa2",
+                    "font": 2
+                },
+                {
+                    "kind": "rect",
+                    "x": 207,
+                    "y": 178,
+                    "w": 16,
+                    "h": 4,
+                    "color": "#63ffa2"
+                }
+            ]
+        }
+    ]
+}

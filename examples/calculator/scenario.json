@@ -1,0 +1,13 @@
+{
+    "steps": [
+        {"op": "expect_state", "state": "active"},
+        {"op": "expect_text", "text": "±"},
+        {"op": "expect_text", "text": "÷"},
+        {"op": "suspend"},
+        {"op": "expect_state", "state": "suspended"},
+        {"op": "resume"},
+        {"op": "advance", "ms": 60000},
+        {"op": "expect_state", "state": "active"},
+        {"op": "expect_error", "error": 0}
+    ]
+}

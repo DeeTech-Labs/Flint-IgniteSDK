@@ -1,0 +1,85 @@
+{
+    "id": "flint.face.ember",
+    "name": "Ember",
+    "publisher": "deetech",
+    "version": 1,
+    "components": [
+        {
+            "id": "main",
+            "type": "watchface",
+            "role": "clock",
+            "capabilities": 1,
+            "permissions": [
+                "ui.render",
+                "time.read"
+            ],
+            "budget": {
+                "internal": 16384,
+                "external": 0,
+                "instructions": 32
+            },
+            "ui": [
+                {
+                    "kind": "rect",
+                    "w": 280,
+                    "h": 240,
+                    "color": "#180c08"
+                },
+                {
+                    "kind": "rounded",
+                    "x": 20,
+                    "y": 19,
+                    "w": 240,
+                    "h": 125,
+                    "color": "#ff701c",
+                    "extra": 29
+                },
+                {
+                    "kind": "text",
+                    "x": 140,
+                    "y": 110,
+                    "text": "${time.read}",
+                    "color": "#200c08",
+                    "font": 1,
+                    "center": true
+                },
+                {
+                    "kind": "text",
+                    "x": 20,
+                    "y": 157,
+                    "w": 240,
+                    "h": 24,
+                    "overflow": "ellipsis",
+                    "center": true,
+                    "text": "${time.date}",
+                    "color": "#ffbb81"
+                },
+                {
+                    "kind": "rect",
+                    "x": 29,
+                    "y": 206,
+                    "w": 56,
+                    "h": 2,
+                    "color": "#a34818"
+                },
+                {
+                    "kind": "text",
+                    "x": 140,
+                    "y": 218,
+                    "text": "FlinT",
+                    "color": "#ff812b",
+                    "font": 3,
+                    "center": true
+                },
+                {
+                    "kind": "rect",
+                    "x": 195,
+                    "y": 206,
+                    "w": 56,
+                    "h": 2,
+                    "color": "#a34818"
+                }
+            ]
+        }
+    ]
+}
