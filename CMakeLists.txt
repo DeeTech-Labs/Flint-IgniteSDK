@@ -92,6 +92,11 @@ if(FLINT_PLATFORM_TESTS)
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_companion.py)
     add_test(NAME registry_validation COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_registry.py)
+    add_executable(quick_settings_tests tests/quick_settings.cpp)
+    target_link_libraries(quick_settings_tests PRIVATE flint_platform)
+    add_test(NAME quick_settings COMMAND ${Python3_EXECUTABLE} -B
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_quick_settings.py $<TARGET_FILE:quick_settings_tests>
+        ${CMAKE_CURRENT_BINARY_DIR}/quick-previews)
     add_executable(flim_tests tests/flim.cpp)
     target_link_libraries(flim_tests PRIVATE flint_platform)
     add_test(NAME flim_decoder COMMAND flim_tests)
@@ -229,7 +234,7 @@ install(FILES include/flint/graphics/fonts/Lato-LICENSE.txt
 
 install(DIRECTORY .github/assets/
     DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/.github/assets
-    FILES_MATCHING PATTERN "readme-hero*.svg")
+    FILES_MATCHING PATTERN "readme-hero*.svg" PATTERN "quick-*.png")
 
 if(FLINT_PLATFORM_TESTS AND FLINT_ENABLE_LUA)
     add_executable(app_api_tests tests/app_api.cpp)

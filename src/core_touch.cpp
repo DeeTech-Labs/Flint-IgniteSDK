@@ -51,6 +51,71 @@ void Core::loadPreview() {
         launcher.factory)
         launchPreview(launcher, file, package);
 }
+// Reserve only the top 28 pixels. Until intent is clear, keep a single down sample.
+// Horizontal drags and taps take the normal Apps / scripted watchface path.
+Error Core::clockInput(InputEvent event) {
+    if (event.generation != runtime_.generation())
+        return Error::stale_handle;
+    const auto owner = runtime_.consumerGeneration();
+    if (navigationContact_ && navigationContact_->owner != owner)
+        navigationContact_.reset();
+    if (quick_.pending == QuickAction::open) {
+        if (event.kind == InputKind::focus_lost || event.kind == InputKind::touch_cancel)
+            closeQuick();
+        if (event.kind != InputKind::focus_lost || !runtime_.scripted())
+            return Error::ok;
+        return runtime_.postInput(event);
+    }
+    if (event.kind == InputKind::touch_down && !navigationContact_ && event.y >= 0 &&
+        event.y < 28 && event.x >= 0 && event.x < 280 && runtime_.state() == State::active) {
+        const auto now = platform_.monotonic();
+        if (event.pointer > 15 || event.at > now)
+            return Error::invalid_argument;
+        navigationContact_ = NavigationContact{
+            owner, event.at ? event.at : now, event.value, event.x, event.y, event.pointer};
+        return Error::ok;
+    }
+    if (!navigationContact_ || navigationContact_->y >= 28)
+        return edgeInput(event);
+    const auto down = navigationContact_->down(event.generation);
+    if (event.kind == InputKind::focus_lost) {
+        navigationContact_.reset();
+        return runtime_.scripted() ? runtime_.postInput(event) : Error::ok;
+    }
+    if (event.pointer > 15 || event.x < -320 || event.x > 640 || event.y < -320 || event.y > 640 ||
+        (event.at && (event.at < down.at || event.at > platform_.monotonic())))
+        return Error::invalid_argument;
+    if (event.pointer != down.pointer || event.kind == InputKind::touch_down)
+        return Error::ok;
+    if (event.kind == InputKind::touch_cancel) {
+        navigationContact_.reset();
+        return Error::ok;
+    }
+    const int dy = event.y - down.y, dx = std::abs(event.x - down.x);
+    if (dy >= 12 && dy > dx)
+        navigationContact_->moved = true;
+    if (navigationContact_->moved) {
+        if (event.kind == InputKind::touch_up) {
+            navigationContact_.reset();
+            if (dy >= 48 && dy * 2 >= dx * 3) {
+                quick_.owner = owner;
+                quick_.pending = QuickAction::open;
+                operationDirty_ = true;
+            }
+        }
+        return Error::ok;
+    }
+    if (event.kind == InputKind::touch_move && dx < 12 && std::abs(dy) < 12)
+        return Error::ok;
+    navigationContact_.reset();
+    if (!(platform_.capabilities & CapTouchEvents))
+        return Error::ok;
+    // A scripted watchface must receive both samples or neither.
+    if (runtime_.scripted() && down.x < 244 && runtime_.inputs_.size() - runtime_.inputSize_ < 2)
+        return Error::quota_exceeded;
+    const auto error = edgeInput(down);
+    return error == Error::ok ? edgeInput(event) : error;
+}
 Error Core::edgeInput(InputEvent event) {
     // Scripted faces own their controls outside the reserved right edge.
     if (!edge_ && runtime_.scripted() && (event.kind != InputKind::touch_down || event.x < 244))

@@ -132,7 +132,8 @@ class Core {
     uint8_t rtcState_{};
     bool rtcBootAccepted_{}, trustedTimeSet_{};
     void systemTick(uint64_t at);
-    Error systemSetting(std::string_view key, std::string_view value);
+    Error systemSetting(std::string_view key, std::string_view value, bool manual = false);
+    bool autoBrightnessAvailable() const;
     sensors::SourceId lightSource_{};
     double filteredLux_{};
     uint64_t lightSample_{}, lightGeneration_{};
@@ -229,6 +230,20 @@ class Core {
     };
     static_assert(sizeof(std::optional<NavigationContact>) <= sizeof(std::optional<InputEvent>));
     std::optional<NavigationContact> navigationContact_;
+    enum class QuickAction : uint8_t { none, open, close, level, automatic, sound, settings };
+    struct QuickPanel {
+        uint64_t owner{};
+        QuickAction pressed{}, pending{};
+        unsigned level{};
+        bool automaticAvailable{}, settingsAvailable{};
+        Error error{};
+    } quick_;
+    Error clockInput(InputEvent event);
+    Error quickInput(InputEvent event);
+    void closeQuick();
+    void quickTick();
+    Error quickRender(FlintRender::Scene &scene);
+    QuickAction quickHit(int x, int y) const;
     Error homeInput(InputEvent event);
     Error edgeInput(InputEvent event);
     bool edgeTick();

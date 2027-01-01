@@ -15,7 +15,13 @@ static unsigned settingNumber(const Values &values, std::string_view key, unsign
         ? value
         : fallback;
 }
-Error Core::systemSetting(std::string_view key, std::string_view value) {
+bool Core::autoBrightnessAvailable() const {
+    for (const auto &source : sensors_.catalog())
+        if (source.channels & sensors::bit(sensors::Channel::ambient_light))
+            return true;
+    return false;
+}
+Error Core::systemSetting(std::string_view key, std::string_view value, bool manual) {
     if (key == "audio_muted") {
         if (!platform_.mute_apply)
             return Error::not_supported;
@@ -27,14 +33,8 @@ Error Core::systemSetting(std::string_view key, std::string_view value) {
         if (key == "brightness_mode") {
             if (value != "manual" && value != "automatic")
                 return Error::invalid_argument;
-            if (value == "automatic") {
-                bool available = false;
-                for (const auto &source : sensors_.catalog())
-                    available |=
-                        (source.channels & sensors::bit(sensors::Channel::ambient_light)) != 0;
-                if (!available)
-                    return Error::not_supported;
-            }
+            if (value == "automatic" && !autoBrightnessAvailable())
+                return Error::not_supported;
         } else if (key == "brightness_manual" || key == "brightness_fallback") {
             unsigned percent{};
             const auto parsed = std::from_chars(value.data(), value.data() + value.size(), percent);
@@ -46,6 +46,9 @@ Error Core::systemSetting(std::string_view key, std::string_view value) {
     }
     const auto previous = settings_;
     settings_[std::string(key)] = value;
+    // A slider release commits mode and level together, including rollback on I/O failure.
+    if (manual && key == "brightness_manual")
+        settings_["brightness_mode"] = "manual";
     const auto error = persistSettings();
     if (error != Error::ok)
         settings_ = previous;
@@ -147,20 +150,114 @@ void Core::systemTick(uint64_t at) {
         systemNext_ = std::min(systemNext_, brightnessUntil_);
     }
     const bool due = brightness_ > 100 || at < brightnessAt_ || at - brightnessAt_ >= 1000;
-    if (!due && target != brightness_ && brightnessAt_ <= UINT64_MAX - 1000)
+    const bool retry = brightnessError_ != Error::ok;
+    if (!due && (retry || target != brightness_) && brightnessAt_ <= UINT64_MAX - 1000)
         systemNext_ = std::min(systemNext_, brightnessAt_ + 1000);
     const bool filtered = automatic && !brightnessUntil_ && brightness_ <= 100;
-    if (due && target != brightness_ &&
-        (!filtered || std::abs(int(target) - int(brightness_)) >= 3)) {
+    const auto delta = std::abs(int(target) - int(brightness_));
+    if (due && (retry || delta >= (filtered ? 3 : 1))) {
         const auto value = filtered
             ? unsigned(std::clamp(int(target), int(brightness_) - 5, int(brightness_) + 5))
             : target;
         brightnessError_ = platform_.brightness_apply(value);
+        if (quick_.owner)
+            operationDirty_ = true;
         brightnessAt_ = at;
         if (brightnessError_ == Error::ok)
             brightness_ = value;
         else
             systemNext_ = std::min(systemNext_, at > UINT64_MAX - 1000 ? UINT64_MAX : at + 1000);
     }
+}
+Error Core::quickRender(FlintRender::Scene &scene) {
+    const auto local = [&](const char *key, const char *fallback) {
+        const auto it = locale_.find(key);
+        return it == locale_.end() ? std::string(fallback) : uiText(it->second, 192);
+    };
+    const bool automatic =
+        settings_.contains("brightness_mode") && settings_.at("brightness_mode") == "automatic";
+    const bool muted = settings_.contains("audio_muted") && settings_.at("audio_muted") == "1";
+    const bool dragging = quick_.pressed == QuickAction::level;
+    const unsigned level = dragging ? quick_.level
+        : automatic                 ? brightness_
+                                    : settingNumber(settings_, "brightness_manual", 100);
+    const bool valid = platform_.brightness_apply && level >= 5 && level <= 100 &&
+        (dragging || brightnessError_ == Error::ok);
+    const bool ru = locale_.contains("language_code") && locale_.at("language_code") == "ru";
+    Values values;
+    values["quick.title"] = quick_.error == Error::ok && brightnessError_ == Error::ok
+        ? local("quick_title", ru ? "Быстрый доступ" : "Quick settings")
+        : local("action_error", "Action failed");
+    values["quick.brightness"] = local("brightness", ru ? "Яркость" : "Brightness");
+    values["quick.level"] = valid ? std::to_string(level) + "%" : "—";
+    values["quick.auto"] = quick_.automaticAvailable ? local("auto", ru ? "Авто" : "Auto") : "";
+    values["quick.sound"] = !platform_.mute_apply ? local("no_audio", ru ? "Нет звука" : "No audio")
+        : muteError_ != Error::ok                 ? local("quick_error", ru ? "Ошибка" : "Error")
+        : muted                                   ? local("silent", ru ? "Без звука" : "Silent")
+                : local("sound_on", ru ? "Со звуком" : "Sound on");
+    values["quick.settings"] = local("settings", "Settings");
+    const auto result = presentation_->render(values, scene);
+    if (result != Error::ok)
+        return result;
+    // Factory system.status/quick uses only theme tokens, bitmaps and the built-in font.
+    enum Slot {
+        Back = 1,
+        Sun = 5,
+        Brightness,
+        Percent,
+        AutoButton,
+        AutoLabel,
+        Fill = 11,
+        Thumb,
+        SoundButton,
+        Bell,
+        SoundLabel,
+        SettingsButton,
+        Gear,
+        SettingsLabel,
+        Count
+    };
+    if (scene.count != Count)
+        return Error::invalid_package;
+    for (unsigned i = 0; i < scene.count; ++i) {
+        const auto &op = scene.ops[i];
+        if (op.kind != FlintRender::Rect && op.kind != FlintRender::Rounded &&
+            op.kind != FlintRender::Bitmap && !(op.kind == FlintRender::Text && op.font == 0))
+            return Error::invalid_package;
+    }
+    constexpr uint16_t accent = 0xfffe, background = 0xfffd, pressed = 0xfffa, mutedInk = 0xfff9;
+    auto &ops = scene.ops;
+    if (quick_.pressed == QuickAction::close)
+        ops[Back].color = pressed;
+    if (!quick_.automaticAvailable) {
+        ops[AutoButton].w = 0;
+        ops[Percent].x = 198;
+    } else if (quick_.pressed == QuickAction::automatic || (automatic && !dragging)) {
+        ops[AutoButton].color = accent;
+        ops[AutoLabel].color = background;
+    }
+    if (valid) {
+        const int width = (int(level - 5) * 216 + 47) / 95;
+        ops[Fill].w = int16_t(width);
+        ops[Thumb].x = int16_t(32 + width - 11);
+        if (dragging)
+            ops[Thumb].color = accent;
+    } else {
+        ops[Fill].w = ops[Thumb].w = 0;
+        ops[Sun].color = ops[Brightness].color = ops[Percent].color = mutedInk;
+    }
+    if (!platform_.mute_apply)
+        ops[Bell].color = ops[SoundLabel].color = mutedInk;
+    else if (quick_.pressed == QuickAction::sound)
+        ops[SoundButton].color = pressed;
+    else if (muted && muteError_ == Error::ok) {
+        ops[SoundButton].color = accent;
+        ops[Bell].color = ops[SoundLabel].color = background;
+    }
+    if (!quick_.settingsAvailable)
+        ops[Gear].color = ops[SettingsLabel].color = mutedInk;
+    else if (quick_.pressed == QuickAction::settings)
+        ops[SettingsButton].color = pressed;
+    return Error::ok;
 }
 } // namespace flint

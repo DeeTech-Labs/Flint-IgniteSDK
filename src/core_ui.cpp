@@ -13,6 +13,9 @@ Error Core::postInput(InputEvent event) {
             runtime_.component().type == Component::watchface;
         const bool touch =
             event.kind >= InputKind::touch_down && event.kind <= InputKind::touch_cancel;
+        if (!edge_ && platform_.system_ui && clock &&
+            (touch || event.kind == InputKind::focus_lost))
+            return clockInput(event);
         if (edge_ || (clock && (touch || event.kind == InputKind::focus_lost)))
             return edgeInput(event);
         if (!clock && runtime_.component().type == Component::app &&
@@ -25,6 +28,8 @@ Error Core::postInput(InputEvent event) {
     if (inputName(event.kind).empty() || event.pointer > 15 || event.x < -320 || event.x > 640 ||
         event.y < -320 || event.y > 640)
         return Error::invalid_argument;
+    if (quick_.owner)
+        return quickInput(event);
     if (event.kind == InputKind::touch_cancel || event.kind == InputKind::focus_lost) {
         if (presentationPointer_ >= 0)
             operationDirty_ = true;
@@ -157,6 +162,8 @@ std::string Core::uiText(std::string text, int width) {
 bool Core::presentation(std::string_view id, std::string_view component) {
     if (!platform_.system_ui)
         return false;
+    if (component != "quick")
+        closeQuick();
     edge_.reset();
     navigationContact_.reset();
     if (presentation_ && presentation_->manifest().id == id &&
@@ -240,6 +247,9 @@ bool Core::operationTick() {
         }
     }
 
+    // Pairing and package presentations always supersede uncommitted local input.
+    if (quick_.owner)
+        quickTick();
     if (presentation_ && platform_.monotonic() >= operationUntil_) {
         if (!notice_ && operationPhase_ == OperationPhase::receiving)
             operationUpdate(
@@ -255,6 +265,8 @@ bool Core::operationTick() {
     return dirty;
 }
 Error Core::operationRender(FlintRender::Scene &scene) {
+    if (quick_.owner)
+        return quickRender(scene);
     Values values;
     for (const auto &[key, value] : locale_)
         values["locale:" + key] = value;
@@ -341,5 +353,137 @@ Error Core::operationRender(FlintRender::Scene &scene) {
                 return Error::not_supported;
     operationPaintAt_ = platform_.monotonic();
     return error;
+}
+void Core::closeQuick() {
+    if (!quick_.owner)
+        return;
+    quick_ = {};
+    navigationContact_.reset();
+    presentation_.reset();
+    presentationPointer_ = -1;
+    operationUntil_ = UINT64_MAX;
+    operationDirty_ = true;
+    notice_ = false;
+}
+
+Core::QuickAction Core::quickHit(int x, int y) const {
+    if (x < 0 || x >= 280 || y < 0 || y >= 232)
+        return QuickAction::none;
+    if (y < 55)
+        return x < 58 ? QuickAction::close : QuickAction::none;
+    if (x < 12 || x >= 268)
+        return QuickAction::none;
+    if (y < 95)
+        return x >= 196 && quick_.automaticAvailable ? QuickAction::automatic : QuickAction::none;
+    if (y < 137)
+        return platform_.brightness_apply ? QuickAction::level : QuickAction::none;
+    if (x < 136 && platform_.mute_apply)
+        return QuickAction::sound;
+    if (x >= 144 && quick_.settingsAvailable)
+        return QuickAction::settings;
+    return QuickAction::none;
+}
+
+Error Core::quickInput(InputEvent event) {
+    if (quick_.owner != runtime_.consumerGeneration() || runtime_.state() != State::active) {
+        closeQuick();
+        return Error::stale_handle;
+    }
+    const auto now = platform_.monotonic();
+    if (event.at > now)
+        return Error::invalid_argument;
+    if (event.kind == InputKind::focus_lost) {
+        closeQuick();
+        return runtime_.scripted() ? runtime_.postInput(event) : Error::ok;
+    }
+    if (event.kind == InputKind::touch_cancel) {
+        if (navigationContact_ && navigationContact_->pointer == event.pointer) {
+            navigationContact_.reset();
+            quick_.pressed = QuickAction::none;
+            operationDirty_ = true;
+        }
+        return Error::ok;
+    }
+    if (quick_.pending != QuickAction::none)
+        return Error::ok;
+    const auto hit = quickHit(event.x, event.y);
+    if (event.kind == InputKind::touch_down && !navigationContact_) {
+        if (event.x < 0 || event.x >= 280 || event.y < 0 || event.y >= 240)
+            return Error::invalid_argument;
+        navigationContact_ = NavigationContact{
+            quick_.owner, event.at ? event.at : now, event.value, event.x, event.y, event.pointer};
+        quick_.pressed = hit;
+        operationDirty_ = true;
+    } else if (!navigationContact_ || navigationContact_->pointer != event.pointer ||
+        (event.kind != InputKind::touch_move && event.kind != InputKind::touch_up))
+        return Error::ok;
+    const auto &contact = *navigationContact_;
+    if (event.at && event.at < contact.at)
+        return Error::invalid_argument;
+    const int up = contact.y - event.y, dx = std::abs(event.x - contact.x);
+    if (hit != quick_.pressed || (hit != QuickAction::level && dx + std::abs(up) > 8)) {
+        operationDirty_ |= quick_.pressed != QuickAction::none;
+        quick_.pressed = QuickAction::none;
+    }
+    if (quick_.pressed == QuickAction::level) {
+        // Preview locally. Exactly one durable update on release, none on a cancelled drag.
+        const unsigned level = 5 + (std::clamp(event.x - 32, 0, 216) * 95 + 108) / 216;
+        operationDirty_ |= quick_.level != level;
+        quick_.level = level;
+    }
+    if (event.kind == InputKind::touch_up) {
+        navigationContact_.reset();
+        quick_.pending = up >= 48 && up * 2 >= dx * 3 ? QuickAction::close : quick_.pressed;
+        quick_.pressed = QuickAction::none;
+        operationDirty_ = true;
+    }
+    return Error::ok;
+}
+
+void Core::quickTick() {
+    if (quick_.owner != runtime_.consumerGeneration() || runtime_.state() != State::active ||
+        install_ || edge_) {
+        closeQuick();
+        return;
+    }
+    const auto action = quick_.pending;
+    quick_.pending = QuickAction::none;
+    if (action == QuickAction::open) {
+        if (!presentation("system.status", "quick")) {
+            closeQuick();
+            return;
+        }
+        notice_ = true;
+        noticeKey_ = "quick";
+        operationUntil_ = UINT64_MAX;
+        quick_.automaticAvailable = platform_.brightness_apply && autoBrightnessAvailable();
+        Installed settings;
+        quick_.settingsAvailable = (platform_.capabilities & CapLua) &&
+            packages_.locate("system.settings", settings) == Error::ok && settings.factory &&
+            (settings.manifest.capabilities & ~platform_.capabilities) == 0 &&
+            fits(settings.manifest.budget, platform_.memory) &&
+            std::any_of(settings.manifest.components.begin(), settings.manifest.components.end(),
+                [](const ComponentInfo &component) {
+                    return component.id == "main" && component.role == Role::settings;
+                });
+    } else if (action == QuickAction::close) {
+        closeQuick();
+    } else if (action == QuickAction::settings) {
+        closeQuick();
+        const auto error = launch("system.settings", "main");
+        if (error != Error::ok && !presentation_)
+            notice("action_error", "", "error_" + std::to_string(unsigned(error)));
+    } else if (action == QuickAction::level) {
+        quick_.error = systemSetting("brightness_manual", std::to_string(quick_.level), true);
+    } else if (action == QuickAction::automatic) {
+        const bool automatic =
+            settings_.contains("brightness_mode") && settings_.at("brightness_mode") == "automatic";
+        quick_.error = systemSetting("brightness_mode", automatic ? "manual" : "automatic");
+    } else if (action == QuickAction::sound) {
+        const bool muted = settings_.contains("audio_muted") && settings_.at("audio_muted") == "1";
+        // A failed acknowledgement leaves a durable policy. Retry it before toggling again.
+        const bool target = muteError_ == Error::ok ? !muted : muted;
+        quick_.error = systemSetting("audio_muted", target ? "1" : "0");
+    }
 }
 } // namespace flint
