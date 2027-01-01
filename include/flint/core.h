@@ -283,6 +283,8 @@ class Core {
         int16_t x, y;
         uint8_t pointer;
         bool moved{}, forwarded{}, holdCancelled{};
+        uint8_t left{}, right{}, above{}, below{};
+        void trackEditorTap(InputEvent &event);
         InputEvent down(uint64_t generation) const {
             return {InputKind::touch_down, value, generation, x, y, pointer, at};
         }

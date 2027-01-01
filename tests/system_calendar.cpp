@@ -105,6 +105,77 @@ void events(Rig &r, bool ru) {
     r.tap(140, 65);
     r.frame("09:00");
 }
+void deleteGesture(Rig &r) {
+    r.boot(Leap);
+    r.launch(App);
+    r.tap(140, 199);
+    r.tap(140, 202);
+    r.tap(180, 203);
+    r.frame("09:00");
+    const auto file = (r.root / "app-system.calendar.kv").string();
+    const auto saved = readText(file, 4096);
+    CHECK(saved.find("202402290900 Event") != std::string::npos);
+    r.tap(140, 68);
+    r.tap(60, 200);
+    r.tick(1000); // A real confirmation must be able to write.
+    r.frame("Cancel", "delete-idle");
+
+    const auto post = [&](InputKind kind, int16_t x, int16_t y) {
+        CHECK(r.core->postInput({kind, 0, r.core->runtime().generation(), x, y, 3, r.at}) ==
+            Error::ok);
+    };
+    const auto excursion = [&](int x, int y, int toX, int toY, bool staggered) {
+        post(InputKind::touch_down, x, y);
+        if (staggered)
+            r.tick();
+        post(InputKind::touch_move, toX, toY);
+        if (staggered)
+            r.tick();
+        post(InputKind::touch_move, x, y);
+        if (staggered)
+            r.tick();
+        post(InputKind::touch_up, x, y);
+        r.tick();
+        CHECK(readText(file, 4096) == saved);
+        r.frame("Cancel");
+    };
+    for (bool staggered : {true, false}) {
+        excursion(201, 201, 100, 201, staggered);
+        excursion(201, 201, 207, 207, staggered); // Beyond the tap radius, still inside.
+        excursion(144, 201, 143, 201, staggered); // One pixel outside the button.
+        excursion(265, 201, 266, 201, staggered);
+        excursion(201, 177, 201, 176, staggered);
+        excursion(201, 223, 201, 224, staggered); // Down in the Home band.
+    }
+    post(InputKind::touch_down, 201, 201);
+    r.tick();
+    post(InputKind::touch_move, 210, 201);
+    for (int i = 0; i < 64; ++i)
+        post(InputKind::touch_move, 201 + i % 3, 201);
+    r.tick();
+    r.frame("Cancel", "delete-returned");
+    post(InputKind::touch_up, 201, 201);
+    r.tick();
+    CHECK(readText(file, 4096) == saved);
+
+    // Small movements inside the button must still allow an intentional tap.
+    post(InputKind::touch_down, 60, 201);
+    post(InputKind::touch_move, 68, 201);
+    post(InputKind::touch_move, 55, 196);
+    post(InputKind::touch_up, 60, 201);
+    r.tick();
+    r.frame("Save");
+    r.tap(60, 200);
+    r.frame("Cancel");
+    post(InputKind::touch_down, 201, 201);
+    post(InputKind::touch_up, 201, 201);
+    r.tick();
+    r.frame("No events");
+    r.boot(Leap);
+    r.launch(App);
+    r.tap(140, 199);
+    r.frame("No events");
+}
 void capacity(Rig &r) {
     r.boot(Leap);
     r.launch(App);
@@ -326,6 +397,8 @@ int main(int argc, char **argv) {
     civilDates(boundaries);
     Rig data{root / "storage", argv[2], argv[3]};
     storage(data);
+    Rig deletion{root / "deletion", argv[2], argv[3]};
+    deleteGesture(deletion);
     Rig full{root / "capacity", argv[2], argv[3]};
     capacity(full);
     Rig copy{root / "user", root / "limited", argv[3]};

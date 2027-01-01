@@ -62,6 +62,13 @@ local function release()
     held = nil
     if page == 'edit' then ignite.schedule(0) end
 end
+-- Core carries the four extents of the press, or -1 beyond the tap radius.
+-- Both corners must stay inside the same rectangular button.
+local function inside(amount)
+    if amount == 0 then return true end
+    return amount >= 0 and hit(x0-(amount&15),y0-((amount>>8)&15)) == held
+        and hit(x0+((amount>>4)&15),y0+((amount>>12)&15)) == held
+end
 local function event(kind,amount,x,y,id)
     if kind == 'touch_cancel' or kind == 'suspend' or kind == 'focus_lost' then
         release()
@@ -74,7 +81,10 @@ local function event(kind,amount,x,y,id)
         end
     elseif id == pointer and (kind == 'touch_move' or kind == 'touch_up') then
         local dx,dy = x-x0,y-y0
-        if dx*dx+dy*dy > 64 or held ~= hit(x,y) then moved = true release() end
+        if held and (dx*dx+dy*dy > 64 or held ~= hit(x,y) or not inside(amount)) then
+            moved = true
+            release()
+        end
         if kind == 'touch_up' then
             local i = held
             pointer = nil
