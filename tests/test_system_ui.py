@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory() as directory:
     factory.mkdir()
     for source in (ROOT / 'system').glob('*.json'):
         # This fixture exercises exactly two factory rows before adding user apps.
-        if source.stem in ('alarms', 'watchfaces'):
+        if source.stem in ('alarms', 'watchfaces', 'timer'):
             continue
         (factory / (source.stem + '.ignit')).write_bytes(compile_project(
             json.loads(source.read_text(encoding='utf-8')), source.parent))
@@ -142,7 +142,7 @@ with tempfile.TemporaryDirectory() as directory:
     empty = root / 'empty-factory'
     empty.mkdir()
     for source in (ROOT / 'system').glob('*.json'):
-        if source.stem in ('settings', 'services', 'alarms', 'watchfaces'):
+        if source.stem in ('settings', 'services', 'alarms', 'watchfaces', 'timer'):
             continue
         project = json.loads(source.read_text(encoding='utf-8'))
         (empty / (source.stem + '.ignit')).write_bytes(compile_project(project, source.parent))
@@ -205,8 +205,8 @@ def expected_icon(path, themed, palette):
     return bytes(pixels)
 
 
-def check_icons(frame, expected, background):
-    # Filesystem order varies. Require every full 48x48 icon exactly once.
+def check_icons(frame, expected, background, labels):
+    # Filesystem order varies. Require four distinct full 48x48 icons per viewport.
     pending = expected.copy()
     rows = {}
     with Image.open(frame) as image:
@@ -222,15 +222,17 @@ def check_icons(frame, expected, background):
             content.paste(background, icon)
             label = (84, y + 12, 248, y + 44)
             assert ImageChops.difference(image.crop(label), blank.crop(label)).getbbox(), (frame, row)
+            # The same label can recur in the overlapping view only for the same icon.
+            rendered = image.crop(label).tobytes()
+            assert labels.setdefault(rendered, pixels) == pixels, (frame, row)
             content.paste(background, label)
             content.paste(background, (84, y + 55, 252, y + 56))
         content.paste(background, (269, 43, 272, 197))
         assert not ImageChops.difference(content, blank).getbbox(), frame
-    assert not pending
     return rows
 
 
-# Four factory rows plus four installed apps. Installing all eight faces must
+# Five factory rows plus four installed apps. Installing all eight faces must
 # not add rows. Only the system.watchfaces app uses the stock clock glyph.
 with tempfile.TemporaryDirectory(dir=ROOT / "temp") as work:
     directory = Path(work)
@@ -251,19 +253,28 @@ with tempfile.TemporaryDirectory(dir=ROOT / "temp") as work:
         themed = mode == "themed"
         output = frames / mode / "catalog"
         subprocess.run([sys.argv[1], directory / mode, catalog, output, install], check=True)
-        sections = ("clock", "settings", "services", "alarms")
+        sections = ("clock", "settings", "services", "alarms", "timer")
         suffix = "-mask.png" if themed else ".png"
         stock = {expected_icon(ROOT / "system/assets" / (name + suffix), themed, palette): name
                  for name in sections}
         artwork = "mask.png" if themed else "icon.png"
         installed = {expected_icon(ROOT / "examples" / name / artwork, themed, palette): name
                      for name in apps}
-        assert len(stock) == len(installed) == 4
+        assert len(stock) == 5 and len(installed) == 4
+        assert stock.keys().isdisjoint(installed)
         for language in ("ru", "en"):
             home = output / f"{language}-sections.ppm"
             background = rgb(palette["background"])
-            rows = check_icons(home, stock, background)
-            check_icons(output / f"{language}-apps.ppm", installed, background)
+            labels = {}
+            rows = check_icons(home, stock, background, labels)
+            shifted = output / f"{language}-sections-last.ppm"
+            more = check_icons(shifted, stock, background, labels)
+            assert list(rows)[1:] == list(more)[:-1]
+            assert rows.keys() | more.keys() == set(sections)
+            user = check_icons(output / f"{language}-apps.ppm", installed, background, labels)
+            assert user.keys() == set(apps) and len(labels) == 9
+            if "clock" not in rows:
+                home, rows = shifted, more
             # Only the chooser row reacts to contact. Cancellation restores every pixel.
             with Image.open(home) as idle, Image.open(output / f"{language}-pressed.ppm") as down:
                 bounds = ImageChops.difference(idle, down).getbbox()

@@ -256,62 +256,80 @@ int main(int argc, char **argv) {
             const auto path = [&](const char *name) {
                 return output / (std::string(locale) + "-" + name + ".ppm");
             };
-            CHECK(menuFrame(core, 8, 0, path("sections")) == 0);
-            FlintRender::Scene list;
-            CHECK(core.scene(list) == Error::ok);
-            const std::string_view title =
-                std::string_view(locale) == "ru" ? "Циферблаты" : "Watch faces";
-            bool found = false;
-            for (unsigned i = 0; i < list.count; ++i) {
-                const auto &op = list.ops[i];
-                if (op.kind != FlintRender::Text)
-                    continue;
-                const std::string_view text(
-                    reinterpret_cast<const char *>(list.data + op.offset), op.length);
-                if (text != title)
-                    continue;
-                CHECK(!found &&
-                    FlintRender::textWidth(op.font, list.data + op.offset, op.length) <= op.w);
-                found = true;
-                CHECK(input(InputKind::touch_down, op.x + op.w / 2, op.y + op.h / 2) == 0);
-                CHECK(menuFrame(core, 8, 0, path("pressed")) == 0);
-                CHECK(input(InputKind::touch_cancel, op.x + op.w / 2, op.y + op.h / 2) == 0);
-            }
-            CHECK(found);
-            CHECK(menuFrame(core, 8, 0, path("cancelled")) == 0);
-            // A flick from the last row advances through the four installed apps.
-            CHECK(input(InputKind::touch_down, 94, 208) == 0);
-            CHECK(input(InputKind::touch_move, 94, 68) == 0);
-            CHECK(scrollFrame(core, 140) == 0);
-            CHECK(input(InputKind::touch_up, 94, 68) == 0);
-            for (int i = 0; i < 48; ++i) {
-                now += 24;
-                core.tick();
-                CHECK(core.lastLogicError() == Error::ok);
-                CHECK(scrollFrame(core) == 0);
-            }
-            CHECK(menuFrame(core, 8, 4, path("apps")) == 0);
             const auto motion = [&](const char *reduced) {
                 Writer setting;
                 setting.text("reduce_motion");
                 setting.text(reduced);
                 return request(Method::settings_set, setting);
             };
+            const auto shiftRow = [&](int dy) {
+                CHECK(input(InputKind::touch_down, 132, 120) == 0);
+                CHECK(input(InputKind::touch_move, 132, 120 + dy) == 0);
+                CHECK(input(InputKind::touch_up, 132, 120 + dy) == 0);
+                return 0;
+            };
+            // The chooser may occupy any of the five factory rows.
+            CHECK(motion("1") == Error::ok);
+            const std::string_view title =
+                std::string_view(locale) == "ru" ? "Циферблаты" : "Watch faces";
+            bool found = false;
+            for (int first : {0, 1}) {
+                if (first)
+                    CHECK(shiftRow(-56) == 0);
+                CHECK(menuFrame(core, 9, first, path(first ? "sections-last" : "sections")) == 0);
+                if (found)
+                    continue;
+                FlintRender::Scene list;
+                CHECK(core.scene(list) == Error::ok);
+                for (unsigned i = 0; i < list.count; ++i) {
+                    const auto &op = list.ops[i];
+                    if (op.kind != FlintRender::Text)
+                        continue;
+                    const std::string_view text(
+                        reinterpret_cast<const char *>(list.data + op.offset), op.length);
+                    if (text != title)
+                        continue;
+                    CHECK(!found &&
+                        FlintRender::textWidth(op.font, list.data + op.offset, op.length) <= op.w);
+                    found = true;
+                    const int x = op.x + op.w / 2, y = op.y + op.h / 2;
+                    CHECK(input(InputKind::touch_down, x, y) == 0);
+                    CHECK(menuFrame(core, 9, first, path("pressed")) == 0);
+                    CHECK(input(InputKind::touch_cancel, x, y) == 0);
+                    CHECK(menuFrame(core, 9, first, path("cancelled")) == 0);
+                }
+            }
+            CHECK(found);
+            CHECK(shiftRow(56) == 0);
+            CHECK(motion("0") == Error::ok);
+            // A flick from the last row advances through the four installed apps.
+            CHECK(input(InputKind::touch_down, 94, 220) == 0);
+            CHECK(input(InputKind::touch_move, 94, 30) == 0);
+            CHECK(scrollFrame(core, 190) == 0);
+            CHECK(input(InputKind::touch_up, 94, 30) == 0);
+            for (int i = 0; i < 48; ++i) {
+                now += 24;
+                core.tick();
+                CHECK(core.lastLogicError() == Error::ok);
+                CHECK(scrollFrame(core) == 0);
+            }
+            CHECK(menuFrame(core, 9, 5, path("apps")) == 0);
             CHECK(motion("1") == Error::ok);
             // With reduced motion, release stops exactly at the finger. Exercise every
-            // pixel of the 224 px range and wait after each half to catch residual inertia.
-            for (int start : {224, 112}) {
+            // pixel of the 280 px range and wait after release to catch residual inertia.
+            for (int start : {280, 168, 56}) {
+                const int travel = std::min(start, 112);
                 CHECK(input(InputKind::touch_down, 132, 48) == 0);
                 // Establish the vertical axis outside the 8 px tap tolerance first.
                 CHECK(input(InputKind::touch_move, 132, 57) == 0);
-                for (int dy = 1; dy <= 112; ++dy) {
+                for (int dy = 1; dy <= travel; ++dy) {
                     CHECK(input(InputKind::touch_move, 132, 48 + dy) == 0);
                     CHECK(scrollFrame(core, start - dy) == 0);
                 }
-                CHECK(input(InputKind::touch_up, 132, 160) == 0);
+                CHECK(input(InputKind::touch_up, 132, 48 + travel) == 0);
                 now += 240;
                 core.tick();
-                CHECK(menuFrame(core, 8, (start - 112) / 56, {}) == 0);
+                CHECK(menuFrame(core, 9, (start - travel) / 56, {}) == 0);
             }
             CHECK(motion("0") == Error::ok);
             CHECK(input(InputKind::touch_down, 90, 92) == 0);
