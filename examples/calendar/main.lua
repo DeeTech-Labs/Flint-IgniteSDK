@@ -118,12 +118,12 @@ local function refresh()
         set(ui.mark, 'x', 16 + slot % 7 * 36)
         set(ui.mark, 'y', top + slot // 7 * step - 12)
     end
-    set(ui.prev_mark, 'color', shown == 0 and 0x528c or 0xa77f)
-    set(ui.next_mark, 'color', shown == lastMonth and 0x528c or 0xa77f)
+    set(ui.prev_mark, 'color', shown == 0 and 0xfff9 or 0xfffe)
+    set(ui.next_mark, 'color', shown == lastMonth and 0xfff9 or 0xfffe)
 end
 
 local function hit(x, y)
-    if not shown or x < 0 or x >= 280 or y < 0 or y >= 55 then return end
+    if not shown or x < 0 or x >= 280 or y < 0 or y >= 56 then return end
     if x < 58 then
         if shown > 0 then return -1 end
     elseif x >= 222 then
@@ -134,7 +134,7 @@ end
 local pointer, held, x0, y0
 local buttons = {[-1] = ui.prev, [0] = ui.home, [1] = ui.next}
 local function release()
-    if held then set(buttons[held], 'color', held == 0 and 0x1189 or 0x2168) end
+    if held then set(buttons[held], 'color', 0xfffb) end
     held = nil
 end
 
@@ -152,7 +152,7 @@ local function event(kind, amount, x, y, id)
         navigate(amount)
     elseif kind == 'touch_down' and not pointer then
         pointer, held, x0, y0 = id, hit(x, y), x, y
-        if held ~= nil then set(buttons[held], 'color', 0x32ac) end
+        if held ~= nil then set(buttons[held], 'color', 0xfffa) end
     elseif pointer == id and kind == 'touch_cancel' then
         release()
         pointer = nil

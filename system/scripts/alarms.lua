@@ -59,7 +59,7 @@ local function list()
     rows[count+1] = free
     for i = 1,3 do
         local bits = slots[rows[i]]
-        local y = 53 + (i-1)*59
+        local y = 56 + (i-1)*58
         local exists = bits and bits > 0
         local on = exists and bits & armed ~= 0
         local label = exists and clock((bits & 2047)-1) or (ru and '+ Добавить' or '+ Add')
@@ -88,14 +88,14 @@ local function edit()
     set(ui.clock, 'visible', 1)
     value('clock', clock(minute))
     for i = 1,4 do
-        button(i, i <= 2 and 10 or 224, i%2 == 1 and 49 or 94, 46, 41, i%2 == 1 and '+' or '–')
+        button(i, i <= 2 and 12 or 224, i%2 == 1 and 56 or 97, 44, 38, i%2 == 1 and '+' or '–')
     end
     for i = 1,7 do
         button(i+4, 12 + (i-1)*37, 140, 34, 36, days[i], mask & (1 << (i-1)) ~= 0)
     end
     local existing = slots[editing] ~= 0
-    button(12, 14, 182, 116, 44, existing and (ru and 'Удалить' or 'Delete'))
-    button(13, existing and 136 or 14, 182, existing and 130 or 252, 44, ru and 'Сохранить' or 'Save', true)
+    button(12, 12, 182, 124, 44, existing and (ru and 'Удалить' or 'Delete'))
+    button(13, existing and 144 or 12, 182, existing and 124 or 256, 44, ru and 'Сохранить' or 'Save', true)
     ignite.schedule(0)
 end
 
@@ -139,21 +139,21 @@ end
 
 local function hit(x,y)
     if x < 0 or x >= 280 or y < 0 then return end
-    if y < 48 and x < 58 then return 0 end
+    if y < 56 and x < 58 then return 0 end
     if not editing then
-        local i = (y-53)//59 + 1
-        if rows[i] and (y-53)%59 < 54 and x >= 12 and x < 268 then
+        local i = (y-56)//58 + 1
+        if rows[i] and (y-56)%58 < 54 and x >= 12 and x < 268 then
             if x < 184 or slots[rows[i]] == 0 then return i end
             if x >= 191 then return i+3 end
         end
-    elseif y >= 49 and y < 135 then
-        if x >= 10 and x < 56 then return y < 92 and 1 or 2 end
-        if x >= 224 and x < 270 then return y < 92 and 3 or 4 end
+    elseif y >= 56 and y < 135 then
+        if x >= 12 and x < 56 then return y < 96 and 1 or 2 end
+        if x >= 224 and x < 268 then return y < 96 and 3 or 4 end
     elseif y >= 140 and y < 176 and x >= 12 and x < 268 then
         return 5 + (x-12)//37
-    elseif y >= 182 and y < 226 and x >= 14 and x < 266 then
-        if slots[editing] == 0 or x >= 136 then return 13 end
-        if x < 130 then return 12 end
+    elseif y >= 182 and y < 226 and x >= 12 and x < 268 then
+        if slots[editing] == 0 or x >= 144 then return 13 end
+        if x < 136 then return 12 end
     end
 end
 

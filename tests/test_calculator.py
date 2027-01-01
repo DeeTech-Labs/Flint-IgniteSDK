@@ -137,6 +137,9 @@ assert len(actual) == len(expected), actual
 for i, ((keys, wanted), got) in enumerate(zip(expected, actual)):
     assert wanted == got, (i, keys, wanted, got)
 
+with Image.open(PREVIEWS / "22.ppm") as actual, Image.open(SOURCE / "preview.png") as guide:
+    assert not ImageChops.difference(actual, guide).getbbox()
+
 # Press feedback must stay inside the intended cell, including both halves of equals.
 with Image.open(PREVIEWS / "0.ppm") as idle:
     assert idle.size == (280, 240)

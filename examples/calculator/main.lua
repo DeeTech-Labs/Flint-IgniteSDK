@@ -40,9 +40,9 @@ local function highlight(node, index)
     if index then
         set(node, 'x', 12 + (index - 1) % 5 * 52)
         set(node, 'y', 50 + (index - 1) // 5 * 45)
-        if node == ui.pressed then
-            set(node, 'color', index == 19 and 0xefff or 0x446e)
-        end
+    end
+    if node == ui.pressed then
+        set(ui.equals, 'color', index == 19 and 0xfffc or 0xfffd)
     end
 end
 

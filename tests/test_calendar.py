@@ -122,9 +122,9 @@ view(leap, ru=True)
 tap(33)
 tap(33)
 view(leap, (2023, 12), True)
-tap(222, 54)
+tap(222, 55)
 view(leap, (2024, 1), True)
-tap(58, 54)
+tap(58, 55)
 view(leap, ru=True)
 clock(2024, 9, 1)
 input_event("press")
@@ -136,7 +136,7 @@ commands.extend(["burst", "advance 1"])
 view(leap, (2025, 6))
 input_event("press")
 view(leap)
-for x, y in [(-1, 30), (280, 30), (33, -1), (247, 55), (240, 170)]:
+for x, y in [(-1, 30), (280, 30), (33, -1), (247, 56), (240, 170)]:
     tap(x, y)
 # A drag inside one hit target, or a second finger, cannot select a different month.
 input_event("touch_down", 33, 30)
@@ -203,10 +203,10 @@ tap(247)
 view(today, (2100, 2), frame=10)
 rotate(-2147483648)
 tap(57, 10)
-view(today, (1, 1))
+view(today, (1, 1), frame=12)
 rotate(2147483647)
 tap(247)
-view(today, (9999, 12))
+view(today, (9999, 12), frame=13)
 input_event("press")
 view(today)
 rotate((1900 - 2100) * 12)
@@ -244,7 +244,11 @@ assert len(lines) == len(expected), len(lines)
 for line, case in zip(lines, expected):
     check(line, *case)
 
+for index, name in ((0, "en-unset"), (1, "ru-unset"), (2, "ru"), (7, "en")):
+    with Image.open(PREVIEWS / f"{index}.ppm") as actual, Image.open(SOURCE / f"{name}.png") as guide:
+        assert not ImageChops.difference(actual, guide).getbbox(), name
+
 # A pressed arrow repaints inside the matching target.
 with Image.open(PREVIEWS / "2.ppm") as idle, Image.open(PREVIEWS / "3.ppm") as down:
-    assert ImageChops.difference(idle, down).getbbox() == (228, 11, 266, 49)
+    assert ImageChops.difference(idle, down).getbbox() == (228, 10, 266, 48)
 print(f"Calendar: {len(lines)} views including 4800 consecutive months verified")

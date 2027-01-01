@@ -104,7 +104,7 @@ struct Rig {
         std::vector<uint16_t> pixels(280 * 240);
         FlintRender::Canvas canvas(pixels.data(), 280, 240);
         core->paint(scene, canvas);
-        CHECK(clearSparkCorners(canvas, scene.ops[0].color, 2));
+        CHECK(clearSparkCorners(canvas, scene.ops[0].color));
         if (name.empty())
             return;
         fs::create_directories(output);
@@ -311,7 +311,7 @@ void editor(Rig &r, bool ru) {
     r.input(InputKind::touch_up, 78, 80);
     r.frame(ru ? "Будильники" : "Alarms");
     for (int row = 0; row < 3; ++row) {
-        r.tap(70, 80 + 59 * row);
+        r.tap(70, 83 + 58 * row);
         for (int i = 0; i < row; ++i)
             r.tap(249, 65);
         if (row == 2)
@@ -325,7 +325,12 @@ void editor(Rig &r, bool ru) {
     r.tap(230, 80);
     r.tap(70, 80);
     r.frame("07:01", prefix + "existing");
-    r.tap(35, 30);
+    r.input(InputKind::touch_down, 57, 55);
+    r.frame("07:01", prefix + "back-pressed");
+    r.input(InputKind::touch_up, 58, 55);
+    r.frame("07:01", prefix + "back-cancelled");
+    r.tap(57, 55);
+    r.frame(ru ? "Будильники" : "Alarms");
     r.sync(Monday + 60);
     CHECK(!r.core->alarmRinging());
     r.sync(Monday + 120);

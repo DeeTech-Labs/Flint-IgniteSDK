@@ -13,10 +13,11 @@ launch starts with five minutes selected and repeat off.
 1. Install `timer/sample.ignit` from a compatible SDK build through Ignite Hub
    in Flare. Open **Timer** in Apps.
 2. Choose 30 seconds or 1, 5 or 15 minutes. For a custom interval, tap the
-   minutes or seconds. The orange underline marks the selected unit. Use
+   minutes or seconds. The underline marks the selected unit. Use
    the minus and plus buttons to adjust the duration from 00:01 to 99:59.
+   At either limit the corresponding button turns gray and ignores taps.
 3. For a series of equal intervals, turn on **Repeat** at the top right.
-   An orange switch means the next interval starts automatically. Switch
+   A switch with the knob on the right means the next interval starts automatically. Switch
    repeat off to stop at the end of the current interval.
 4. Tap **Start**. The bar shows the fraction of time remaining.
    **Pause** retains the remaining milliseconds. Tap **Resume** to continue.
