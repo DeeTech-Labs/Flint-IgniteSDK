@@ -8,6 +8,9 @@ import struct
 from pathlib import Path
 
 REVISION = 0x20261115
+HEADER = struct.Struct("<8sHHIIIII32s")
+MAGIC = b"FLIGNIT\0"
+FORMAT = 1
 MAX_PACKAGE_BYTES = 1024 * 1024
 MAX_MANIFEST_BYTES = 4096
 TYPES = {
@@ -45,6 +48,27 @@ def check_outputs(inputs, outputs):
         destinations.add(key)
 
 
+def check_integrity(data):
+    """Check envelope identity and digest only. Runtime validation belongs to ignite-check."""
+    if not HEADER.size <= len(data) <= MAX_PACKAGE_BYTES:
+        raise ValueError("corrupt package length")
+    magic, version, size, revision, length, _, _, _, digest = HEADER.unpack_from(data)
+    if (magic, version, size, length) != (MAGIC, FORMAT, HEADER.size, len(data)):
+        raise ValueError("corrupt or unsupported package header")
+    if digest != package_digest(data):
+        raise ValueError("corrupt package (SHA-256 mismatch)")
+    if revision != REVISION:
+        raise ValueError(f"contract 0x{revision:08x} differs from SDK 0x{REVISION:08x}")
+
+
+def package_digest(data):
+    # The last field in the header is zeroed when computing the container digest.
+    digest = hashlib.sha256(data[:HEADER.size - 32])
+    digest.update(bytes(32))
+    digest.update(memoryview(data)[HEADER.size:])
+    return digest.digest()
+
+
 def build(sections):
     sections = sorted(sections, key=lambda e: e[0])
     if (
@@ -52,7 +76,7 @@ def build(sections):
         or sum(t == "manifest" for _, t, _ in sections) != 1
     ):
         raise ValueError("exactly one manifest and 1..1024 sections required")
-    offset = 64 + 24 * len(sections)
+    offset = HEADER.size + 24 * len(sections)
     entries, payload, previous = bytearray(), bytearray(), 0
     for ident, kind, data in sections:
         if not previous < ident <= 0xFFFFFFFF or not data or kind not in TYPES:
@@ -69,20 +93,11 @@ def build(sections):
         payload.extend(data)
         offset += len(data)
         previous = ident
-    header = struct.pack(
-        "<8sHHIIIII32s",
-        b"FLIGNIT\0",
-        1,
-        64,
-        REVISION,
-        offset,
-        len(sections),
-        64,
-        0,
-        bytes(32),
+    header = HEADER.pack(
+        MAGIC, FORMAT, HEADER.size, REVISION, offset, len(sections), HEADER.size, 0, bytes(32)
     )
     result = bytearray(header + entries + payload)
-    result[32:64] = hashlib.sha256(result).digest()
+    result[HEADER.size - 32:HEADER.size] = package_digest(result)
     return bytes(result)
 
 

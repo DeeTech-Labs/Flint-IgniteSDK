@@ -1,23 +1,21 @@
-# Factory package snapshots
+# Заводские пакеты / Factory packages
 
-The tracked `.ignit` files here are historical snapshots. Their contract and contents may
-differ from the current SDK. Build fresh packages from [system](../system) for the simulator,
-FlinT OS and Flint Flare.
+Исходники заводской поставки находятся в [system](../system). Каждый проект
+`system/*.json` задаёт одноимённый пакет `.ignit`. CMake запускает
+[генератор](../tools/build_system.py) в каталоге конкретной сборки.
+Исторические копии пакетов удалены. Если симулятор использовал путь `factory/`,
+сгенерируйте пакеты из корня SDK и укажите `build/generated/factory`.
+Нужны Python 3.11+ и Pillow.
 
-From the repository root, run the following command with Python and Pillow installed.
+The factory sources live in [system](../system). Each `system/*.json` project
+produces one `.ignit` file with the same stem. CMake runs the
+[generator](../tools/build_system.py) for each build. Historical copies have
+been removed. If your simulator used `factory/`, generate the packages from
+the SDK root and point it to `build/generated/factory`. Use Python 3.11+ and Pillow.
 
 ```sh
-python3 tools/build_system.py --output build/generated/factory
+python3 -B tools/build_system.py --output build/generated/factory --skip-examples
 ```
 
-Use `build/generated/factory` as the factory directory. The generator owns its output and
-removes obsolete packages there. Keep user files outside that directory.
-
-## Заводские пакеты
-
-В этом каталоге хранятся исторические сборки. У них могут отличаться содержимое и версия
-контракта. Для симулятора, FlinT OS и Flint Flare собирайте пакеты из [system](../system)
-командой выше. Потребуются Python и Pillow.
-
-Укажите каталог `build/generated/factory` как источник заводских пакетов. Генератор удаляет
-из выходной папки устаревшие пакеты, поэтому храните свои файлы отдельно.
+Для сверки готовых сборок OS и Flare см. [инструкцию](../docs/ru/SDK.md#factory).
+To compare completed OS and Flare builds, see the [guide](../docs/en/SDK.md#factory).
