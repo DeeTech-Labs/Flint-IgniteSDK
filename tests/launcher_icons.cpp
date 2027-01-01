@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <filesystem>
 #include <flint/core.h>
@@ -14,6 +15,74 @@ using namespace flint;
             return 1;                                                                              \
         }                                                                                          \
     } while (false)
+// A peak may include garbage that Lua can reclaim. Exercise the real text compiler,
+// first draw and input with 2 KiB less than the normal Spark VM allowance.
+static int checkLauncherBudget(Core &core, const std::vector<std::string> &catalog) {
+    Installed launcher;
+    File file;
+    Package package;
+    CHECK(core.packages().locate("system.launcher", launcher, file, package) == Error::ok);
+    const auto &component = core.runtime().component();
+    const auto read = [&](uint32_t section, Bytes &bytes) {
+        Package::View view;
+        CHECK(package.view(section, view) == Error::ok);
+        bytes.resize(view.info().size);
+        CHECK(view.read(0, bytes) == Error::ok);
+        return 0;
+    };
+    Bytes source, ui;
+    CHECK(read(component.logicSection, source) == 0 && read(component.section, ui) == 0);
+    struct Context {
+        const std::vector<std::string> &catalog;
+        std::string launched;
+    } context{catalog, {}};
+    AppHost host;
+    host.enabled = true;
+    host.context = &context;
+    host.call = [](void *context, AppService service, std::string_view key, std::string_view value,
+                    AppReply &out) {
+        auto &ctx = *static_cast<Context *>(context);
+        if (service == AppService::timer)
+            return Error::ok;
+        if (service == AppService::navigate && key == "launch") {
+            ctx.launched = value;
+            return Error::ok;
+        }
+        if (service != AppService::packages)
+            return Error::not_supported;
+        if (key == "count" || key == "revision") {
+            out.numeric = true;
+            out.number = key == "count" ? ctx.catalog.size() : 1;
+            return Error::ok;
+        }
+        if (!key.starts_with("row"))
+            return Error::invalid_argument;
+        size_t index{};
+        const auto end = key.data() + key.size();
+        const auto parsed = std::from_chars(key.data() + 3, end, index);
+        if (parsed.ec != std::errc{} || parsed.ptr != end || index >= ctx.catalog.size())
+            return Error::invalid_argument;
+        // 62 label bytes plus a separator and a maximum-length 129-byte target.
+        return out.assign(std::string(62, 'i') + "\n" + ctx.catalog[index]);
+    };
+    for (const int rotate : {0, 90}) {
+        FlintRender::Scene scene;
+        CHECK(FlintRender::decode(ui.data(), ui.size(), scene));
+        LuaApp app;
+        const auto result = app.load({reinterpret_cast<const char *>(source.data()), source.size()},
+            30 * 1024, component.budget.instructions, scene, host);
+        if (result != Error::ok)
+            std::cerr << "Launcher load: " << app.diagnostic().message.data() << '\n';
+        CHECK(result == Error::ok);
+        context.launched.clear();
+        CHECK(app.event("rotate", rotate) == Error::ok);
+        CHECK(app.event("press", 0) == Error::ok && app.event("release", 0) == Error::ok);
+        CHECK(context.launched == catalog[rotate]);
+        std::cout << "Launcher rotate=" << rotate << " Lua peak " << app.peak() << '\n';
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
     CHECK(argc == 4);
     Platform platform;
@@ -44,6 +113,7 @@ int main(int argc, char **argv) {
         return true;
     });
     CHECK(catalog.size() >= 120);
+    CHECK(checkLauncherBudget(core, catalog) == 0);
     const auto rows = [](const FlintRender::Scene &scene, unsigned first) {
         unsigned icons = 0, labels = 0;
         for (unsigned i = 0; i < scene.count; ++i) {
