@@ -25,7 +25,19 @@ cmake --install build/docs-sdk --config Debug --prefix build/docs-installed
 build/docs-installed/bin/ignite init build/my-clock --id demo.clock --publisher demo
 build/docs-installed/bin/ignite build build/my-clock/project.json build/my-clock.ignit
 build/docs-installed/bin/ignite check build/my-clock.ignit
+build/docs-installed/bin/ignite run build/my-clock.ignit --time 12:34 --locale en --image build/my-clock.ppm
 ```
+
+Run `ignite doctor` to check a local installation. From a source checkout, specify the directory containing the built tools.
+
+```sh
+python3 tools/ignite.py doctor --build-dir build/docs-sdk
+build/docs-installed/bin/ignite doctor --json
+```
+
+The CLI looks for `ignite-check` and `ignite-run` next to the resolved script, even when invoked through a symbolic link. Individual paths supplied with `--validator` and `--runner` override `--build-dir`. Doctor checks the active Python interpreter and Pillow, compiles the `ignite init` template in memory and queries both executables. It compares the contract revision and the numbers of services and permissions in the registries. It compares the SHA-256 fingerprints of the three registry inputs between tools and, in a checkout, against `spec`. Any byte change requires rebuilding the tools. The `preview` check compares the bundled theme and locale packages in `ignite-preview` against the simulator build. If a package is missing or changed, rebuild or reinstall the SDK. The report shows simulator support for scenarios and Lua. Builds with Lua disabled pass this check.
+
+Use `--json` in CI. The `ok` field gives the overall result and `checks` provides a result and detail for each check. Exit codes are 0 for success, 1 for a failed check and 2 for invalid arguments. Diagnostics run locally without network access.
 
 On Windows invoke the installed `ignite` script using Python. In a source checkout
 pass `--validator build/docs-sdk/ignite-check` to `tools/ignite.py build/check`.
@@ -36,6 +48,29 @@ market admission, or battery-life guarantees.
 
 Choose separate paths for the package and each image preview. The build tools reject
 outputs that alias the project JSON, Lua files, includes or resources, including hard links.
+
+## Preview an application or watchface
+
+`ignite run` launches the selected component through Core, writes the final frame
+as a 280×240 PPM and reports a JSON `pixel_hash` over RGB565 pixels. In a source
+checkout pass `--runner build/docs-sdk/ignite-run`. Keep the `ignite-preview`
+directory next to `ignite-run`. Both the build and installed SDK include this
+directory with the factory theme and both locales.
+
+- `--component ID` selects an `app` or `watchface`. The default is the first such
+  component with Lua, or the first declarative screen if none uses Lua.
+- `--time HH:MM` or `--time HH:MM:SS` sets the initial local time on 1 January 2025
+  using a 24-hour clock and Core's default UTC+03:00 offset. Declarative screens
+  start at 10:09 by default. Virtual time continues across scenario `reboot` steps.
+  Reading time requires `time.read`.
+- `--locale en` or `--locale ru` selects the system locale. Declarative previews
+  with the bundled providers default to English. The `${locale:clock}` binding requires
+  `system.locale.read`. If the scenario supplies a custom `--factory` directory,
+  it must contain the requested locale.
+- Without a scenario, the simulator takes `--frames` steps of 33 ms each (default 120,
+  range 1–3600). `--press-every` generates presses only for Lua. Scenarios provide
+  their own steps. Without the new options, Lua keeps its existing simulator
+  time and locale behavior.
 
 ## Lua application
 
@@ -195,9 +230,13 @@ Touch packages declare `app_api: 1`, `CapTouchEvents=2048` and `CapInteractiveUi
 - `ignite.read('packages.list', 'count')` returns the tile count and error; `revision` detects catalogue changes.
 - `ignite.catalog(index)` returns `name, target, error`, with zero-based indices matching catalogue icons. Names fit grid metrics; targets are validated `package/component` strings.
 - `ignite.action('role', 'clock'|'launcher'|'settings')` and `ignite.action('launch', target)` return an error and queue navigation after Lua returns. A focused release/up callback is required; load/update/timer calls return `user_interaction_required`. Deferred actions are generation-bound.
-- `ignite.action('system', command)` additionally requires a factory package with the active Settings role. Commands are `ble_toggle`, `offset_up`, `offset_down`, `language`, `seconds`, `motion`. Claiming Settings metadata does not grant a user package this authority.
+- `ignite.action('system', command)` additionally requires a factory package with the active Settings role. Commands are `ble_toggle`, `offset_up`, `offset_down`, `language`, `screen_timeout`, `seconds`, `motion`. Claiming Settings metadata does not grant a user package this authority.
 
 Host compilation supports `components[].logic.includes`: at most eight relative UTF-8 Lua sources within the project root, concatenated before `components[].logic.path`. The original 16 KiB source bound includes generated UI IDs. Runtime gains neither `require` nor filesystem access. Base Lua screens declare 48 KiB internal memory and 4096 instructions; platform limits are unchanged.
+
+In [factory Settings](UI-LAYOUT.md), the `screen_timeout` action selects the next idle interval. In an authenticated, compatible session, `settings_get` returns `screen_timeout_s` and `settings_set` accepts only the strings `5`, `10`, `15`, `30` or `60` for that key. Other values return `invalid_argument`. A failed write (`io_error`) preserves the previous interval and all other settings. If the key is missing or invalid at startup, Core uses 15 seconds.
+
+The OS adapter calls `unsigned Core::screenTimeoutSeconds() const` on the Core owner thread after `begin()`. It reads the current interval from memory. The OS tracks inactivity and controls the display.
 
 Persistent `show_seconds` and `reduce_motion` accept `0` or `1` via `settings_get/settings_set`. Both default to `0`. Seconds apply to the built-in clock. Reduced motion opens Apps on release without a sliding panel, disables scroll inertia and overscroll, and shows the boot mark immediately. Flare Preview and physical controllers need corresponding event adapters; SDK host tests inject events directly through Core.
 
