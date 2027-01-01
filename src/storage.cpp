@@ -141,21 +141,28 @@ Source File::source() {
                     fread(out.data(), 1, out.size(), f.handle) == out.size();
             }};
 }
-bool writeAtomic(const std::string &path, std::span<const uint8_t> bytes) {
+static Error publishAtomic(const std::string &path, std::span<const uint8_t> bytes,
+    const std::function<Error()> &beforePublish) {
     const auto temporary = path + ".tmp";
     FILE *file = fopen(temporary.c_str(), "wb");
     if (!file)
-        return false;
+        return Error::io_error;
     bool ok = fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size();
     if (fflush(file) || fsync(fileno(file)))
         ok = false;
     if (fclose(file))
         ok = false;
-    if (ok)
-        ok = replaceFile(temporary.c_str(), path.c_str()) == 0;
-    if (!ok)
+    auto result = ok ? Error::ok : Error::io_error;
+    if (ok && beforePublish)
+        result = beforePublish();
+    if (result == Error::ok && replaceFile(temporary.c_str(), path.c_str()))
+        result = Error::io_error;
+    if (result != Error::ok)
         unlink(temporary.c_str());
-    return ok;
+    return result;
+}
+bool writeAtomic(const std::string &path, std::span<const uint8_t> bytes) {
+    return publishAtomic(path, bytes, {}) == Error::ok;
 }
 std::string readText(const std::string &path, size_t max) {
     FILE *file = fopen(path.c_str(), "rb");
@@ -237,12 +244,31 @@ static void collectObjects(const std::string &root, const std::vector<std::strin
         if (!used[i] && objectName(objects[i]))
             unlink((root + "/" + objects[i]).c_str());
 }
+static Error finishRemoval(const std::string &root, const std::string &id) {
+    const auto base = root + "/" + id;
+    for (const auto &path : {root + "/app-" + id + ".kv", root + "/shared-" + id + ".bin",
+             base + ".ref.previous", base + ".removing"})
+        if (unlink(path.c_str()) && errno != ENOENT)
+            return Error::io_error;
+    return Error::ok;
+}
 Error PackageManager::begin() {
     factoryHints_.clear();
     factoryWithoutServices_ = false;
     ++revision_;
     std::vector<std::string> names;
-    if (!mkdirOne(root_) || !listFiles(root_, ".ref", names))
+    if (!mkdirOne(root_) || !listFiles(root_, ".removing", names))
+        return Error::io_error;
+    for (const auto &marker : names) {
+        const auto id = marker.substr(0, marker.size() - 9);
+        if (!identifier(id))
+            continue;
+        struct stat st{};
+        if (stat((root_ + "/" + id + ".ref").c_str(), &st) == 0 || errno != ENOENT ||
+            finishRemoval(root_, id) != Error::ok)
+            return Error::io_error;
+    }
+    if (!listFiles(root_, ".ref", names))
         return Error::io_error;
     for (const auto &ref : names) {
         auto id = ref.substr(0, ref.size() - 4);
@@ -780,6 +806,10 @@ Error PreparedInstall::advance(uint32_t budget) {
         break;
     }
     case Phase::current_open: {
+        struct stat st{};
+        if (stat((state.root + "/" + state.candidateManifest.id + ".removing").c_str(), &st) == 0 ||
+            errno != ENOENT)
+            return state.error = Error::io_error;
         ObjectReference reference;
         if (!reference.read(state.root + "/" + state.candidateManifest.id + ".ref", true))
             return state.error = Error::io_error;
@@ -970,32 +1000,47 @@ Error PackageManager::remove(std::string_view id) {
         return error;
     if (p.factory)
         return Error::permission_denied;
-    const auto data = root_ + "/app-" + std::string(id) + ".kv";
-    if (unlink(data.c_str()) && errno != ENOENT)
-        return Error::io_error;
-    auto ref = root_ + "/" + std::string(id) + ".ref";
-    if (unlink(ref.c_str()))
+    // The reference rename commits removal. A restart can finish deleting only this
+    // package's data before making its identity available for another install.
+    const auto base = root_ + "/" + std::string(id);
+    if (rename((base + ".ref").c_str(), (base + ".removing").c_str()))
         return Error::io_error;
     ++revision_;
-    unlink((ref + ".previous").c_str());
+    if (finishRemoval(root_, std::string(id)) != Error::ok)
+        return Error::io_error;
     std::vector<std::string> refs;
     if (listFiles(root_, ".ref", refs))
         collectObjects(root_, refs);
     return Error::ok;
 }
-Error PackageManager::rollback(std::string_view id) {
+Error PackageManager::rollback(std::string_view id, const std::function<Error()> &beforePublish) {
     if (!identifier(id))
         return Error::invalid_argument;
+    Installed current;
+    auto error = locate(id, current);
+    if (error != Error::ok)
+        return error;
+    if (current.factory)
+        return Error::permission_denied;
     auto ref = root_ + "/" + std::string(id) + ".ref";
-    auto previous = readText(ref + ".previous");
-    if (!objectName(previous))
+    ObjectReference reference;
+    if (!reference.read(ref + ".previous", true))
+        return Error::io_error;
+    const auto previous = reference.value();
+    if (!objectName(previous) || root_ + "/" + std::string(previous) == current.path)
         return Error::source_unavailable;
     Manifest m;
-    auto error = inspect(root_ + "/" + previous, m);
-    if (error != Error::ok || m.id != id)
+    error = inspect(root_ + "/" + std::string(previous), m);
+    if (error != Error::ok)
+        return error;
+    if (m.id != id || m.version >= current.manifest.version)
         return Error::invalid_package;
-    if (!writeAtomic(ref, {reinterpret_cast<const uint8_t *>(previous.data()), previous.size()}))
-        return Error::io_error;
+    if (m.publisher != current.manifest.publisher)
+        return Error::permission_denied;
+    error = publishAtomic(
+        ref, {reinterpret_cast<const uint8_t *>(previous.data()), previous.size()}, beforePublish);
+    if (error != Error::ok)
+        return error;
     ++revision_;
     return Error::ok;
 }

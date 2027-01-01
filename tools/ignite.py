@@ -160,7 +160,7 @@ def main(argv=None):
     run.add_argument("--press-every", type=int, default=24)
     run.add_argument("--image", type=Path, required=True)
     run.add_argument("--scenario", type=Path, help="replay bounded JSON steps through Core")
-    run.add_argument("--storage", type=Path, help="retain simulator private state between runs")
+    run.add_argument("--storage", type=Path, help="parent directory for persistent simulator state (.ignite-simulator)")
     run.add_argument("--factory", type=Path, help="factory packages for recovery scenarios")
     run.add_argument("--runner", type=Path, default=Path(__file__).with_name(
         "ignite-run.exe" if os.name == "nt" else "ignite-run"))
@@ -203,7 +203,7 @@ def main(argv=None):
                 command = [str(args.runner.resolve()), str(args.package.resolve()),
                     str(args.frames), str(args.press_every), str(args.image.resolve())]
                 if script is not None:
-                    storage = args.storage.resolve() if args.storage else Path(directory) / "store"
+                    storage = args.storage.absolute() if args.storage else Path(directory) / "store"
                     factory = args.factory.resolve() if args.factory else Path(directory) / "factory"
                     command += ["--scenario", str(storage), str(factory)]
                 environment = os.environ.copy()

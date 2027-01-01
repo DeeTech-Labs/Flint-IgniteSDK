@@ -131,7 +131,7 @@ public:
     // One publication stage per call; completed becomes true only after atomic activation.
     Error advanceCommit(PreparedInstall &prepared, std::string &installedId, bool &completed);
     Error remove(std::string_view id);
-    Error rollback(std::string_view id);
+    Error rollback(std::string_view id, const std::function<Error()> &beforePublish = {});
     std::string staging() const {
         return root_ + "/incoming.part";
     }

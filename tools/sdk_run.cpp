@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <charconv>
 #include <chrono>
 #include <cmath>
@@ -10,7 +11,143 @@
 #include <memory>
 #include <sstream>
 #include <vector>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <fcntl.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 namespace {
+namespace fs = std::filesystem;
+
+bool stateFile(std::string_view name) {
+    if (name.ends_with(".removing"))
+        return flint::identifier(name.substr(0, name.size() - 9));
+    if (name.ends_with(".tmp"))
+        name.remove_suffix(4);
+    if (name == "epoch" || name == "settings.bin" || name == "grants.bin" ||
+        name == "incoming.part" || name == "incoming.part.meta")
+        return true;
+    if (name.ends_with(".ref.previous"))
+        name.remove_suffix(9);
+    if (name.ends_with(".ref"))
+        return flint::identifier(name.substr(0, name.size() - 4));
+    if (name.starts_with("app-") && name.ends_with(".kv"))
+        return flint::identifier(name.substr(4, name.size() - 7));
+    if (name.starts_with("shared-") && name.ends_with(".bin"))
+        return flint::identifier(name.substr(7, name.size() - 11));
+    return name.size() == 70 && name.ends_with(".ignit") &&
+        std::all_of(name.begin(), name.begin() + 64, [](char c) {
+            return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+        });
+}
+
+bool regularEntry(const fs::path &path, fs::file_type type) {
+    if (fs::symlink_status(path).type() != type)
+        return false;
+#ifdef _WIN32
+    const auto attributes = GetFileAttributesW(path.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT))
+        return false;
+#endif
+    return type == fs::file_type::directory || fs::hard_link_count(path) == 1;
+}
+
+class SimulatorStorage {
+#ifdef _WIN32
+    HANDLE marker = INVALID_HANDLE_VALUE;
+#else
+    int marker = -1;
+#endif
+
+    bool claim(const fs::path &path, bool created) {
+        constexpr std::string_view signature = "Flint Ignite simulator v1\n";
+        std::array<char, signature.size() + 1> data{};
+#ifdef _WIN32
+        marker = CreateFileW(path.c_str(), GENERIC_READ | (created ? GENERIC_WRITE : 0),
+            0, nullptr, created ? CREATE_NEW : OPEN_EXISTING,
+            FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (marker == INVALID_HANDLE_VALUE)
+            return false;
+        DWORD count{};
+        if (created)
+            return WriteFile(marker, signature.data(), DWORD(signature.size()), &count, nullptr) &&
+                count == signature.size();
+        if (!ReadFile(marker, data.data(), DWORD(data.size()), &count, nullptr))
+            return false;
+#else
+        const int flags = created ? O_WRONLY | O_CREAT | O_EXCL : O_RDONLY;
+        marker = open(path.c_str(), O_NOFOLLOW | flags, 0600);
+        if (marker < 0 || flock(marker, LOCK_EX | LOCK_NB) != 0)
+            return false;
+        if (created)
+            return write(marker, signature.data(), signature.size()) == ssize_t(signature.size());
+        const auto count = read(marker, data.data(), data.size());
+#endif
+        return count == signature.size() && std::string_view(data.data(), signature.size()) == signature;
+    }
+
+  public:
+    ~SimulatorStorage() {
+#ifdef _WIN32
+        if (marker != INVALID_HANDLE_VALUE)
+            CloseHandle(marker);
+#else
+        if (marker >= 0)
+            close(marker);
+#endif
+    }
+
+    bool prepare(const fs::path &base, const fs::path &image, std::string &storage) {
+        if (base.empty())
+            return false;
+        const auto absolute = fs::absolute(base);
+        fs::path parent = absolute.root_path();
+        if (!regularEntry(parent, fs::file_type::directory))
+            return false;
+        for (const auto &part : absolute.relative_path()) {
+            parent /= part;
+            if (fs::symlink_status(parent).type() == fs::file_type::not_found)
+                fs::create_directory(parent);
+            if (!regularEntry(parent, fs::file_type::directory))
+                return false;
+        }
+        const auto directory = parent / ".ignite-simulator";
+        const auto owner = directory / ".owner";
+#ifdef _WIN32
+        const bool created = fs::create_directory(directory);
+#else
+        const bool created = mkdir(directory.c_str(), 0700) == 0;
+        struct stat info{};
+        if ((!created && errno != EEXIST) || lstat(directory.c_str(), &info) != 0 ||
+            info.st_uid != geteuid() || (info.st_mode & 0077))
+            return false;
+#endif
+        if (!regularEntry(directory, fs::file_type::directory) ||
+            (!created && !regularEntry(owner, fs::file_type::regular)) || !claim(owner, created))
+            return false;
+        for (const auto &entry : fs::directory_iterator(directory)) {
+            // The marker was checked before acquiring its exclusive handle.
+            if (entry.path() == owner)
+                continue;
+            if (!regularEntry(entry.path(), fs::file_type::regular) ||
+                !stateFile(entry.path().filename().string()))
+                return false;
+        }
+        const auto outputParent = image.parent_path().empty() ? fs::path(".") : image.parent_path();
+        if (fs::equivalent(directory, outputParent))
+            return false;
+        storage = directory.string();
+        return true;
+    }
+};
+
 bool number(std::string_view text, uint64_t &out) {
     const auto result = std::from_chars(text.data(), text.data() + text.size(), out);
     return result.ec == std::errc{} && result.ptr == text.data() + text.size();
@@ -176,8 +313,17 @@ int main(int argc, char **argv) {
     }
     Temporary temporary;
     std::string storage, factory;
+    SimulatorStorage persistent;
     if (scenario) {
-        storage = argv[6];
+        try {
+            if (!persistent.prepare(argv[6], argv[4], storage)) {
+                std::cerr << "Unsafe or busy simulator storage\n";
+                return 1;
+            }
+        } catch (const fs::filesystem_error &error) {
+            std::cerr << "Simulator storage: " << error.what() << '\n';
+            return 1;
+        }
         factory = argv[7];
     } else {
         auto base = std::filesystem::temp_directory_path(fsError);

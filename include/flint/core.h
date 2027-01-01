@@ -106,6 +106,8 @@ class Core {
     uint64_t backgroundNextWake() const;
     bool foregroundEventsPending() const;
     void stopPackageServices(std::string_view, ServiceReason);
+    void forgetPackageServices(std::string_view id);
+    void clearPackageAutostart(std::string_view id);
     void reconcileServices();
     void backgroundBegin();
     bool autostartConfigured() const;
@@ -264,9 +266,12 @@ class Core {
         AppReply &reply);
     Error activateRole(Role role, std::string_view selection = {});
     Error persistSettings();
-    Error persistGrants();
+    Error persistGrants(std::string_view exclude = {});
+    void retirePackage(std::string_view id);
     Error revokePackage(std::string_view id);
-    void refreshProviders(std::string_view id, bool removed, PreparedInstall *prepared = nullptr);
+    void refreshProviders(std::string_view id, PreparedInstall *prepared = nullptr);
+    Error clearPackageSettings(std::string_view id);
+    void discardInvalidTransfer(Error error);
     Principal metricPrincipal_{};
     uint64_t metricRuntime_{~uint64_t(0)}, metricCatalog_{~uint64_t(0)};
     bool metricIdentityValid_{}, metricFactory_{};

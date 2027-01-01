@@ -79,6 +79,9 @@ struct Harness {
         fs::copy_file(root / (name + ".ignit"), core->packages().staging(), fs::copy_options::overwrite_existing);
         std::string id; CHECK(core->packages().commit(core->packages().staging(), id) == Error::ok); return id;
     }
+    Error remove(std::string_view package) {
+        Writer w; w.text(package); return request(Method::remove, w.data);
+    }
     Error grant(std::string_view package, std::string_view permission, bool enabled = true) {
         Writer w; w.text(package); w.text(permission); w.text(""); w.n(enabled, 1);
         return request(Method::permission_set, w.data);
@@ -129,8 +132,88 @@ struct Harness {
         return request(Method::install_commit);
     }
 };
+static void serviceRemoval(const fs::path &fixtures, const std::string &factory) {
+    Harness h(fixtures / "removal", factory);
+    const auto install = [&](const std::string &name) {
+        const auto file = name + ".ignit";
+        fs::copy_file(fixtures / file, h.root / file);
+        const auto id = h.install(name);
+        CHECK(h.grant(id, "app.background.execute") == Error::ok);
+        return id;
+    };
+    const auto broken = install("load-fault");
+    CHECK(h.core->startService(broken, "worker") == Error::execution_limit);
+    const auto failure = h.rows().at(broken);
+    CHECK(failure.state == ServiceState::faulted && !failure.reserved);
+    CHECK(failure.error == Error::execution_limit && failure.reason == ServiceReason::quota);
+
+    const auto survivor = install("busy-a");
+    CHECK(h.core->startService(survivor, "worker") == Error::ok);
+    const auto instance = h.rows().at(survivor).instance;
+    CHECK(h.remove(broken) == Error::ok);
+    // Reuse the history slot before a live service and the shared-state pool without a reboot.
+    for (unsigned i = 0; i < 17; ++i) {
+        const auto id = install("page-" + std::to_string(i));
+        CHECK(h.core->startService(id, "worker") == Error::ok);
+        h.tick(2, 1000);
+        CHECK(h.rows().at(id).callbacks);
+        CHECK(h.remove(id) == Error::ok);
+        const auto remaining = h.rows();
+        CHECK(remaining.size() == 1 && remaining.at(survivor).instance == instance);
+        CHECK(remaining.at(survivor).callbacks == i + 1);
+    }
+    CHECK(h.remove(survivor) == Error::ok);
+
+    // A byte-identical reinstall must not see the old preference, history or revision.
+    const auto id = install("a");
+    CHECK(h.grant(id, "app.background.autostart") == Error::ok);
+    CHECK(h.control(4, id) == Error::ok);
+    CHECK(h.core->launch(id, "main") == Error::ok);
+    CHECK(h.core->startService(id, "worker") == Error::ok);
+    h.press(2);
+    CHECK(published(*h.core, "result") == int(Error::ok));
+    h.press(7);
+    h.tick(2);
+    const auto saved = h.root / "store" / ("shared-" + id + ".bin");
+    CHECK(fs::exists(saved));
+    h.press(6);
+    h.tick(3, 1000);
+    CHECK(h.rows().at(id).eventRejected > 0);
+    CHECK(h.remove(id) == Error::ok);
+    CHECK(!fs::exists(saved));
+    CHECK(h.install("a") == id);
+    const auto fresh = h.rows().at(id);
+    CHECK(!fresh.autostart && !fresh.executeGranted && !fresh.autostartGranted);
+    CHECK(!fresh.callbacks && fresh.instance == InstanceKey{});
+    CHECK(h.grant(id, "app.background.execute") == Error::ok);
+    CHECK(h.core->launch(id, "main") == Error::ok);
+    CHECK(h.core->startService(id, "worker") == Error::ok);
+    h.press(2);
+    CHECK(published(*h.core, "result") == int(Error::ok));
+    h.tick(2);
+    CHECK(!h.rows().at(id).eventRejected);
+    h.reboot();
+    CHECK(!h.rows().at(id).autostart);
+
+    // Removing a package must also clear preferences when Core cannot allocate the pool.
+    CHECK(h.grant(id, "app.background.autostart") == Error::ok);
+    CHECK(h.control(4, id) == Error::ok);
+    const auto pool = h.platform.background.memoryBytes;
+    h.platform.background.memoryBytes = 1;
+    h.reboot();
+    const auto blocked = h.root / "store" / "settings.bin.tmp";
+    fs::create_directory(blocked);
+    CHECK(h.remove(id) == Error::io_error);
+    fs::remove(blocked);
+    CHECK(h.remove(id) == Error::ok);
+    h.platform.background.memoryBytes = pool;
+    h.reboot();
+    CHECK(h.install("a") == id);
+    CHECK(!h.rows().at(id).autostart);
+}
 int main(int argc, char **argv) {
     CHECK(argc == 3); Harness h(argv[1], argv[2]);
+    serviceRemoval(h.root, h.factory);
     // Compare page contents with their individual rows, independent of directory order.
     Harness catalog(h.root / "page-catalog", argv[2]);
     catalog.platform.read_only_factory = catalog.platform.system_ui = true;
@@ -335,7 +418,7 @@ int main(int argc, char **argv) {
     h.reboot(); h.tick(4); // Reapproval alone cannot resurrect an old package-generation preference.
     CHECK(h.rows().at(a).state == ServiceState::stopped);
     CHECK(h.core->startService(a, "worker") == Error::ok); h.tick(3, 1000);
-    Writer remove; remove.text(a); CHECK(h.request(Method::remove, remove.data) == Error::ok);
+    CHECK(h.remove(a) == Error::ok);
     CHECK(!h.rows().contains(a));
     const auto example = h.install("example");
     for (const auto *permission : {"app.background.execute", "sensors.temperature", "sensors.humidity"})

@@ -155,10 +155,20 @@ int main(int argc, char **argv) {
             Error::ok);
         const auto cancelled = core.process({Method::install_commit, 75, false, {}}, session);
         CHECK(cancelled && u16(cancelled->payload.data()) == unsigned(Error::cancelled));
+        CHECK(!std::filesystem::exists(core.packages().staging()));
+        CHECK(!std::filesystem::exists(core.packages().staging() + ".meta"));
         Installed absent;
         CHECK(core.packages().locate("test.ui-payload", absent) == Error::source_unavailable);
         CHECK(request(Method::install_begin, begin) == Error::ok);
+        CHECK(request(Method::install_chunk, chunk) == Error::ok);
+        CHECK(!core.process({Method::install_commit, 76, false, {}}, session));
+        CHECK(contact(InputKind::touch_down, 212) && contact(InputKind::touch_up, 212));
+        CHECK(core.takeReply(session, reply) &&
+            u16(reply.payload.data()) == unsigned(Error::cancelled));
+        CHECK(!std::filesystem::exists(core.packages().staging()));
+        CHECK(request(Method::install_begin, begin) == Error::ok);
         core.disconnect(session);
+        CHECK(std::filesystem::exists(core.packages().staging() + ".meta"));
         CHECK(shot("interrupted", ru ? "Передача прервана" : "Transfer interrupted"));
         now += 1500;
         core.tick();

@@ -9,7 +9,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 from compile_ignite import compile_project
 from ignite import scenario_script
 RUN, CHECK = sys.argv[1:]
-with tempfile.TemporaryDirectory() as directory:
+(ROOT / "temp").mkdir(exist_ok=True)
+with tempfile.TemporaryDirectory(dir=ROOT / "temp") as directory:
     root = Path(directory)
     project_path = ROOT / "examples/counter/project.json"
     project = json.loads(project_path.read_text())
@@ -30,8 +31,59 @@ with tempfile.TemporaryDirectory() as directory:
     scenario = json.loads((ROOT / "examples/counter/scenario.json").read_text())
     reports = [json.loads(run(scenario).stdout) for _ in range(2)]
     assert reports[0] == reports[1]
-    run(scenario, root / "store")
-    run({"steps": [{"op": "expect_text", "text": "Count: 2"}]}, root / "store")
+    store = root / "store"
+    store.mkdir()
+    foreign = store / "notes.tmp"
+    foreign.write_bytes(b"keep")
+    state = store / ".ignite-simulator"
+    run(scenario, store)
+    restored = {"steps": [{"op": "expect_text", "text": "Count: 2"}]}
+    run(restored, store)
+    assert foreign.read_bytes() == b"keep"
+    assert set(store.iterdir()) == {foreign, state}
+
+    def direct(storage, success):
+        command = [RUN, str(package), "1", "0", str(root / "direct.ppm"),
+            "--scenario", str(storage), str(root / "factory")]
+        result = subprocess.run(command, input=scenario_script(root / "scenario.json"),
+            capture_output=True, text=True, timeout=10)
+        assert (result.returncode == 0) == success, result.stdout + result.stderr
+
+    removal = state / "example.removing"
+    removal.write_bytes(b"interrupted removal")
+    direct(store, True)
+    assert not removal.exists()
+    assert foreign.read_bytes() == b"keep"
+    unowned = root / "unowned"
+    (unowned / state.name).mkdir(parents=True)
+    direct(unowned, False)
+    assert not list((unowned / state.name).iterdir())
+    unexpected = state / "notes.tmp"
+    unexpected.write_bytes(b"foreign")
+    run(restored, store, success=False)
+    assert unexpected.read_bytes() == b"foreign"
+    unexpected.unlink()
+    marker = state / ".owner"
+    signature = marker.read_bytes()
+    marker.write_bytes(b"invalid")
+    direct(store, False)
+    marker.write_bytes(signature)
+    if sys.platform != "win32":
+        link = root / "link"
+        link.symlink_to(store, target_is_directory=True)
+        run(restored, link, success=False)
+        (unowned / state.name).rmdir()
+        (unowned / state.name).symlink_to(state, target_is_directory=True)
+        direct(unowned, False)
+        alias = state / "settings.bin.tmp"
+        alias.symlink_to(foreign)
+        direct(store, False)
+        alias.unlink()
+        alias.hardlink_to(foreign)
+        direct(store, False)
+        alias.unlink()
+    run(restored, store)
+    assert foreign.read_bytes() == b"keep"
     run({"steps": [{"op": "expect_text", "text": "Count: 999"}]}, success=False)
     run({"steps": [{"op": "suspend"}, {"op": "input", "kind": "press", "expect": 13},
         {"op": "resume"}]})

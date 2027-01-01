@@ -6,6 +6,11 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Keep the clock unset on RTC-equipped devices until a valid reading or synchronization arrives. Report the source in diagnostics and apply small manual brightness changes exactly.
+- Validate a rollback target and stage its reference before changing permissions or stopping an app. Reload the selected theme and locale after rollback. Report failed factory role activation or rendering during recovery.
+- Discard corrupt and explicitly cancelled uploads while retaining interrupted transfers for resume. A retry of a rejected transfer starts at byte zero.
+- Repaint changed package images and fonts even when the scene uses the same resource numbers.
+- Reclaim revoked permission entries, service records and shared state on uninstall. Complete interrupted data cleanup before allowing the same package ID to be installed again. Failed service starts now report the cause.
 - Preserve the first completed tap on a nearly open Apps preview and identify new contacts captured while the same launcher is starting. Reversing a drag or changing the catalog cancels the tap.
 - Finish the last pixel of an opening Apps preview before launcher startup so it no longer pauses just short of the edge.
 - Keep the clock still throughout a swipe when Reduce motion is on, skip loading the preview and prevent list overscroll in this mode.
@@ -39,6 +44,7 @@ The format follows Keep a Changelog.
 - Regression coverage for malformed images, clipping, theme/cache invalidation, large catalogs, touch and generation isolation.
 
 ### Changed
+- Breaking change for simulator users with persistent storage. `ignite run` and `ignite-run` create a dedicated `.ignite-simulator` directory under the selected storage path. Existing files at the parent level are left untouched. Start a new simulation to initialize fresh state. See [simulator storage](docs/en/SDK.md).
 - Shorten the slide from Clock to Apps and request frames every 18 ms during settling. Reuse up to 8 KiB of locally compiled launcher code from the idle preview and buffer factory reads. Each opening still validates the package and starts a fresh Lua VM.
 - Let the built-in clock prepare an Apps preview during idle time. Reuse the initial scene across swipes, refresh translated tile labels during a drag and keep the active translation if saving a new selection fails.
 - Let device adapters validate the first two built-in Apps icons during idle time after the clock appears. The first swipe reuses the existing icon cache.

@@ -168,7 +168,13 @@ python3 tools/ignite.py build examples/counter/project.json build/counter.ignit 
 python3 tools/ignite.py run build/counter.ignit --scenario examples/counter/scenario.json --runner build/docs-sdk/ignite-run --image build/counter.ppm
 ```
 
-run uses shared Core and a virtual monotonic clock. JSON contains exactly steps (1..4096 entries, file at most 256 KiB). Operations: advance with ms 0..86400000; input with kind and optional value/expect (expected enqueue error); suspend, resume, restart (new application run), reboot (new Core with retained storage); expect_text, expect_state, expect_error (Core's last logic error); permission with permission/scope/enabled via the trusted Companion API. Revocation applies to implemented grant permissions, not automatic permissions. Unknown fields/operations and wrong types are rejected. The first failed assertion exits with a nonzero status and step number. --storage retains state across CLI runs; --factory supplies factory packages for recovery tests. Otherwise storage is temporary. Scenarios do not verify display/input drivers, physical BLE, Flash durability, device RAM/stack, latency or battery life.
+run uses shared Core and a virtual monotonic clock. JSON contains exactly steps (1..4096 entries, file at most 256 KiB). Operations: advance with ms 0..86400000; input with kind and optional value/expect (expected enqueue error); suspend, resume, restart (new application run), reboot (new Core with retained storage); expect_text, expect_state, expect_error (Core's last logic error); permission with permission/scope/enabled via the trusted Companion API. Revocation applies to implemented grant permissions, not automatic permissions. Unknown fields/operations and wrong types are rejected. The first failed assertion exits with a nonzero status and step number. `--factory` supplies factory packages for recovery tests.
+
+With `--storage DIR`, the simulator saves state across runs in `DIR/.ignite-simulator`. When calling `ignite-run` directly, pass `DIR` as the first argument after `--scenario`. Files in `DIR` stay in place. Start with fresh state when switching from the previous layout. Without `--storage`, the CLI uses temporary storage.
+
+The simulator creates a private directory with a `.owner` marker. It rejects an existing directory with a missing or invalid marker, unexpected filenames, links, or concurrent use. On POSIX, only the owner may access the state directory. Use a trusted parent directory and prevent external changes during a run.
+
+Scenarios do not verify display/input drivers, physical BLE, Flash durability, device RAM/stack, latency or battery life.
 
 ## Memory budgets and launch
 

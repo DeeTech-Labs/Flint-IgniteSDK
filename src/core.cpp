@@ -379,10 +379,13 @@ Error Core::persistSettings() {
         return Error::resource_exhausted;
     return writeAtomic(packages_.root() + "/settings.bin", bytes) ? Error::ok : Error::io_error;
 }
-Error Core::persistGrants() {
+Error Core::persistGrants(std::string_view exclude) {
+    const auto keep = [&](const auto &g) { return g.enabled && g.package != exclude; };
     Writer w;
-    w.n(grants_.size(), 2);
+    w.n(std::count_if(grants_.begin(), grants_.end(), keep), 2);
     for (auto &g : grants_) {
+        if (!keep(g))
+            continue;
         w.text(g.package);
         w.text(g.permission);
         w.text(g.scope);
@@ -395,24 +398,57 @@ Error Core::persistGrants() {
     if (w.data.size() > 16384) {
         return Error::quota_exceeded;
     }
-    return writeAtomic(packages_.root() + "/grants.bin", w.data) ? Error::ok : Error::io_error;
+    if (!writeAtomic(packages_.root() + "/grants.bin", w.data))
+        return Error::io_error;
+    std::erase_if(grants_, [](const auto &g) { return !g.enabled; });
+    return Error::ok;
 }
 Error Core::revokePackage(std::string_view id) {
     bool changed = false;
     for (auto &grant : grants_) {
-        if (grant.package == id && grant.enabled) {
+        if (grant.package == id) {
             grant.enabled = false;
             changed = true;
         }
     }
     const auto result = changed ? persistGrants() : Error::ok;
+    if (result == Error::ok)
+        retirePackage(id);
+    return result;
+}
+void Core::retirePackage(std::string_view id) {
+    std::erase_if(grants_, [&](const auto &grant) { return grant.package == id; });
     if (runtime_.manifest().id == id)
         sensors_.cancelOwner(foregroundBinding_.key);
     stopPackageServices(id, ServiceReason::update);
     companion_.valid = false;
-    return result;
 }
-void Core::refreshProviders(std::string_view id, bool removed, PreparedInstall *prepared) {
+Error Core::clearPackageSettings(std::string_view id) {
+    const auto previous = settings_;
+    const auto prefix = std::string(id) + "/";
+    clearPackageAutostart(id);
+    for (auto role : {Role::clock, Role::launcher, Role::settings, Role::theme, Role::locale}) {
+        const auto selected = settings_.find("role" + std::to_string(unsigned(role)));
+        if (selected == settings_.end() || !selected->second.starts_with(prefix))
+            continue;
+        settings_.erase(selected);
+    }
+    bindingsDirty_ = true;
+    if (previous.size() == settings_.size())
+        return Error::ok;
+    const auto result = persistSettings();
+    if (result != Error::ok) {
+        settings_ = previous;
+        return result;
+    }
+    for (auto role : {Role::theme, Role::locale}) {
+        const auto key = "role" + std::to_string(unsigned(role));
+        if (previous.contains(key) && !settings_.contains(key))
+            activateRole(role);
+    }
+    return Error::ok;
+}
+void Core::refreshProviders(std::string_view id, PreparedInstall *prepared) {
     bindingsDirty_ = true;
     for (const auto role : {Role::theme, Role::locale}) {
         const auto key = "role" + std::to_string(unsigned(role));
@@ -420,11 +456,7 @@ void Core::refreshProviders(std::string_view id, bool removed, PreparedInstall *
         if (selected == settings_.end() || !selected->second.starts_with(std::string(id) + "/")) {
             continue;
         }
-        if (removed) {
-            settings_.erase(key);
-            persistSettings();
-        }
-        if (!removed && prepared) {
+        if (prepared) {
             bool loaded = false;
             const auto componentId = std::string_view(selected->second).substr(id.size() + 1);
             for (const auto &component : prepared->manifest().components)
@@ -433,8 +465,10 @@ void Core::refreshProviders(std::string_view id, bool removed, PreparedInstall *
                     loaded = loadValues(prepared->package(), component, values) == Error::ok;
                     break;
                 }
-            if (loaded)
+            if (loaded) {
+                invalidateLauncherPreview();
                 continue;
+            }
         }
         activateRole(role);
     }
@@ -463,8 +497,10 @@ Error Core::begin() {
         if (lastBlePolicyError_ == Error::ok)
             platform_.ble_apply(enabled);
     }
-    auto epoch = readText(packages_.root() + "/epoch", 24);
-    if (!epoch.empty()) {
+    // A saved instant cannot account for time spent without power. RTC profiles
+    // must wait for a valid reading or an explicit time sync.
+    if (!platform_.rtc_read) {
+        const auto epoch = readText(packages_.root() + "/epoch", 24);
         char *tail{};
         auto value = strtoull(epoch.c_str(), &tail, 10);
         if (tail && !*tail && value >= 1700000000 && value <= 4102444800ULL)
@@ -486,7 +522,7 @@ Error Core::begin() {
             g.session = r.n(8);
             g.action = r.n(8);
             g.enabled = r.n(1);
-            if (!g.session && !g.action)
+            if (g.enabled && !g.session && !g.action)
                 grants_.push_back(std::move(g));
         }
         if (!r.done())
@@ -973,16 +1009,16 @@ const Values &Core::bindings() {
             gmtime_r(&local, &tm);
             char time[32], date[40];
             std::snprintf(time, sizeof(time), "%02d:%02d", tm.tm_hour, tm.tm_min);
-            std::snprintf(date, sizeof(date), "%02d.%02d.%04d",
-                tm.tm_mday, tm.tm_mon + 1, tm.tm_year + 1900);
+            std::snprintf(
+                date, sizeof(date), "%02d.%02d.%04d", tm.tm_mday, tm.tm_mon + 1, tm.tm_year + 1900);
             values.emplace("time.read", time);
             values.emplace("time.date", date);
         } else {
             const auto localized = locale_.find("sync_time");
             values.emplace("time.read", "--:--");
-            values.emplace("time.date", localized == locale_.end()
-                    ? std::string_view("Sync time in Flare")
-                    : std::string_view(localized->second));
+            values.emplace("time.date",
+                localized == locale_.end() ? std::string_view("Sync time in Flare")
+                                           : std::string_view(localized->second));
         }
         if (isSystemClock()) {
             // The existing time.read binding remains HH:MM for every consumer.
@@ -1127,6 +1163,11 @@ Error Core::scene(FlintRender::Scene &scene) {
                 iconsPrepared = true;
             }
             scene.resourceRevision = icons_.generation();
+        } else if (!iconsPrepared &&
+            (scene.ops[i].kind == FlintRender::ResourceImage ||
+                (scene.ops[i].kind == FlintRender::Text && scene.ops[i].font >= 4))) {
+            // Catalog generations already incorporate the runtime generation.
+            scene.resourceRevision = runtime_.generation();
         }
         auto &color = scene.ops[i].color;
         const char *key = color == 0xfffd ? "background"
@@ -1224,6 +1265,14 @@ static Frame errorReply(const Frame &request, Error error) {
     payload.n(uint16_t(error), 2);
     return {request.method, request.id, true, std::move(payload.data)};
 }
+void Core::discardInvalidTransfer(Error error) {
+    if (error == Error::integrity_failed || error == Error::invalid_package ||
+        error == Error::cancelled) {
+        const auto path = packages_.staging();
+        unlink((path + ".meta").c_str());
+        unlink(path.c_str());
+    }
+}
 Error Core::beginInstall(const Frame &request, const Session &session) {
     icons_.clear();
     if (transferCancelled_)
@@ -1245,6 +1294,7 @@ Error Core::beginInstall(const Frame &request, const Session &session) {
         return Error::invalid_state;
     const auto error =
         packages_.prepareCommit(install_, std::string_view(meta).substr(separator + 1), total);
+    discardInvalidTransfer(error);
     if (error != Error::ok)
         return error;
     installPermissionsRevoked_ = false;
@@ -1287,7 +1337,7 @@ void Core::advanceInstall() {
                 return;
             if (error == Error::ok) {
                 unlink((packages_.staging() + ".meta").c_str());
-                refreshProviders(installedId, false, install_.get());
+                refreshProviders(installedId, install_.get());
             }
             if (active && error == Error::ok) {
                 const auto launchError = runtime_.launchPrepared(
@@ -1299,8 +1349,11 @@ void Core::advanceInstall() {
                     lastLogicComponent_ = component;
                     // Temporary heap pressure never invalidates a verified installed object.
                     if (launchError != Error::resource_exhausted) {
-                        packages_.rollback(candidateId);
-                        launch(candidateId, component);
+                        const auto rollback = packages_.rollback(candidateId);
+                        if (rollback == Error::ok)
+                            refreshProviders(candidateId);
+                        if (rollback != Error::ok || launch(candidateId, component) != Error::ok)
+                            activateRole(Role::clock);
                     } else {
                         activateRole(Role::clock, "system.clock/main");
                     }
@@ -1324,7 +1377,10 @@ void Core::advanceInstall() {
         ++requestErrors_;
     if (installOwner_)
         installReply_ = std::move(reply);
+    const bool verifying = !install_->ready();
     install_.reset();
+    if (verifying)
+        discardInvalidTransfer(error);
     refreshCompanionDemand();
 }
 std::optional<Frame> Core::process(const Frame &request, Session &session) {
@@ -1452,6 +1508,10 @@ Frame Core::handle(const Frame &request, Session &session) {
             values["install_publishing"] = install_ && install_->publishing() ? "1" : "0";
             values["epoch_durable_writes"] = std::to_string(epochWrites_);
             values["epoch_write_errors"] = std::to_string(epochWriteErrors_);
+            values["time_source"] = trustedTimeSet_ ? "companion"
+                : rtcBootAccepted_                  ? "rtc"
+                : epoch_                            ? "checkpoint"
+                                                    : "unset";
             values["epoch_checkpoint_disabled"] =
                 epoch_ && nextEpochSave_ == UINT64_MAX ? "1" : "0";
             values["event_queue_peak"] = std::to_string(events_.peak());
@@ -1710,6 +1770,8 @@ Frame Core::handle(const Frame &request, Session &session) {
                     platform_.present(status);
             }
             error = revokePackage(id);
+            if (error == Error::ok)
+                error = clearPackageSettings(id);
             if (error != Error::ok) {
                 operationUpdate(OperationPhase::failed, 0, 0, error);
                 break;
@@ -1718,16 +1780,16 @@ Frame Core::handle(const Frame &request, Session &session) {
             if (active)
                 runtime_.stop();
             icons_.clear();
+            const auto revision = packages_.revision();
             error = packages_.remove(id);
+            if (packages_.revision() != revision)
+                forgetPackageServices(id);
             operationRemoving_ = true;
             operationOwner_ = session.id;
             operationUpdate(error == Error::ok ? OperationPhase::complete : OperationPhase::failed,
                 0, 0, error);
             if (active)
                 activateRole(Role::clock);
-            if (error == Error::ok) {
-                refreshProviders(id, true);
-            }
             break;
         }
         case Method::launch: {
@@ -1951,6 +2013,7 @@ Frame Core::handle(const Frame &request, Session &session) {
                 return g.package == id && g.permission == name && g.scope == scope;
             });
             if (it == grants_.end()) {
+                std::erase_if(grants_, [](const auto &g) { return !g.enabled; });
                 if (grants_.size() >= 128) {
                     fail(Error::quota_exceeded);
                     break;
@@ -1999,16 +2062,29 @@ Frame Core::handle(const Frame &request, Session &session) {
             }
             bool active = runtime_.manifest().id == id;
             auto component = runtime_.component().id;
-            if (active)
-                runtime_.stop();
-            error = revokePackage(id);
-            if (error != Error::ok)
+            // Publish revocation before the old object becomes visible. Keep live grants,
+            // foreground and service state intact until the reference rename succeeds.
+            bool revoked = false;
+            error = packages_.rollback(id, [&] {
+                if (std::none_of(grants_.begin(), grants_.end(),
+                        [&](const auto &grant) { return grant.package == id; }))
+                    return Error::ok;
+                const auto result = persistGrants(id);
+                revoked = result == Error::ok;
+                return result;
+            });
+            if (error != Error::ok) {
+                if (revoked && persistGrants() != Error::ok)
+                    error = Error::io_error;
                 break;
+            }
+            retirePackage(id);
             icons_.clear();
-            error = packages_.rollback(id);
+            refreshProviders(id);
             if (active) {
+                runtime_.stop();
                 if (launch(id, component) != Error::ok)
-                    activateRole(Role::clock);
+                    error = activateRole(Role::clock);
             }
             break;
         }
@@ -2044,15 +2120,24 @@ Frame Core::handle(const Frame &request, Session &session) {
                 fail(Error::invalid_argument);
                 break;
             }
-            settings_.erase("role1");
-            settings_.erase("role2");
-            settings_.erase("role3");
-            settings_.erase("role4");
-            settings_.erase("role5");
+            const auto previous = settings_;
+            for (auto role :
+                {Role::clock, Role::launcher, Role::settings, Role::theme, Role::locale})
+                settings_.erase("role" + std::to_string(unsigned(role)));
             error = persistSettings();
-            activateRole(Role::theme);
-            activateRole(Role::locale);
-            activateRole(Role::clock);
+            if (error != Error::ok) {
+                settings_ = previous;
+                break;
+            }
+            for (auto role : {Role::theme, Role::locale, Role::clock}) {
+                const auto result = activateRole(role);
+                if (error == Error::ok)
+                    error = result;
+            }
+            if (error == Error::ok) {
+                FlintRender::Scene frame;
+                error = runtime_.render(bindings(), frame);
+            }
             break;
         }
         default:

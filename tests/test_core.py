@@ -153,6 +153,15 @@ def main():
         }
         (root / "font.ttf").write_bytes(font.read_bytes())
         (root / "resources.ignit").write_bytes(compile_project(custom, root))
+        custom["version"] = 2
+        Image.new("RGB", (16, 16), (10, 80, 220)).save(root / "icon.png")
+        (root / "resources2.ignit").write_bytes(compile_project(custom, root))
+        theme = json.loads((ROOT / "system/theme.json").read_text(encoding="utf-8"))
+        theme["id"] = "demo.theme"
+        for version in (1, 2):
+            theme["version"] = version
+            theme["components"][0]["values"]["background"] = str(version) * 4
+            (root / f"theme{version}.ignit").write_bytes(compile_project(theme, root))
         bindings = {
             'id': 'test.bindings',
             'name': 'Bindings',

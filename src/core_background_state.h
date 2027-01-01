@@ -43,6 +43,7 @@ struct Core::BackgroundState {
         void reset(InstanceKey key) {
             clear();
             owner = key;
+            rejected = coalesced = 0;
         }
         void cancelFrom(InstanceKey sender) {
             auto end = std::remove_if(events.begin(), events.begin() + count, [&](const auto &e) {
@@ -79,8 +80,8 @@ struct Core::BackgroundState {
         Error loaded{Error::ok};
         bool pending{true};
     };
+    // Live slots keep stable indices. An empty package name marks a free record.
     std::array<Record, 16> records{};
-    size_t recordCount{};
     std::array<Slot, MaxBackgroundServices> slots{};
     std::array<std::unique_ptr<Shared>, 16> shared{};
     Inbox foreground;
