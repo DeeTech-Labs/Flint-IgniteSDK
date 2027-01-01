@@ -195,9 +195,25 @@ static void serviceRemoval(const fs::path &fixtures, const std::string &factory)
     h.reboot();
     CHECK(!h.rows().at(id).autostart);
 
-    // Removing a package must also clear preferences when Core cannot allocate the pool.
     CHECK(h.grant(id, "app.background.autostart") == Error::ok);
     CHECK(h.control(4, id) == Error::ok);
+    // A failed reference rename must leave the running instance, grants and policy intact.
+    CHECK(h.core->startService(id, "worker") == Error::ok);
+    const auto store = h.root / "store";
+    const auto marker = store / (id + ".removing");
+    const auto settings = fileBytes(store / "settings.bin");
+    const auto grants = fileBytes(store / "grants.bin");
+    const auto instanceBefore = h.rows().at(id).instance;
+    CHECK(fs::create_directory(marker));
+    CHECK(h.remove(id) == Error::io_error);
+    CHECK(fileBytes(store / "settings.bin") == settings);
+    CHECK(fileBytes(store / "grants.bin") == grants);
+    CHECK(h.rows().at(id).instance == instanceBefore && h.rows().at(id).autostart);
+    CHECK(fs::remove(marker));
+    h.reboot();
+    h.tick(2);
+    CHECK(h.rows().at(id).autostart && h.rows().at(id).state == ServiceState::running);
+    // Removing a package must also clear preferences when Core cannot allocate the pool.
     const auto pool = h.platform.background.memoryBytes;
     h.platform.background.memoryBytes = 1;
     h.reboot();
@@ -211,17 +227,194 @@ static void serviceRemoval(const fs::path &fixtures, const std::string &factory)
     CHECK(h.install("a") == id);
     CHECK(!h.rows().at(id).autostart);
 }
-int main(int argc, char **argv) {
-    CHECK(argc == 3); Harness h(argv[1], argv[2]);
-    serviceRemoval(h.root, h.factory);
-    // Compare page contents with their individual rows, independent of directory order.
-    Harness catalog(h.root / "page-catalog", argv[2]);
-    catalog.platform.read_only_factory = catalog.platform.system_ui = true;
+static void interruptedRemoval(const fs::path &fixtures, const std::string &factory) {
+    Harness h(fixtures / "interrupted", factory);
+    const auto store = h.root / "store";
+    const auto settings = store / "settings.bin";
+    const auto grants = store / "grants.bin";
+    const auto enable = [&](const std::string &name) {
+        const auto file = name + ".ignit";
+        fs::copy_file(fixtures / file, h.root / file);
+        const auto id = h.install(name);
+        CHECK(h.grant(id, "app.background.execute") == Error::ok);
+        CHECK(h.grant(id, "app.background.autostart") == Error::ok);
+        CHECK(h.control(4, id) == Error::ok);
+        return id;
+    };
+    const auto survivor = enable("b");
+    const auto survivorSettings = fileBytes(settings);
+    const auto survivorGrants = fileBytes(grants);
+    const auto id = enable("a");
+    const auto marker = store / (id + ".removing");
+    const auto grantsTemp = store / "grants.bin.tmp";
+    const auto bothSettings = fileBytes(settings);
+    const auto bothGrants = fileBytes(grants);
+    CHECK(fs::create_directory(grantsTemp));
+    CHECK(h.remove(id) == Error::io_error);
+    CHECK(!fs::exists(marker) && !fs::exists(store / "settings.bin.tmp"));
+    CHECK(fileBytes(settings) == bothSettings && fileBytes(grants) == bothGrants);
+    CHECK(fs::remove(grantsTemp));
+    // Fail the second publication after .ref and settings have already changed.
+    fs::rename(grants, store / "saved-grants");
+    CHECK(fs::create_directory(grants));
+    CHECK(h.remove(id) == Error::io_error);
+    CHECK(fs::is_regular_file(marker) && !h.rows().contains(id));
+    CHECK(fileBytes(settings) == survivorSettings);
+    CHECK(h.rows().at(survivor).autostart);
+    fs::copy_file(h.root / "a.ignit", h.core->packages().staging());
+    std::string installed;
+    CHECK(h.core->packages().commit(h.core->packages().staging(), installed) == Error::io_error);
+    h.core.reset();
+    {
+        Core restart(store.string(), factory, h.platform);
+        CHECK(restart.begin() == Error::io_error); // An unreadable file is not an empty one.
+        CHECK(fs::is_regular_file(marker));
+        CHECK(fs::remove(grants));
+        fs::rename(store / "saved-grants", grants);
+        CHECK(fs::create_directory(grantsTemp));
+        CHECK(restart.begin() == Error::io_error);
+        CHECK(fileBytes(settings) == survivorSettings && fileBytes(grants) == bothGrants);
+        CHECK(fs::is_regular_file(marker));
+        CHECK(fs::remove(grantsTemp));
+    }
+    h.reboot();
+    CHECK(!fs::exists(marker));
+    CHECK(fileBytes(settings) == survivorSettings && fileBytes(grants) == survivorGrants);
+    CHECK(h.install("a") == id);
+    const auto clean = h.rows().at(id);
+    CHECK(!clean.autostart && !clean.executeGranted && !clean.autostartGranted);
+    // Rebuild from the latest files for each marker. Ignore abandoned temporary snapshots.
+    CHECK(h.grant(id, "app.background.execute") == Error::ok);
+    CHECK(h.grant(id, "app.background.autostart") == Error::ok);
+    CHECK(h.control(4, id) == Error::ok);
+    const auto other = enable("busy-a");
+    h.core.reset();
+    // A conflicting live reference must be checked before touching either file.
+    const auto allSettings = fileBytes(settings);
+    const auto allGrants = fileBytes(grants);
+    fs::copy_file(store / (id + ".ref"), marker);
+    {
+        Core restart(store.string(), factory, h.platform);
+        CHECK(restart.begin() == Error::io_error);
+        CHECK(fileBytes(settings) == allSettings && fileBytes(grants) == allGrants);
+    }
+    CHECK(fs::remove(marker));
+    for (const auto &package : {id, other})
+        fs::rename(store / (package + ".ref"), store / (package + ".removing"));
+    std::ofstream(store / "settings.bin.tmp") << "obsolete";
+    std::ofstream(grantsTemp) << "obsolete";
+    // Only the second marker remains when its final data cleanup fails.
+    const auto blockedData = store / ("app-" + other + ".kv");
+    CHECK(fs::create_directory(blockedData));
+    {
+        Core restart(store.string(), factory, h.platform);
+        CHECK(restart.begin() == Error::io_error);
+        CHECK(!fs::exists(marker) && fs::is_regular_file(store / (other + ".removing")));
+        CHECK(fileBytes(settings) == survivorSettings && fileBytes(grants) == survivorGrants);
+    }
+    CHECK(fs::remove(blockedData));
+    h.reboot();
+    CHECK(fileBytes(settings) == survivorSettings && fileBytes(grants) == survivorGrants);
+    CHECK(!fs::exists(marker) && !fs::exists(store / (other + ".removing")));
+    h.tick(2);
+    const auto rows = h.rows();
+    CHECK(rows.size() == 1 && rows.at(survivor).state == ServiceState::running);
+    CHECK(rows.at(survivor).executeGranted && rows.at(survivor).autostartGranted);
+    CHECK(rows.at(survivor).autostart);
+}
+static void checkAllIndexed(const PackageManager &packages, size_t count) {
+    const auto entries = packages.list();
+    CHECK(packages.catalogIndexed());
+    CHECK(entries.size() == count);
+    for (const auto &entry : entries) {
+        Installed selected;
+        File file;
+        Package package;
+        CHECK(packages.openKnownFactory(entry.manifest.id, Role::none, selected, file, package));
+        CHECK(selected.factory && selected.path == entry.path);
+    }
+}
+static void checkFactoryIndex(Harness &catalog, const fs::path &fixtures) {
+    // Put the launcher at the tail of the actual enumeration, without relying on
+    // filenames or creation order. Swap contents only in this private copy.
+    const fs::path source = catalog.factory;
+    const auto factory = catalog.root / "full-factory";
+    fs::copy(source, factory, fs::copy_options::recursive);
+    fs::path last;
+    size_t count = 0;
+    for (const auto &entry : fs::directory_iterator(factory)) {
+        if (entry.path().extension() != ".ignit")
+            continue;
+        last = entry.path();
+        ++count;
+    }
+    CHECK(count > 0);
+    Installed provider;
+    CHECK(catalog.core->packages().locate("system.launcher", provider) == Error::ok);
+    const auto launcher = factory / fs::path(provider.path).filename();
+    if (last != launcher) {
+        fs::copy_file(source / last.filename(), launcher, fs::copy_options::overwrite_existing);
+        fs::copy_file(source / launcher.filename(), last, fs::copy_options::overwrite_existing);
+    }
+    catalog.factory = factory.string();
     catalog.reboot();
+    auto &packages = catalog.core->packages();
+    CHECK(packages.catalogIndexed());
+    checkAllIndexed(packages, count);
+
+    // Only a successful indexed open reaches the input guard and enables a retry.
+    catalog.tick();
+    FlintRender::Scene scene;
+    CHECK(catalog.core->scene(scene) == Error::ok);
+    CHECK(catalog.core->prewarmLauncherPreview([] { return true; }));
+    CHECK(catalog.core->prewarmLauncherPreview());
+
+    // A damaged indexed package invalidates both hints and the catalog revision.
+    CHECK(writeAtomic(last.string(), Bytes{0, 1, 2}));
+    {
+        Installed selected;
+        File file;
+        Package package;
+        CHECK(!packages.openKnownFactory("system.launcher", Role::launcher, selected, file, package));
+        CHECK(!packages.catalogIndexed());
+    } // Close even a rejected file before replacing it on Windows.
+
+    // Grow the real catalog to the protection limit with distinct service IDs.
+    catalog.core.reset();
+    fs::copy_file(provider.path, last, fs::copy_options::overwrite_existing);
+    constexpr size_t limit = 32;
+    for (size_t i = count; i < limit; ++i) {
+        const auto name = "page-" + std::to_string(i - count) + ".ignit";
+        fs::copy_file(fixtures / name, factory / name);
+    }
+    // The boundary exercises storage directly, without booting the UI for each size.
+    PackageManager index((catalog.root / "index-store").string(), factory.string(),
+        catalog.platform.memory, catalog.platform.capabilities, true, true, true);
+    CHECK(index.begin() == Error::ok);
+    checkAllIndexed(index, limit);
+
+    fs::copy_file(fixtures / "busy-a.ignit", factory / "extra.ignit");
+    CHECK(index.begin() == Error::ok);
+    const auto expanded = index.list();
+    CHECK(expanded.size() == limit + 1 && !index.catalogIndexed());
+    const auto &tail = expanded.back();
+    Installed selected;
+    File file;
+    Package package;
+    CHECK(!index.openKnownFactory(tail.manifest.id, Role::none, selected, file, package));
+    CHECK(index.locate(tail.manifest.id, selected) == Error::ok && selected.path == tail.path);
+    catalog.factory = source.string();
+    catalog.reboot();
+}
+static void factoryIndex(const fs::path &fixtures, const std::string &factory) {
+    // Compare page contents with their individual rows, independent of directory order.
+    Harness catalog(fixtures / "page-catalog", factory);
+    catalog.platform.read_only_factory = catalog.platform.system_ui = true;
+    checkFactoryIndex(catalog, fixtures);
     CHECK(catalog.rows().empty()); // The first install must invalidate this empty count.
     for (unsigned i = 0; i < 10; ++i) {
         const auto name = "page-" + std::to_string(i);
-        fs::copy_file(h.root / (name + ".ignit"), catalog.root / (name + ".ignit"));
+        fs::copy_file(fixtures / (name + ".ignit"), catalog.root / (name + ".ignit"));
         const auto package = catalog.install(name);
         if (i % 2 == 0)
             CHECK(catalog.grant(package, "app.background.execute") == Error::ok);
@@ -244,20 +437,36 @@ int main(int argc, char **argv) {
     // A complete service-free factory can skip package reads but must still hide
     // a user service shadowed by a factory app. A factory service needs the normal scan.
     const auto upgraded = catalog.root / "upgraded";
-    fs::create_directory(upgraded);
-    fs::copy_file(fs::path(argv[2]) / "clock.ignit", upgraded / "clock.ignit");
-    fs::copy_file(h.root / "reserved.ignit", upgraded / "app.ignit");
+    fs::copy(factory, upgraded, fs::copy_options::recursive);
+    fs::copy_file(fixtures / "reserved.ignit", upgraded / "app.ignit");
     catalog.factory = upgraded.string();
     catalog.reboot();
+    CHECK(catalog.core->packages().catalogIndexed());
+    // Make a rescan observable: losing the protected ID would expose page-0.
+    CHECK(fs::remove(upgraded / "app.ignit"));
     auto visible = catalog.rows(0, 8);
     visible.merge(catalog.rows(8, 8));
     CHECK(visible.size() == 9 && !visible.contains("test.page-0"));
     catalog.core.reset();
-    fs::copy_file(h.root / "busy-a.ignit", upgraded / "service.ignit");
+    fs::copy_file(fixtures / "reserved.ignit", upgraded / "app.ignit");
+    fs::copy_file(fixtures / "busy-a.ignit", upgraded / "service.ignit");
     catalog.reboot();
     visible = catalog.rows(0, 8);
     visible.merge(catalog.rows(8, 8));
     CHECK(visible.size() == 10 && visible.contains("test.busy-a"));
+}
+int main(int argc, char **argv) {
+    if (argc == 4 && std::string_view(argv[3]) == "--factory-index") {
+        factoryIndex(argv[1], argv[2]);
+        return 0;
+    }
+    CHECK(argc == 3); Harness h(argv[1], argv[2]);
+    // Service churn needs a working clock, but no other factory providers.
+    const auto removalFactory = h.root / "removal-factory";
+    fs::create_directory(removalFactory);
+    fs::copy_file(fs::path(h.factory) / "clock.ignit", removalFactory / "clock.ignit");
+    serviceRemoval(h.root, removalFactory.string());
+    interruptedRemoval(h.root, removalFactory.string());
     const auto a = h.install("a"), b = h.install("b");
     const auto busyA = h.install("busy-a"), busyB = h.install("busy-b");
     CHECK(h.core->launch(a, "main") == Error::ok);

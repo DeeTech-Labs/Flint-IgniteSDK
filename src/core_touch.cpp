@@ -799,6 +799,24 @@ Error Core::edgeRender(FlintRender::Scene &scene) {
     edge.shownOffset = edge.offset;
     return Error::ok;
 }
+void Core::NavigationContact::trackEditorTap(InputEvent &event) {
+    // Only the factory calendar editor uses the motion value. Preserve the full
+    // tap envelope across coalesced moves, including taps replayed from the Home
+    // band. The editor owns the button bounds, which can change within a tick.
+    constexpr int radius = 8; // Euclidean distance in calendar-edit.lua.
+    const int dx = event.x - x, dy = event.y - y;
+    if (left == UINT8_MAX || dx * dx + dy * dy > radius * radius) {
+        left = UINT8_MAX;
+        event.value = -1;
+        return;
+    }
+    left = std::max<int>(left, -dx);
+    right = std::max<int>(right, dx);
+    above = std::max<int>(above, -dy);
+    below = std::max<int>(below, dy);
+    // Four unsigned distances of at most eight pixels, one nibble each.
+    event.value = left | (right << 4) | (above << 8) | (below << 12);
+}
 Error Core::homeInput(InputEvent event) {
     if (event.generation != runtime_.generation())
         return Error::stale_handle;
@@ -808,6 +826,17 @@ Error Core::homeInput(InputEvent event) {
     if (event.kind == InputKind::focus_lost) {
         navigationContact_.reset();
         return runtime_.postInput(event);
+    }
+    if (event.pointer > 15 || event.x < -320 || event.x > 640 || event.y < -320 || event.y > 640 ||
+        event.at > uint64_t(INT64_MAX))
+        return Error::invalid_argument;
+    if (navigationContact_ && navigationContact_->pointer == event.pointer &&
+        (event.kind == InputKind::touch_move || event.kind == InputKind::touch_up) &&
+        runtime_.manifest().id == "system.calendar" && runtime_.component().id == "edit" &&
+        caller(foregroundBinding_).system) {
+        if (!navigationContact_->forwarded && event.at && event.at < navigationContact_->at)
+            return Error::invalid_argument;
+        navigationContact_->trackEditorTap(event);
     }
     // Once the app owns the contact, a second pointer cannot take over navigation.
     if (navigationContact_ && navigationContact_->forwarded) {
@@ -828,9 +857,6 @@ Error Core::homeInput(InputEvent event) {
         }
         return runtime_.postInput(event);
     }
-    if (event.pointer > 15 || event.x < -320 || event.x > 640 || event.y < -320 || event.y > 640 ||
-        event.at > uint64_t(INT64_MAX))
-        return Error::invalid_argument;
     if (!navigationContact_) {
         const auto &id = runtime_.manifest().id;
         if (event.kind != InputKind::touch_down || !(platform_.capabilities & CapTouchEvents) ||

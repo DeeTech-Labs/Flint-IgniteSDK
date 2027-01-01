@@ -1,5 +1,6 @@
 #include "core_background_state.h"
 #include "private_storage.h"
+#include <cerrno>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
@@ -20,18 +21,27 @@ static Bytes valuesBytes(const Values &values) {
     }
     return w.data;
 }
-static Values valuesRead(const std::string &path) {
-    auto data = readText(path, 8192);
-    Reader r{{reinterpret_cast<const uint8_t *>(data.data()), data.size()}};
-    Values values;
-    auto count = r.n(2);
-    if (count > 128)
-        return {};
-    for (unsigned i = 0; i < count; ++i) {
-        auto k = r.text(64), v = r.text(192);
-        values[k] = v;
+// A missing file is normal on first use. Never acknowledge a removal if the current
+// configuration could not be read completely: a subsequent boot might read it again.
+template <typename Load>
+static bool readRecords(const std::string &path, size_t limit, Load load) {
+    File file;
+    if (!file.open(path)) {
+        struct stat st{};
+        return stat(path.c_str(), &st) != 0 && errno == ENOENT;
     }
-    return r.done() ? values : Values{};
+    if (file.size < 2 || file.size > limit)
+        return false;
+    Bytes data(file.size);
+    if (!file.source().read(&file, 0, data))
+        return false;
+    Reader r{data};
+    const auto count = r.n(2);
+    if (count > 128)
+        return false;
+    for (unsigned i = 0; i < count && r.valid; ++i)
+        load(r);
+    return r.done();
 }
 static uint64_t generation(const Installed &p) {
     File file;
@@ -609,11 +619,11 @@ Error Core::persistSettings() {
         return Error::resource_exhausted;
     return writeAtomic(packages_.root() + "/settings.bin", bytes) ? Error::ok : Error::io_error;
 }
-Error Core::persistGrants(std::string_view exclude) {
+static Bytes grantsBytes(const std::vector<PermissionRecord> &grants, std::string_view exclude) {
     const auto keep = [&](const auto &g) { return g.enabled && g.package != exclude; };
     Writer w;
-    w.n(std::count_if(grants_.begin(), grants_.end(), keep), 2);
-    for (auto &g : grants_) {
+    w.n(std::count_if(grants.begin(), grants.end(), keep), 2);
+    for (const auto &g : grants) {
         if (!keep(g))
             continue;
         w.text(g.package);
@@ -625,10 +635,13 @@ Error Core::persistGrants(std::string_view exclude) {
         w.n(g.action, 8);
         w.n(g.enabled, 1);
     }
-    if (w.data.size() > 16384) {
+    return std::move(w.data);
+}
+Error Core::persistGrants(std::string_view exclude) {
+    const auto bytes = grantsBytes(grants_, exclude);
+    if (bytes.size() > 16384)
         return Error::quota_exceeded;
-    }
-    if (!writeAtomic(packages_.root() + "/grants.bin", w.data))
+    if (!writeAtomic(packages_.root() + "/grants.bin", bytes))
         return Error::io_error;
     std::erase_if(grants_, [](const auto &g) { return !g.enabled; });
     return Error::ok;
@@ -653,30 +666,58 @@ void Core::retirePackage(std::string_view id) {
     stopPackageServices(id, ServiceReason::update);
     companion_.valid = false;
 }
-Error Core::clearPackageSettings(std::string_view id) {
-    const auto previous = settings_;
+Error Core::removePackage(std::string_view id, bool recovering) {
+    // Keep the live configuration and running instances untouched until .ref is renamed.
+    auto next = settings_;
     const auto prefix = std::string(id) + "/";
-    clearPackageAutostart(id);
+    clearPackageAutostart(next, id);
     for (auto role : {Role::clock, Role::launcher, Role::settings, Role::theme, Role::locale}) {
-        const auto selected = settings_.find("role" + std::to_string(unsigned(role)));
-        if (selected == settings_.end() || !selected->second.starts_with(prefix))
-            continue;
-        settings_.erase(selected);
+        const auto selected = next.find("role" + std::to_string(unsigned(role)));
+        if (selected != next.end() && selected->second.starts_with(prefix))
+            next.erase(selected);
     }
-    bindingsDirty_ = true;
-    if (previous.size() == settings_.size())
-        return Error::ok;
-    const auto result = persistSettings();
-    if (result != Error::ok) {
-        settings_ = previous;
+    PendingWrite settings, grants;
+    if (next.size() != settings_.size()) {
+        const auto bytes = valuesBytes(next);
+        if (next.size() > 128 || bytes.size() > 8192)
+            return Error::resource_exhausted;
+        if (settings.prepare(packages_.root() + "/settings.bin", bytes) != Error::ok)
+            return Error::io_error;
+    }
+    const auto owned = [&](const auto &grant) { return grant.package == id; };
+    if (std::any_of(grants_.begin(), grants_.end(), owned)) {
+        const auto bytes = grantsBytes(grants_, id);
+        if (bytes.size() > 16384)
+            return Error::quota_exceeded;
+        if (grants.prepare(packages_.root() + "/grants.bin", bytes) != Error::ok)
+            return Error::io_error;
+    }
+    const auto committed = [&] {
+        // The marker stays until both replacements and private data cleanup succeed.
+        // Even on failure, the removed package is no longer usable in this process.
+        const auto result = settings.publish() == Error::ok ? grants.publish() : Error::io_error;
+        settings_.swap(next);
+        if (recovering) {
+            std::erase_if(grants_, owned);
+            return result;
+        }
+        retirePackage(id);
+        const bool active = runtime_.manifest().id == id;
+        if (active)
+            runtime_.stop();
+        forgetPackageServices(id);
+        icons_.clear();
+        bindingsDirty_ = true;
+        for (auto role : {Role::theme, Role::locale}) {
+            const auto key = "role" + std::to_string(unsigned(role));
+            if (next.contains(key) && !settings_.contains(key))
+                activateRole(role);
+        }
+        if (active)
+            activateRole(Role::clock);
         return result;
-    }
-    for (auto role : {Role::theme, Role::locale}) {
-        const auto key = "role" + std::to_string(unsigned(role));
-        if (previous.contains(key) && !settings_.contains(key))
-            activateRole(role);
-    }
-    return Error::ok;
+    };
+    return recovering ? committed() : packages_.remove(id, committed);
 }
 void Core::refreshProviders(std::string_view id, PreparedInstall *prepared) {
     bindingsDirty_ = true;
@@ -704,13 +745,46 @@ void Core::refreshProviders(std::string_view id, PreparedInstall *prepared) {
     }
 }
 Error Core::begin() {
-    auto error = packages_.begin();
+    bool loaded = false;
+    const auto load = [&] {
+        loaded = true;
+        settings_.clear();
+        grants_.clear();
+        const bool settings = readRecords(packages_.root() + "/settings.bin", 8192, [&](Reader &r) {
+            auto key = r.text(64);
+            settings_[key] = r.text(192);
+        });
+        if (!settings)
+            settings_.clear();
+        const bool grants = readRecords(packages_.root() + "/grants.bin", 16384, [&](Reader &r) {
+            PermissionRecord g;
+            g.package = r.text(64);
+            g.permission = r.text(80);
+            g.scope = r.text(192);
+            g.generation = r.n(8);
+            g.expires = r.n(8);
+            g.session = r.n(8);
+            g.action = r.n(8);
+            g.enabled = r.n(1);
+            if (g.enabled && !g.session && !g.action)
+                grants_.push_back(std::move(g));
+        });
+        if (!grants)
+            grants_.clear();
+        return settings && grants;
+    };
+    auto error = packages_.begin([&](std::string_view id) {
+        if (!loaded && !load())
+            return Error::io_error;
+        return removePackage(id, true);
+    });
     if (error != Error::ok)
         return error;
     if (const auto sensorsError = sensors_.begin(); sensorsError != Error::ok)
         return sensorsError;
     base_ = platform_.monotonic();
-    settings_ = valuesRead(packages_.root() + "/settings.bin");
+    if (!loaded)
+        load();
     if (!settings_.contains("utc_offset")) {
         settings_["utc_offset"] = "180";
     }
@@ -741,26 +815,6 @@ Error Core::begin() {
     }
     if (!platform_.rtc_read && epoch_ && base_ <= UINT64_MAX - 60000)
         nextEpochSave_ = base_ + 60000;
-    auto data = readText(packages_.root() + "/grants.bin", 16384);
-    Reader r{{reinterpret_cast<const uint8_t *>(data.data()), data.size()}};
-    auto count = r.n(2);
-    if (count <= 128) {
-        for (unsigned i = 0; i < count; ++i) {
-            PermissionRecord g;
-            g.package = r.text(64);
-            g.permission = r.text(80);
-            g.scope = r.text(192);
-            g.generation = r.n(8);
-            g.expires = r.n(8);
-            g.session = r.n(8);
-            g.action = r.n(8);
-            g.enabled = r.n(1);
-            if (g.enabled && !g.session && !g.action)
-                grants_.push_back(std::move(g));
-        }
-        if (!r.done())
-            grants_.clear();
-    }
     if (platform_.mute_apply)
         muteError_ = platform_.mute_apply(
             settings_.contains("audio_muted") && settings_.at("audio_muted") == "1");
@@ -2045,27 +2099,11 @@ Frame Core::handle(const Frame &request, Session &session) {
                 if (scene(status) == Error::ok)
                     platform_.present(status);
             }
-            error = revokePackage(id);
-            if (error == Error::ok)
-                error = clearPackageSettings(id);
-            if (error != Error::ok) {
-                operationUpdate(OperationPhase::failed, 0, 0, error);
-                break;
-            }
-            bool active = runtime_.manifest().id == id;
-            if (active)
-                runtime_.stop();
-            icons_.clear();
-            const auto revision = packages_.revision();
-            error = packages_.remove(id);
-            if (packages_.revision() != revision)
-                forgetPackageServices(id);
+            error = removePackage(id, false);
             operationRemoving_ = true;
             operationOwner_ = session.id;
             operationUpdate(error == Error::ok ? OperationPhase::complete : OperationPhase::failed,
                 0, 0, error);
-            if (active)
-                activateRole(Role::clock);
             break;
         }
         case Method::launch: {

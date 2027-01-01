@@ -31,6 +31,34 @@ function isIgnite(project) {
         Array.isArray(project.components) && !Object.hasOwn(project, '$schema');
 }
 
+// Older releases wrote only the URL and fileMatch. A generic project.schema.json
+// elsewhere can be a different schema, even if its file no longer exists.
+const installedSchema = /^file:\/\/[^?#]*\/deetech-labs\.flint-ignite-\d+\.\d+\.\d+(?:[-+][\w.-]+)?\/project\.schema\.json$/i;
+
+function enableProjectSchema(schemas, pattern, url) {
+    const updated = [];
+    let active = false;
+    for (const item of schemas) {
+        const matches = Array.isArray(item?.fileMatch) && item.fileMatch.includes(pattern);
+        const owned = matches && item.schema === undefined && typeof item.url === 'string' &&
+            (item.flintIgnite === true || item.url === url || installedSchema.test(item.url));
+        if (!owned) {
+            updated.push(item);
+            continue;
+        }
+        if (!active && item.url === url && item.flintIgnite === true) {
+            updated.push(item);
+            active = true;
+            continue;
+        }
+        const others = item.fileMatch.filter(match => match !== pattern);
+        if (others.length) updated.push({ ...item, fileMatch: others });
+    }
+    if (!active) updated.push({ fileMatch: [pattern], url, flintIgnite: true });
+    return updated.length === schemas.length && updated.every((entry, i) => entry === schemas[i])
+        ? schemas : updated;
+}
+
 async function readProject(file) {
     try {
         if (!(await fs.lstat(file)).isFile()) return;
@@ -191,4 +219,6 @@ function location(message, source) {
     return [0, 0];
 }
 
-module.exports = { sdk, isIgnite, readProject, nearestProject, build, preview, bitmap, location };
+module.exports = {
+    sdk, isIgnite, enableProjectSchema, readProject, nearestProject, build, preview, bitmap, location
+};

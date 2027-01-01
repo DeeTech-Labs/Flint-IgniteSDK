@@ -19,6 +19,12 @@ with tempfile.TemporaryDirectory(dir=root / "temp") as directory:
 with alternate(factory, previews) as (store, copy, output):
     subprocess.run([runner, store, copy, output, *extra], check=True, timeout=40)
 
+if app == "calendar":
+    for folder in (Path(previews), Path(previews) / "probe"):
+        with (Image.open(folder / "delete-idle.ppm") as idle,
+              Image.open(folder / "delete-returned.ppm") as returned):
+            assert not ImageChops.difference(idle, returned).getbbox()
+
 for language in ("ru", "en"):
     check_ink(previews, language + "-back-pressed", (14, 10, 52, 48), "accent", "pressed")
     if app == "calendar":

@@ -82,8 +82,12 @@ Enabling the schema and running the CLI require workspace trust.
 
 Open an Ignite `project.json` and run **Ignite: Enable Schema for Current Project**.
 The command adds an exact path mapping to `json.schemas` in folder settings.
-It points to the local schema bundled with the extension. Remove the entry to
-disable validation. Project discovery looks for string `id` and `publisher` fields
+It points to the local schema bundled with the extension. After an update, a move
+or opening a shared workspace on another computer, repeat the command for each
+project you use. It replaces stale Ignite mappings for the open file and preserves
+other schemas. To disable validation, remove the Ignite entry from `json.schemas`.
+
+Project discovery looks for string `id` and `publisher` fields
 and a `components` array. Manifests declaring `$schema` are skipped.
 
 Type
@@ -128,6 +132,10 @@ The compiler rejects a `$schema` field in `project.json`. Run `ignite build` and
 `ignite check` to verify references, unique identifiers, capability bits and byte
 limits. To test the schema, use Python `jsonschema` 4 with Draft 2020-12 support
 and run `python3 tests/test_project_schema.py` from the SDK root.
+
+Start the `ui` array with a full-screen rectangle such as
+`{"kind":"rect","w":280,"h":240}`. Omit `x` and `y` or set both to zero.
+The schema applies the `rect` field rules to this root node.
 
 [counter/project.json](../../examples/counter/project.json) is the complete buildable
 example. Root fields are `id/name/publisher/version/components`, resources and icons.

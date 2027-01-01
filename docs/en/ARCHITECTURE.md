@@ -44,9 +44,12 @@ Nominal versions and Companion framing are retained; ContractRevision is now 0x2
 
 `Platform::read_only_factory` defaults to false. Enable it only if the factory
 volume stays immutable throughout the Core's lifetime and all user catalog
-mutations go through its PackageManager. A complete scan records up to twelve
-factory IDs, paths and roles. Each launch reopens and validates the selected
-package and checks current memory. An index miss uses the ordered search.
+mutations go through its PackageManager. A successful factory scan records
+IDs, filenames and roles in directory order, up to the same 32 entries used
+for factory ID protection. Each lookup reconstructs the path from the mounted
+directory. Launch reopens and validates the selected package and checks current
+memory. A larger catalog retains ordered search on a miss and requires a factory
+scan for service queries.
 
 A successful full catalog walk records the number of service components for
 that revision. Requests past the end return immediately. Only a complete index
@@ -59,6 +62,10 @@ package and Companion wire formats are unchanged.
 Factory packages are read-only filesystem contents built with the firmware. User packages are immutable objects named by their container digest. Each user package has an atomic `.ref` and a previous-version reference. Installation uses `incoming.part`, durable block writes, a complete-file transfer digest, container/manifest/UI validation, then an atomic reference commit. Repeating a block is allowed only when its existing bytes match. Reopening the same transfer resumes at its durable offset.
 
 An interrupted install cannot become active. Startup restores a valid previous version if the current reference is malformed, the object is missing, or validation confirms corruption. Read errors and insufficient memory for the current version (for example, a boot without PSRAM) preserve both versions. Failed active updates reload the previous version. User operations cannot replace or remove factory identities.
+
+Core commits package removal by renaming `<id>.ref` to `<id>.removing`. Until then, selected roles, service autostart, permissions and running instances are unchanged. After the rename, an I/O error can mean that removal has committed and cleanup is incomplete. The marker blocks reinstallation. On startup Core retries cleanup against the current settings and permissions, retaining other packages’ choices. It deletes the marker only after saving those changes and removing private and shared data and the previous reference. If recovery fails, startup reports the error and keeps the marker for the next attempt.
+
+Core supplies the optional cleanup callbacks to `PackageManager::remove` (after the rename) and `PackageManager::begin` (once per pending removal). Low-level callers that supply their own cleanup must make it safe to repeat. A callback error leaves the marker in place. Rebuild C++ consumers with the updated header. The on-disk format is unchanged.
 
 During startup and package removal, the SDK collects unreferenced digest-named objects only after a complete directory scan and successful reference reads. If a `.ref` or an existing `.ref.previous` cannot be read, object cleanup waits for the next successful scan. Startup also removes interrupted atomic-write temporaries and retains the current transfer for resume. The production catalog visits one manifest at a time instead of retaining every inactive manifest in RAM.
 

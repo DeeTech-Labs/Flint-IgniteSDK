@@ -20,6 +20,8 @@ The week starts on Monday. Today has a highlight and an underline. A dot beside 
 2. Tap the title to replace it. Enter up to eight characters. The watch language selects the alphabet. **→** cycles through letters, digits and a hyphen. **←** erases the last character. Tap **Done** to return to the editor.
 3. Tap **Save**. The back arrow in the editor discards changes. To change a saved event, tap its row. To remove it, tap **Delete** and confirm.
 
+On the confirmation screen, sliding off **Delete** cancels the press even if you slide back before lifting your finger. Tap again to delete the event.
+
 ![Event editor](calendar-edit.png)
 ![On-watch keyboard](calendar-keys.png)
 
