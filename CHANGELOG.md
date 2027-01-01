@@ -5,6 +5,9 @@ The format follows Keep a Changelog.
 
 ## [Unreleased]
 
+### Added
+- Provide a JSON Schema for editor completion and validation of Ignite projects, with regression checks against example and system projects.
+
 ### Fixed
 - Keep Spark running when the Python Companion client reopens its built-in USB Serial/JTAG port on Linux. The client no longer pulses the reset lines during connection.
 - Keep the clock unset on RTC-equipped devices until a valid reading or synchronization arrives. Report the source in diagnostics and apply small manual brightness changes exactly.
