@@ -24,7 +24,8 @@ class GenerationTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.work = Path(self.temporary.name)
         self.sdk = self.work / "sdk"
-        for name in ["tools", "cmake", "spec", "system", "examples", "include", "factory"]:
+        # The SDK must generate packages even without a source factory directory.
+        for name in ["tools", "cmake", "spec", "system", "examples", "include"]:
             shutil.copytree(ROOT / name, self.sdk / name,
                             ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
 

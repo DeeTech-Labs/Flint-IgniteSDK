@@ -66,7 +66,7 @@ The current repository contains:
 - `cmake/` — build integration and dependencies.
 - `tests/` — contract, Core, Lua, package, and SDK integration tests.
 - `examples/` — example Ignite projects.
-- `factory/` — compiled factory Ignite packages.
+- `factory/` — instructions for generating factory packages from `system/`.
 - `system/` — source definitions for system packages.
 - `docs/ru/` — canonical Russian documentation.
 - `docs/en/` — English documentation.

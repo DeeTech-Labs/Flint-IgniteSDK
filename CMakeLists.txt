@@ -291,6 +291,8 @@ if(FLINT_PLATFORM_TESTS AND FLINT_ENABLE_LUA)
 endif()
 
 if(FLINT_PLATFORM_TESTS)
+    add_test(NAME factory_comparison COMMAND ${Python3_EXECUTABLE} -B
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_compare_factory.py)
     add_test(NAME generation_isolation COMMAND ${Python3_EXECUTABLE} -B
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_generation.py)
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/temp")
