@@ -44,9 +44,12 @@ Nominal versions and Companion framing are retained; ContractRevision is now 0x2
 
 `Platform::read_only_factory` defaults to false. Enable it only if the factory
 volume stays immutable throughout the Core's lifetime and all user catalog
-mutations go through its PackageManager. A complete scan records up to twelve
-factory IDs, paths and roles. Each launch reopens and validates the selected
-package and checks current memory. An index miss uses the ordered search.
+mutations go through its PackageManager. A successful factory scan records
+IDs, filenames and roles in directory order, up to the same 32 entries used
+for factory ID protection. Each lookup reconstructs the path from the mounted
+directory. Launch reopens and validates the selected package and checks current
+memory. A larger catalog retains ordered search on a miss and requires a factory
+scan for service queries.
 
 A successful full catalog walk records the number of service components for
 that revision. Requests past the end return immediately. Only a complete index
