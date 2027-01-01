@@ -113,10 +113,13 @@ local function refresh()
         if row <= rows then set(ui.first_row + row - 1, 'y', top + (row - 1) * step + 8) end
     end
     local slot = skip + day - 1
-    set(ui.mark, 'w', shown == current and 32 or 0)
-    if shown == current then
-        set(ui.mark, 'x', 16 + slot % 7 * 36)
-        set(ui.mark, 'y', top + slot // 7 * step - 12)
+    -- Outline today without changing the ink of the entire week.
+    for i = 0, 1 do
+        set(ui.mark+i, 'w', shown == current and 32-4*i or 0)
+        if shown == current then
+            set(ui.mark+i, 'x', 16 + slot % 7 * 36 + 2*i)
+            set(ui.mark+i, 'y', top + slot // 7 * step - 12 + 2*i)
+        end
     end
     set(ui.prev_mark, 'color', shown == 0 and 0xfff9 or 0xfffe)
     set(ui.next_mark, 'color', shown == lastMonth and 0xfff9 or 0xfffe)

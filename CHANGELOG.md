@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Keep stock Calendar dates and Calculator actions legible with alternate Ignite colours. Distinguish pending and held operations, show Timer reset and Stopwatch save presses, and name save failures in Russian.
 - Shorten the Spark watch face preview action in both languages. Preview errors still replace the action label.
 - Use touch timestamps to open the Spark watch face chooser after a 600 ms hold even when a later swipe reaches Core before a delayed tick.
 - Show inactive Timer controls at both duration limits. Use Spark theme colors and consistent press feedback in Timer, Calculator and Calendar, and align Stopwatch actions with their touch targets.

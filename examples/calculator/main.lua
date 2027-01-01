@@ -36,10 +36,12 @@ end
 
 local function highlight(node, index)
     -- Keep the op count stable so a press can repaint just the dirty region.
-    set(node, 'w', not index and 0 or index == 19 and 100 or 48)
+    -- An underline keeps the pending operator distinct from a held key.
+    local selected = node == ui.selected
+    set(node, 'w', not index and 0 or selected and 24 or index == 19 and 100 or 48)
     if index then
-        set(node, 'x', 12 + (index - 1) % 5 * 52)
-        set(node, 'y', 50 + (index - 1) // 5 * 45)
+        set(node, 'x', (selected and 24 or 12) + (index - 1) % 5 * 52)
+        set(node, 'y', (selected and 84 or 50) + (index - 1) // 5 * 45)
     end
     if node == ui.pressed then
         set(ui.equals, 'color', index == 19 and 0xfffc or 0xfffd)

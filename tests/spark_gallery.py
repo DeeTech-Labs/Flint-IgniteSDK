@@ -19,7 +19,17 @@ ROWS = (
 )
 
 
-def gallery(build):
+def controls(lang):
+    date, error = ("2", "23") if lang == "ru" else ("7", "21")
+    for row in ((f"calendar/{date}", "calculator/22", f"timer/{lang}-maximum",
+                 f"stopwatch/{lang}/failed"),
+                (f"quick/{lang}", f"alarm/{lang}-back-pressed",
+                 f"system-ui/{lang}-settings-west", f"calculator/{error}")):
+        yield row
+        yield tuple(path.replace("/", "/probe/", 1) for path in row)
+
+
+def gallery(build, rows, output):
     width, height, radius, gap = 280, 240, 43, 16
     size = (width, height)
     # The preview uses pixel centers. The clearance test uses the outermost pixel edges.
@@ -30,8 +40,8 @@ def gallery(build):
                 for px in (x, width - 1 - x):
                     for py in (y, height - 1 - y):
                         mask.putpixel((px, py), 0)
-    sheet = Image.new("RGBA", ((width + gap) * 4 + gap, (height + gap) * len(ROWS) + gap))
-    for row, names in enumerate(ROWS):
+    sheet = Image.new("RGBA", ((width + gap) * 4 + gap, (height + gap) * len(rows) + gap))
+    for row, names in enumerate(rows):
         for col, name in enumerate(names):
             group, frame = name.split("/", 1)
             source = build / f"{group}-previews" / f"{frame}.ppm"
@@ -39,7 +49,7 @@ def gallery(build):
                 if image.mode != "RGB" or image.size != size:
                     raise ValueError(f"Expected a 280x240 RGB frame in {source}")
                 sheet.paste(image, (gap + col * (width + gap), gap + row * (height + gap)), mask)
-    output = build / "spark-ui.png"
+    output = build / output
     sheet.save(output, dpi=(width * 25.4 / 32.63, height * 25.4 / 27.97))
     print(output)
 
@@ -47,4 +57,7 @@ def gallery(build):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path, help="SDK build directory after running the UI tests")
-    gallery(parser.parse_args().build)
+    build = parser.parse_args().build
+    gallery(build, ROWS, "spark-ui.png")
+    for language in ("ru", "en"):
+        gallery(build, list(controls(language)), f"controls-{language}.png")

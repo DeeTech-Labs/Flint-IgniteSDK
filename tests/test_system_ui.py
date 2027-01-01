@@ -9,6 +9,8 @@ from PIL import Image, ImageChops
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 from compile_ignite import compile_project
+from spark_colors import alternate, check_ink
+
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
     factory = root / 'factory'
@@ -45,6 +47,9 @@ with tempfile.TemporaryDirectory() as directory:
     (root / 'watchface.ignit').write_bytes(compile_project(face, ROOT / 'system'))
     subprocess.run([sys.argv[1], str(root / 'store'), str(factory), sys.argv[2],
                     str(root)], check=True)
+
+    with alternate(factory, sys.argv[2]) as (store, copy, frames):
+        subprocess.run([sys.argv[1], store, copy, frames, root], check=True)
 
     payload = {
         'id': 'test.ui-payload',
@@ -155,3 +160,6 @@ for lang in ("en", "ru"):
                 for phase in ("down", "up"):
                     with Image.open(frames / f"{name}-{phase}.ppm") as contact:
                         assert not ImageChops.difference(idle, contact).getbbox(), (name, phase)
+    check_ink(frames, lang + "-settings", (63, 10, 207, 46), "text", "background")
+    check_ink(frames, lang + "-settings-west", (157, 94, 199, 120), "muted", "background")
+    check_ink(frames, lang + "-services", (14, 10, 52, 48), "accent", "surface")

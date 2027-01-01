@@ -47,6 +47,26 @@ and bottom endpoints.
   Keep button centers above the bottom band. Test a short tap and a swipe
   separately. Press feedback needs no additional timers.
 
+### Colour in Ignite packages
+
+Authors choose which elements use the colour provider. Core resolves six
+semantic roles when preparing a scene. Literal RGB565 colours remain unchanged
+unless they coincide with the reserved role values (`0xfff9` through `0xfffe`).
+Check ink against the actual supporting surface. For example, default white
+digits can disappear on a light background.
+
+The stock Calendar outlines today and groups weekend columns on a shared
+surface. Calculator underlines the pending operation while the user enters
+the second number. Explain errors in words. Time, selection and saved data
+should remain legible when the accent changes.
+
+The [Core state comparison](controls.png) shows the stock palette in rows one
+and three. Each row below repeats those screens with a test colour provider.
+This provider is confined to tests. The checks compare opaque ink and fill
+pixels in selected regions after RGB565 conversion, targeting a contrast ratio
+of 4.5 to 1 for these pairs. Authors remain free to choose their palettes.
+Inspect antialiasing and thin strokes visually as well.
+
 ### Navigation
 
 - **Clock.** The [built-in watchface](../../system/clock.json) shows the date

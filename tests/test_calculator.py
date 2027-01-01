@@ -8,6 +8,7 @@ from pathlib import Path
 from PIL import Image, ImageChops
 
 from generated_paths import EXAMPLES_DIR, FACTORY_DIR, ROOT
+from spark_colors import alternate, check_ink
 
 sys.path.insert(0, str(ROOT / "tools"))
 from compile_ignite import compile_project, scene
@@ -149,3 +150,13 @@ with Image.open(PREVIEWS / "0.ppm") as idle:
             half = 50 if key == "=" else 24
             assert bounds == (x - half, y - 20, x + half, y + 21), (key, bounds)
 print(f"Calculator: {len(expected)} display checks and {len(centers)} touch targets passed")
+
+with alternate(FACTORY_DIR, PREVIEWS) as (store, factory, output):
+    subprocess.run([DRIVER, store, factory, PACKAGE, output], input="\n".join(commands) + "\n",
+                   stdout=subprocess.PIPE, encoding="utf-8", timeout=20, check=True)
+for frame in ("21", "23"):
+    check_ink(PREVIEWS, frame, (8, 4, 272, 42), "accent", "background")
+check_ink(PREVIEWS, "0", (168, 50, 216, 91), "accent", "surface")
+check_ink(PREVIEWS, "4", (168, 50, 216, 91), "accent", "pressed")
+check_ink(PREVIEWS, "19", (168, 185, 268, 226), "text", "pressed")
+check_ink(PREVIEWS, "22", (176, 129, 208, 133), "accent", "surface")
