@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Reject theme and locale values that exceed the runtime entry, byte or section limits during package compilation.
 - Shorten the Spark watch face preview action in both languages. Preview errors still replace the action label.
 - Use touch timestamps to open the Spark watch face chooser after a 600 ms hold even when a later swipe reaches Core before a delayed tick.
 - Show inactive Timer controls at both duration limits. Use Spark theme colors and consistent press feedback in Timer, Calculator and Calendar, and align Stopwatch actions with their touch targets.
@@ -78,6 +79,7 @@ The format follows Keep a Changelog.
 - Regression coverage for malformed images, clipping, theme/cache invalidation, large catalogs, touch and generation isolation.
 
 ### Changed
+- Group installed watch faces in one Watch faces app. Open it from Apps or hold the current face. Installing another face no longer adds a separate launcher tile. Rebuild the factory partition alongside Core.
 - Project builds now write only the package, preventing image previews from overwriting unrelated files. Remove `resources[].preview` from `project.json` and use [`flim.py --preview`](docs/en/FLIM.md) separately. The compiler and editor schema reject the removed field.
 - Breaking change for simulator users with persistent storage. `ignite run` and `ignite-run` create a dedicated `.ignite-simulator` directory under the selected storage path. Existing files at the parent level are left untouched. Start a new simulation to initialize fresh state. See [simulator storage](docs/en/SDK.md).
 - Shorten the slide from Clock to Apps and request frames every 18 ms during settling. Reuse up to 8 KiB of locally compiled launcher code from the idle preview and buffer factory reads. Each opening still validates the package and starts a fresh Lua VM.

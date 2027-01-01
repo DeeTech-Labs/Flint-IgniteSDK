@@ -39,6 +39,45 @@ class ProjectSchemaTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.validator.validate(read(path))
 
+    def test_values_limits(self):
+        pairs = {str(i): "" for i in range(64)}
+        for name in ("theme", "locale-ru"):
+            project = read(f"system/{name}.json")
+            component = project["components"][0]
+            for values in ({}, pairs, {"k" * 64: "x" * 192}, {"я" * 32: "Ю" * 96}):
+                with self.subTest(name=name, valid=values):
+                    component["values"] = values
+                    self.validator.validate(project)
+                    compile_ignite.compile_project(project, ROOT / "system")
+            for values in (pairs | {"extra": ""}, {"": "text"}, {"k" * 65: ""},
+                           {"key": "x" * 193}, {"key": 1}, {"key": "a\0b"}, []):
+                with self.subTest(name=name, invalid=values):
+                    component["values"] = values
+                    self.assertFalse(self.validator.is_valid(project))
+                    with self.assertRaises(ValueError):
+                        compile_ignite.compile_project(project, ROOT / "system")
+
+            # JSON Schema measures code points. The binary reader limits UTF-8 bytes.
+            for values, limit in (({"я" * 32 + "!": ""}, 64), ({"key": "Ю" * 96 + "!"}, 192)):
+                with self.subTest(name=name, limit=limit):
+                    component["values"] = values
+                    with self.assertRaisesRegex(ValueError, f"{limit} UTF-8 bytes"):
+                        compile_ignite.compile_project(project, ROOT / "system")
+
+    def test_values_section_includes_count_and_length_prefixes(self):
+        # 2-byte count + 20 * (2 + 2 + 2 + 192) + (2 + 2 + 2 + 128) = 4096.
+        for name in ("theme", "locale-ru"):
+            with self.subTest(name=name):
+                project = read(f"system/{name}.json")
+                values = {f"{i:02}": "я" * 96 for i in range(20)}
+                values["20"] = "Ю" * 64
+                project["components"][0]["values"] = values
+                self.validator.validate(project)
+                compile_ignite.compile_project(project, ROOT / "system")
+                values["20"] += "!"
+                with self.assertRaisesRegex(ValueError, "4096 bytes"):
+                    compile_ignite.compile_project(project, ROOT / "system")
+
     def test_invalid_projects(self):
         project = read("examples/counter/project.json")
         component = project["components"][0]

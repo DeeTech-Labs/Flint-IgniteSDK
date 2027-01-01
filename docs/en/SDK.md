@@ -88,6 +88,8 @@ directory with the factory theme and both locales.
 
 ## Package contents and CI limits
 
+A theme or locale component can provide up to 64 entries in `values`. Each key must contain 1–64 UTF-8 bytes and each value 0–192 bytes. The complete encoded section, including the count and length fields, must fit in 4096 bytes. The compiler enforces byte limits after encoding.
+
 Run `ignite inspect` to validate a snapshot with `ignite-check` and read the index after validation succeeds. The installed CLI finds the validator next to the script. In a checkout, specify its path with `--validator`. Lua packages require a Lua-enabled validator.
 
 ```sh

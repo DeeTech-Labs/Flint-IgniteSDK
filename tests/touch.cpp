@@ -460,7 +460,8 @@ int main(int argc, char **argv) {
         return true;
     });
     CHECK(settingsIndex != UINT32_MAX);
-    CHECK(core.postInput({InputKind::rotate, int32_t(settingsIndex), core.runtime().generation()}) == Error::ok);
+    CHECK(core.postInput({InputKind::rotate, int32_t(settingsIndex),
+              core.runtime().generation()}) == Error::ok);
     core.tick();
     frames(20);
     FlintRender::Scene apps;

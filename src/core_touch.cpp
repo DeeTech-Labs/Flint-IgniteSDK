@@ -43,25 +43,25 @@ void Core::closeChooser() {
     bindingsDirty_ = true;
     events_.post({4, 0, runtime_.generation()});
 }
-Error Core::chooserWidget() {
+Error Core::loadChooserApp() {
     auto &c = *chooser_;
     c.preview = false;
     c.view.stop();
-    Installed clock;
+    Installed app;
     File file;
     Package package;
-    auto error = packages_.locate("system.clock", clock, file, package);
+    auto error = packages_.locate("system.watchfaces", app, file, package);
     if (error != Error::ok)
         return error;
-    if (!clock.factory ||
-        !std::any_of(clock.manifest.components.begin(), clock.manifest.components.end(),
+    if (!app.factory ||
+        !std::any_of(app.manifest.components.begin(), app.manifest.components.end(),
             [](const auto &component) {
-                return component.type == Component::widget && component.id == "chooser" &&
+                return component.type == Component::app && component.id == "main" &&
                     !component.logicSection;
             }))
         return Error::source_unavailable;
-    return c.view.launchValidated(file, package, std::move(clock.manifest), "chooser",
-        platform_.memory, platform_.capabilities);
+    return c.view.launchValidated(
+        file, package, std::move(app.manifest), "main", platform_.memory, platform_.capabilities);
 }
 bool Core::chooserPage(size_t index) {
     auto &c = *chooser_;
@@ -111,6 +111,10 @@ bool Core::chooserPage(size_t index) {
     return true;
 }
 Error Core::openChooser() {
+    if (!(platform_.capabilities & CapTouchEvents))
+        return Error::not_supported;
+    if (presentation_ || runtime_.state() != State::active)
+        return Error::invalid_state;
     navigationContact_.reset();
     launcherPreview_.reset();
     if (platform_.available_memory &&
@@ -126,7 +130,7 @@ Error Core::openChooser() {
     const auto saved = settings_.find("role1");
     if (saved != settings_.end())
         c.current = saved->second;
-    auto error = chooserWidget();
+    auto error = loadChooserApp();
     if (error == Error::ok && !chooserPage(SIZE_MAX))
         error = Error::source_unavailable;
     if (error != Error::ok)
@@ -194,7 +198,7 @@ Error Core::chooserInput(InputEvent event) {
     navigationContact_.reset();
     c.dirty = true;
     if (c.preview) {
-        if (tap && chooserWidget() != Error::ok)
+        if (tap && loadChooserApp() != Error::ok)
             closeChooser();
         return Error::ok;
     }
@@ -220,7 +224,7 @@ Error Core::chooserInput(InputEvent event) {
     case FaceAction::preview:
         c.error = previewClock();
         c.preview = c.error == Error::ok;
-        if (!c.preview && chooserWidget() != Error::ok)
+        if (!c.preview && loadChooserApp() != Error::ok)
             closeChooser();
         return Error::ok;
     case FaceAction::apply: {
@@ -264,7 +268,7 @@ Error Core::chooserRender(FlintRender::Scene &scene) {
         c.error = c.view.render(values, scene);
         if (c.error == Error::ok)
             return Error::ok;
-        if (chooserWidget() != Error::ok) {
+        if (loadChooserApp() != Error::ok) {
             closeChooser();
             return runtime_.render(bindings(), scene);
         }

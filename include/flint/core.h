@@ -288,7 +288,7 @@ class Core {
     uint64_t clockHoldDeadline() const;
     Error openChooser();
     bool chooserPage(size_t index);
-    Error chooserWidget();
+    Error loadChooserApp();
     Error chooserInput(InputEvent event);
     void closeChooser();
     bool chooserValid() const;

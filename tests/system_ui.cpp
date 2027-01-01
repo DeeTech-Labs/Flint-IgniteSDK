@@ -35,6 +35,8 @@ static int menuFrame(Core &core, int count, int first, const std::filesystem::pa
     CHECK(core.runtime().manifest().id == "system.launcher");
     FlintRender::Scene scene;
     CHECK(core.scene(scene) == Error::ok && scene.valid);
+    const std::string_view content(reinterpret_cast<const char *>(scene.data), scene.used);
+    CHECK(content.find("Dial") == std::string_view::npos);
     int cards = 0, icons = 0, labels = 0, scrollbars = 0;
     const int columns = count <= 2 ? 1 : 2;
     const auto wide = [&](int i) { return columns == 1 || (count % 2 && first + i == count - 1); };
@@ -66,7 +68,7 @@ static int menuFrame(Core &core, int count, int first, const std::filesystem::pa
             CHECK(op.y == 61 + 86 * (icons / columns) && op.w == 48 && op.h == 48);
             ++icons;
         }
-        if (op.kind == FlintRender::Text && op.y >= 56) {
+        if (count && op.kind == FlintRender::Text && op.y >= 56) {
             const auto bounds = FlintRender::bounds(scene, op);
             const int x = 12 + 132 * (labels % columns), y = 56 + 86 * (labels / columns);
             const int width = wide(labels) ? 256 : 124;
@@ -84,7 +86,7 @@ static int menuFrame(Core &core, int count, int first, const std::filesystem::pa
 }
 
 static int checkMenu(Core &core, uint64_t &now, const std::filesystem::path &examples,
-    const std::filesystem::path &output) {
+    const std::filesystem::path &output, int firstCount, int lastCount) {
     const auto input = [&](InputKind kind, int x = 0, int y = 0, int value = 0) {
         now += 24;
         const auto result = core.postInput(
@@ -92,30 +94,40 @@ static int checkMenu(Core &core, uint64_t &now, const std::filesystem::path &exa
         core.tick();
         return result == Error::ok && core.lastLogicError() == Error::ok;
     };
+    const auto install = [&](const char *file) {
+        std::filesystem::copy_file(examples / file, core.packages().staging());
+        std::string id;
+        return core.packages().commit(core.packages().staging(), id) == Error::ok;
+    };
+    CHECK(install("watchface.ignit"));
     CHECK(core.launch("system.launcher", "main") == Error::ok);
-    constexpr const char *fixtures[] = {"pc-monitor.ignit", "counter.ignit", "watchface.ignit"};
-    const int firstCount = examples.empty() ? 1 : 2, lastCount = examples.empty() ? 1 : 5;
+    constexpr const char *fixtures[] = {"pc-monitor.ignit", "counter.ignit", "mixed.ignit"};
     for (int count = firstCount; count <= lastCount; ++count) {
         if (count == 4)
             CHECK(input(InputKind::focus_lost));
-        if (count > 2) {
-            const auto source = examples / fixtures[count - 3];
-            std::filesystem::copy_file(source, core.packages().staging());
-            std::string id;
-            CHECK(core.packages().commit(core.packages().staging(), id) == Error::ok);
-        }
+        if (count > 2 && count <= 5)
+            CHECK(install(fixtures[count - 3]));
         // Both factory enumeration and user reference order are filesystem-dependent.
         std::vector<std::string> apps;
-        core.packages().visit([&](const Installed &installed) {
-            for (const auto &component : installed.manifest.components)
-                if (launcherApp(installed, component))
-                    apps.push_back(installed.manifest.id);
-            return true;
-        });
+        unsigned userFaces = 0;
+        for (const auto &installed : core.packages().list()) {
+            for (const auto &component : installed.manifest.components) {
+                const bool listed = launcherApp(installed, component);
+                if (!installed.factory && component.type == Component::watchface) {
+                    ++userFaces;
+                    CHECK(!listed);
+                }
+                if (listed) {
+                    CHECK(component.type == Component::app);
+                    apps.push_back(installed.manifest.id + "/" + component.id);
+                }
+            }
+        }
+        CHECK(userFaces == (count == 5 ? 2u : 1u));
         CHECK(int(apps.size()) == count);
-        CHECK(std::find(apps.begin(), apps.end(), "system.clock") == apps.end());
-        if (count == 5)
-            CHECK(std::find(apps.begin(), apps.end(), "test.watchface") != apps.end());
+        const auto active = [&] {
+            return core.runtime().manifest().id + "/" + core.runtime().component().id;
+        };
         if (count == 1) {
             CHECK(input(InputKind::touch_down, 220, 185));
             CHECK(input(InputKind::touch_up, 220, 185));
@@ -124,7 +136,7 @@ static int checkMenu(Core &core, uint64_t &now, const std::filesystem::path &exa
             // The first down can precede Core's initial catalog notification.
             CHECK(input(InputKind::touch_down, 220, 92));
             CHECK(input(InputKind::touch_up, 220, 92));
-            CHECK(core.runtime().manifest().id == apps.front());
+            CHECK(active() == apps.front());
             CHECK(core.launch("system.launcher", "main") == Error::ok);
         }
         now += 24;
@@ -134,11 +146,32 @@ static int checkMenu(Core &core, uint64_t &now, const std::filesystem::path &exa
             CHECK(input(InputKind::focus_gained));
         const auto name = "ru-apps-" + std::to_string(count);
         CHECK(menuFrame(core, count, 0, output / (name + ".ppm")) == 0);
+        if (count == 0) {
+            CHECK(input(InputKind::touch_down, 100, 92));
+            CHECK(input(InputKind::touch_up, 100, 92));
+            CHECK(core.runtime().manifest().id == "system.launcher");
+            continue;
+        }
+        if (count == 120) {
+            CHECK(input(InputKind::rotate, 0, 0, count - 1));
+            CHECK(menuFrame(core, count, count - 4, output / (name + "-rotate.ppm")) == 0);
+            CHECK(input(InputKind::press) && input(InputKind::release));
+            CHECK(active() == apps.back());
+            continue;
+        }
+        if (count == 5) {
+            const auto mixed = std::find(apps.begin(), apps.end(), "test.mixed/tool");
+            CHECK(mixed != apps.end());
+            CHECK(input(InputKind::rotate, 0, 0, int(mixed - apps.begin())));
+            CHECK(input(InputKind::press) && input(InputKind::release));
+            CHECK(active() == "test.mixed/tool");
+            CHECK(core.launch("system.launcher", "main") == Error::ok);
+        }
         if (count == 3) {
             // The right half of the first row now opens the second tile.
             CHECK(input(InputKind::touch_down, 220, 92));
             CHECK(input(InputKind::touch_up, 220, 92));
-            CHECK(core.runtime().manifest().id == apps[1]);
+            CHECK(active() == apps[1]);
             CHECK(core.launch("system.launcher", "main") == Error::ok);
         }
         CHECK(input(InputKind::touch_down, 220, 185));
@@ -160,14 +193,14 @@ static int checkMenu(Core &core, uint64_t &now, const std::filesystem::path &exa
         // The last card covers both columns for small menus and odd counts.
         CHECK(input(InputKind::touch_down, 220, lastY));
         CHECK(input(InputKind::touch_up, 220, lastY));
-        CHECK(core.runtime().manifest().id == apps.back());
+        CHECK(active() == apps.back());
         CHECK(core.launch("system.launcher", "main") == Error::ok);
         for (int i = 1; i < count; ++i)
             CHECK(input(InputKind::rotate, 0, 0, 1));
         CHECK(menuFrame(core, count, first, output / (name + "-rotate.ppm")) == 0);
         CHECK(input(InputKind::press));
         CHECK(input(InputKind::release));
-        CHECK(core.runtime().manifest().id == apps.back());
+        CHECK(active() == apps.back());
         CHECK(core.launch("system.launcher", "main") == Error::ok);
     }
     return 0;
@@ -195,7 +228,11 @@ int main(int argc, char **argv) {
         Reader reader{frame.payload};
         return Error(reader.n(2));
     };
-    std::filesystem::create_directories(argv[3]);
+    const auto output = std::filesystem::path(argv[3]);
+    const auto fixtures = std::filesystem::path(argv[1]).parent_path();
+    std::filesystem::create_directories(output);
+    if (output.filename() == "large")
+        return checkMenu(core, now, fixtures, output.parent_path(), 120, 120);
     for (const auto locale : {"en", "ru"}) {
         Writer selection;
         selection.n(unsigned(Role::locale), 1);
@@ -324,8 +361,10 @@ int main(int argc, char **argv) {
         }
     }
     if (argc == 5)
-        CHECK(checkMenu(core, now, argv[4], argv[3]) == 0);
-    else if (std::filesystem::path(argv[3]).filename() == "single")
-        CHECK(checkMenu(core, now, {}, std::filesystem::path(argv[3]).parent_path()) == 0);
+        CHECK(checkMenu(core, now, argv[4], output, 2, 5) == 0);
+    else if (output.filename() == "single" || output.filename() == "empty") {
+        const int count = output.filename() == "single" ? 1 : 0;
+        CHECK(checkMenu(core, now, fixtures, output.parent_path(), count, count) == 0);
+    }
     std::cout << "System UI: safe geometry, localized bindings and raster previews passed\n";
 }
