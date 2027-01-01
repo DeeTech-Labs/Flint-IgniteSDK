@@ -6,20 +6,25 @@ import tempfile
 from pathlib import Path
 
 from PIL import Image, ImageChops
-ROOT = Path(__file__).resolve().parents[1]
+
+from generated_paths import EXAMPLES_DIR, FACTORY_DIR, ROOT
+
 sys.path.insert(0, str(ROOT / 'tools'))
 from compile_ignite import compile_project
+from spark_colors import alternate, check_ink, rgb
+from flim import encode
+
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
     factory = root / 'factory'
     factory.mkdir()
     for source in (ROOT / 'system').glob('*.json'):
-        # This fixture exercises exactly two factory tiles before adding user apps.
-        if source.stem in ('alarms', 'timer'):
+        # This fixture exercises exactly two factory rows before adding user apps.
+        if source.stem in ('alarms', 'watchfaces', 'timer'):
             continue
         (factory / (source.stem + '.ignit')).write_bytes(compile_project(
             json.loads(source.read_text(encoding='utf-8')), source.parent))
-    # Two example apps and an installed watchface exercise the user catalog.
+    # Two example apps, a standalone watchface and a mixed package exercise the catalog.
     # The short titles and bundled icons are test fixtures only.
     for example, title, icon in (
             ('pc-monitor', 'Монитор', ROOT / 'examples/icons/main.png'),
@@ -34,17 +39,29 @@ with tempfile.TemporaryDirectory() as directory:
                                  'representation': 'INDEX8'}]
         project['components'][0]['capabilities'] |= 2
         (root / f'{example}.ignit').write_bytes(compile_project(project, fixture))
-    face = json.loads((ROOT / 'system/clock.json').read_text(encoding='utf-8'))
-    face.update(id='test.watchface', name='Циферблат', publisher='tests')
-    ui = face['components'][0]['ui']
-    # User watchfaces use the public time binding independently of the factory seconds option.
-    ui[:] = [node for node in ui if node.get('text') != '${clock.seconds}']
-    for node in ui:
-        if node.get('text') == '${clock.minutes}':
-            node['text'] = '${time.read}'
-    (root / 'watchface.ignit').write_bytes(compile_project(face, ROOT / 'system'))
+    face = {
+        'id': 'main', 'type': 'watchface', 'role': 'clock', 'capabilities': 1,
+        'permissions': ['ui.render', 'time.read'],
+        'budget': {'internal': 16384, 'external': 0, 'instructions': 4096},
+        'ui': [{'kind': 'rect', 'w': 280, 'h': 240, 'color': '#102030'},
+               {'kind': 'text', 'x': 60, 'y': 120, 'text': '${time.read}', 'color': '#ffffff'}],
+    }
+    tool = {
+        'id': 'tool', 'type': 'app', 'capabilities': 1, 'permissions': ['ui.render'],
+        'budget': {'internal': 16384, 'external': 0, 'instructions': 4096},
+        'ui': [{'kind': 'rect', 'w': 280, 'h': 240, 'color': '#102030'}],
+    }
+    # The first component is intentionally not the launch target of the mixed package.
+    for package, title, components in (
+            ('watchface', 'Dial', [face]), ('mixed', 'Tools', [face, tool])):
+        project = {'id': 'test.' + package, 'name': title, 'publisher': 'tests',
+                   'version': 1, 'components': components}
+        (root / f'{package}.ignit').write_bytes(compile_project(project, root))
     subprocess.run([sys.argv[1], str(root / 'store'), str(factory), sys.argv[2],
                     str(root)], check=True)
+
+    with alternate(factory, sys.argv[2]) as (store, copy, frames):
+        subprocess.run([sys.argv[1], store, copy, frames, root], check=True)
 
     payload = {
         'id': 'test.ui-payload',
@@ -125,23 +142,143 @@ with tempfile.TemporaryDirectory() as directory:
     empty = root / 'empty-factory'
     empty.mkdir()
     for source in (ROOT / 'system').glob('*.json'):
-        if source.stem in ('settings', 'services', 'alarms', 'timer'):
+        if source.stem in ('settings', 'services', 'alarms', 'watchfaces', 'timer'):
             continue
         project = json.loads(source.read_text(encoding='utf-8'))
         (empty / (source.stem + '.ignit')).write_bytes(compile_project(project, source.parent))
     subprocess.run([sys.argv[1], str(root / 'empty-store'), str(empty),
                     str(Path(sys.argv[2]) / 'empty')], check=True)
+    # Keep all 120 app rows independent of the factory app set and hidden watchfaces.
+    large = root / 'large-factory'
+    shutil.copytree(empty, large)
+    for index in range(120):
+        project = {'id': f'test.large-{index}', 'name': f'App {index}', 'publisher': 'tests',
+                   'version': 1, 'components': [tool]}
+        (large / f'large-{index}.ignit').write_bytes(compile_project(project, root))
+    subprocess.run([sys.argv[1], str(root / 'large-store'), str(large),
+                    str(Path(sys.argv[2]) / 'large')], check=True)
     shutil.copyfile(factory / 'settings.ignit', empty / 'settings.ignit')
     subprocess.run([sys.argv[1], str(root / 'single-store'), str(empty),
                     str(Path(sys.argv[2]) / 'single')], check=True)
 
-# Check rendered header pixels separately from touch targets exercised by the C++ drivers.
+# Settings and Services retain the shared Back button. Apps has no header.
 frames = Path(sys.argv[2])
-with Image.open(frames / "en-launcher.ppm") as launcher:
-    back = launcher.crop((0, 0, 58, 56))
+with Image.open(frames / "en-settings.ppm") as settings:
+    back = settings.crop((0, 0, 58, 56))
     field = Image.new("RGB", back.size, back.getpixel((0, 0)))
     assert ImageChops.difference(back, field).getbbox() == (14, 10, 52, 48)
     for lang in ("en", "ru"):
-        for screen in ("launcher", "settings", "services"):
+        for screen in ("settings", "services"):
             with Image.open(frames / f"{lang}-{screen}.ppm") as frame:
                 assert frame.crop((0, 0, 58, 56)).tobytes() == back.tobytes(), (lang, screen)
+
+for lang in ("en", "ru"):
+    with Image.open(frames / f"{lang}-settings.ppm") as enabled:
+        for zone, x in (("west", 178), ("east", 228)):
+            name = f"{lang}-settings-{zone}"
+            with Image.open(frames / f"{name}.ppm") as idle:
+                assert idle.getpixel((x, 107)) != enabled.getpixel((x, 107)), name
+                for phase in ("down", "up"):
+                    with Image.open(frames / f"{name}-{phase}.ppm") as contact:
+                        assert not ImageChops.difference(idle, contact).getbbox(), (name, phase)
+    check_ink(frames, lang + "-settings", (63, 10, 207, 46), "text", "background")
+    check_ink(frames, lang + "-settings-west", (157, 94, 199, 120), "muted", "background")
+    check_ink(frames, lang + "-services", (14, 10, 52, 48), "accent", "surface")
+
+
+def expected_icon(path, themed, palette):
+    # Reproduce FLIM alpha compositing in the 5/6/5 channels before PPM expansion.
+    def channels(value):
+        n = int(palette[value], 16)
+        return n >> 11, (n >> 5) & 63, n & 31
+
+    paper, ink = channels("background"), channels("accent")
+    with Image.open(path) as source:
+        assert source.size == (48, 48)
+        _, image = encode(source, "A4", "alpha") if themed else encode(source, "INDEX8")
+    pixels = bytearray()
+    for r, g, b, alpha in image.getdata():
+        front = ink if themed else (r >> 3, g >> 2, b >> 3)
+        for fg, bg, maximum in zip(front, paper, (31, 63, 31)):
+            channel = (fg * alpha + bg * (255 - alpha) + 127) // 255
+            pixels.append(channel * 255 // maximum)
+    return bytes(pixels)
+
+
+def check_icons(frame, expected, background, labels):
+    # Filesystem order varies. Require four distinct full 48x48 icons per viewport.
+    pending = expected.copy()
+    rows = {}
+    with Image.open(frame) as image:
+        # All space outside icons, labels, dividers and scrollbar is plain background.
+        blank = Image.new("RGB", image.size, background)
+        content = image.copy()
+        for row in range(4):
+            y = 8 + 56 * row
+            icon = (24, y + 4, 72, y + 52)
+            pixels = image.crop(icon).tobytes()
+            assert pixels in pending, (frame, row, list(pending.values()))
+            rows[pending.pop(pixels)] = y
+            content.paste(background, icon)
+            label = (84, y + 12, 248, y + 44)
+            assert ImageChops.difference(image.crop(label), blank.crop(label)).getbbox(), (frame, row)
+            # The same label can recur in the overlapping view only for the same icon.
+            rendered = image.crop(label).tobytes()
+            assert labels.setdefault(rendered, pixels) == pixels, (frame, row)
+            content.paste(background, label)
+            content.paste(background, (84, y + 55, 252, y + 56))
+        content.paste(background, (269, 43, 272, 197))
+        assert not ImageChops.difference(content, blank).getbbox(), frame
+    return rows
+
+
+# Five factory rows plus four installed apps. Installing all eight faces must
+# not add rows. Only the system.watchfaces app uses the stock clock glyph.
+with tempfile.TemporaryDirectory(dir=ROOT / "temp") as work:
+    directory = Path(work)
+    catalog = directory / "factory"
+    shutil.copytree(FACTORY_DIR, catalog)
+    install = directory / "install"
+    install.mkdir()
+    apps = ("calendar", "calculator", "timer", "stopwatch")
+    faces = sorted(EXAMPLES_DIR.glob("face-*/sample.ignit"))
+    assert len(faces) == 8
+    for package in faces + [EXAMPLES_DIR / name / "sample.ignit" for name in apps]:
+        shutil.copyfile(package, install / (package.parent.name + ".ignit"))
+    theme = json.loads((ROOT / "system/theme.json").read_text(encoding="utf-8"))
+    palette = theme["components"][0]["values"]
+    for mode in ("themed", "normal"):
+        palette["icons"] = mode
+        (catalog / "theme.ignit").write_bytes(compile_project(theme, directory))
+        themed = mode == "themed"
+        output = frames / mode / "catalog"
+        subprocess.run([sys.argv[1], directory / mode, catalog, output, install], check=True)
+        sections = ("clock", "settings", "services", "alarms", "timer")
+        suffix = "-mask.png" if themed else ".png"
+        stock = {expected_icon(ROOT / "system/assets" / (name + suffix), themed, palette): name
+                 for name in sections}
+        artwork = "mask.png" if themed else "icon.png"
+        installed = {expected_icon(ROOT / "examples" / name / artwork, themed, palette): name
+                     for name in apps}
+        assert len(stock) == 5 and len(installed) == 4
+        assert stock.keys().isdisjoint(installed)
+        for language in ("ru", "en"):
+            home = output / f"{language}-sections.ppm"
+            background = rgb(palette["background"])
+            labels = {}
+            rows = check_icons(home, stock, background, labels)
+            shifted = output / f"{language}-sections-last.ppm"
+            more = check_icons(shifted, stock, background, labels)
+            assert list(rows)[1:] == list(more)[:-1]
+            assert rows.keys() | more.keys() == set(sections)
+            user = check_icons(output / f"{language}-apps.ppm", installed, background, labels)
+            assert user.keys() == set(apps) and len(labels) == 9
+            if "clock" not in rows:
+                home, rows = shifted, more
+            # Only the chooser row reacts to contact. Cancellation restores every pixel.
+            with Image.open(home) as idle, Image.open(output / f"{language}-pressed.ppm") as down:
+                bounds = ImageChops.difference(idle, down).getbbox()
+                y = rows["clock"]
+                assert bounds and y <= bounds[1] < bounds[3] <= y + 56, (home, y, bounds)
+                with Image.open(output / f"{language}-cancelled.ppm") as cancelled:
+                    assert not ImageChops.difference(idle, cancelled).getbbox(), home

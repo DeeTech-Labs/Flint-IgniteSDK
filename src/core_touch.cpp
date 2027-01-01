@@ -43,25 +43,25 @@ void Core::closeChooser() {
     bindingsDirty_ = true;
     events_.post({4, 0, runtime_.generation()});
 }
-Error Core::chooserWidget() {
+Error Core::loadChooserApp() {
     auto &c = *chooser_;
     c.preview = false;
     c.view.stop();
-    Installed clock;
+    Installed app;
     File file;
     Package package;
-    auto error = packages_.locate("system.clock", clock, file, package);
+    auto error = packages_.locate("system.watchfaces", app, file, package);
     if (error != Error::ok)
         return error;
-    if (!clock.factory ||
-        !std::any_of(clock.manifest.components.begin(), clock.manifest.components.end(),
+    if (!app.factory ||
+        !std::any_of(app.manifest.components.begin(), app.manifest.components.end(),
             [](const auto &component) {
-                return component.type == Component::widget && component.id == "chooser" &&
+                return component.type == Component::app && component.id == "main" &&
                     !component.logicSection;
             }))
         return Error::source_unavailable;
-    return c.view.launchValidated(file, package, std::move(clock.manifest), "chooser",
-        platform_.memory, platform_.capabilities);
+    return c.view.launchValidated(
+        file, package, std::move(app.manifest), "main", platform_.memory, platform_.capabilities);
 }
 bool Core::chooserPage(size_t index) {
     auto &c = *chooser_;
@@ -111,6 +111,10 @@ bool Core::chooserPage(size_t index) {
     return true;
 }
 Error Core::openChooser() {
+    if (!(platform_.capabilities & CapTouchEvents))
+        return Error::not_supported;
+    if (presentation_ || runtime_.state() != State::active)
+        return Error::invalid_state;
     navigationContact_.reset();
     launcherPreview_.reset();
     if (platform_.available_memory &&
@@ -126,7 +130,7 @@ Error Core::openChooser() {
     const auto saved = settings_.find("role1");
     if (saved != settings_.end())
         c.current = saved->second;
-    auto error = chooserWidget();
+    auto error = loadChooserApp();
     if (error == Error::ok && !chooserPage(SIZE_MAX))
         error = Error::source_unavailable;
     if (error != Error::ok)
@@ -194,7 +198,7 @@ Error Core::chooserInput(InputEvent event) {
     navigationContact_.reset();
     c.dirty = true;
     if (c.preview) {
-        if (tap && chooserWidget() != Error::ok)
+        if (tap && loadChooserApp() != Error::ok)
             closeChooser();
         return Error::ok;
     }
@@ -220,7 +224,7 @@ Error Core::chooserInput(InputEvent event) {
     case FaceAction::preview:
         c.error = previewClock();
         c.preview = c.error == Error::ok;
-        if (!c.preview && chooserWidget() != Error::ok)
+        if (!c.preview && loadChooserApp() != Error::ok)
             closeChooser();
         return Error::ok;
     case FaceAction::apply: {
@@ -264,7 +268,7 @@ Error Core::chooserRender(FlintRender::Scene &scene) {
         c.error = c.view.render(values, scene);
         if (c.error == Error::ok)
             return Error::ok;
-        if (chooserWidget() != Error::ok) {
+        if (loadChooserApp() != Error::ok) {
             closeChooser();
             return runtime_.render(bindings(), scene);
         }
@@ -283,7 +287,7 @@ Error Core::chooserRender(FlintRender::Scene &scene) {
               166);
     const auto key = "error_" + std::to_string(unsigned(c.error));
     const auto preview = c.error == Error::ok
-        ? (ru ? "Обзор · тап для выхода" : "Preview · tap to return")
+        ? (ru ? "Посмотреть" : "Preview")
         : (locale_.contains(key) ? uiText(locale_.at(key)) : (ru ? "Недоступно" : "Unavailable"));
     auto page = std::to_string(c.index + 1);
     if (c.count < 100)
@@ -783,9 +787,21 @@ Error Core::homeInput(InputEvent event) {
     }
     // Once the app owns the contact, a second pointer cannot take over navigation.
     if (navigationContact_ && navigationContact_->forwarded) {
-        if (navigationContact_->pointer == event.pointer &&
-            (event.kind == InputKind::touch_cancel || event.kind == InputKind::touch_up))
-            navigationContact_.reset();
+        auto &contact = *navigationContact_;
+        if (contact.pointer == event.pointer) {
+            // A batch can coalesce a move out and back before the list receives it.
+            // Do not let a cancelled press turn into a launch on release.
+            if (runtime_.manifest().id == "system.launcher") {
+                const bool outside =
+                    std::abs(event.x - contact.x) + std::abs(event.y - contact.y) > TapSlop;
+                if (event.kind == InputKind::touch_move)
+                    contact.moved |= outside;
+                if (event.kind == InputKind::touch_up && contact.moved && !outside)
+                    event.kind = InputKind::touch_cancel;
+            }
+            if (event.kind == InputKind::touch_cancel || event.kind == InputKind::touch_up)
+                navigationContact_.reset();
+        }
         return runtime_.postInput(event);
     }
     if (event.pointer > 15 || event.x < -320 || event.x > 640 || event.y < -320 || event.y > 640 ||
@@ -809,7 +825,10 @@ Error Core::homeInput(InputEvent event) {
         }
         if (!focused)
             return runtime_.postInput(event);
-        const bool inBand = event.y >= 240 - 28 && event.y < 240 && event.x >= 0 && event.x < 280;
+        // The full-height launcher reserves just the lower bezel for Home. Its last
+        // row is a regular scrolling target, and a right swipe also returns home.
+        const int band = id == "system.launcher" ? 8 : 28;
+        const bool inBand = event.y >= 240 - band && event.y < 240 && event.x >= 0 && event.x < 280;
         if (!inBand) {
             const auto error = runtime_.postInput(event);
             if (error != Error::ok)

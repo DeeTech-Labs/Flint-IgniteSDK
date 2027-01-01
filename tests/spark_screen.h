@@ -19,7 +19,8 @@ inline bool clearSparkCorners(const FlintRender::Canvas &canvas, uint16_t backgr
             for (int px : {x, canvas.width - 1 - x}) {
                 for (int py : {y, canvas.height - 1 - y}) {
                     if (canvas.get(px, py) != background) {
-                        std::cerr << "Less than 3 px from Spark corner at " << px << ',' << py << '\n';
+                        std::cerr << "Less than 3 px from Spark corner at " << px << ',' << py
+                                  << '\n';
                         return false;
                     }
                 }

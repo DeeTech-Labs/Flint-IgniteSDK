@@ -10,6 +10,7 @@ from pathlib import Path
 from PIL import Image, ImageChops, ImageFont
 
 from generated_paths import EXAMPLES_DIR, FACTORY_DIR, ROOT
+from spark_colors import alternate, check_ink
 
 sys.path.insert(0, str(ROOT / "tools"))
 from compile_ignite import compile_project
@@ -212,6 +213,9 @@ view(today)
 rotate((1900 - 2100) * 12)
 view(today, (1900, 1))
 
+# Repeat the captured UI cases under a test provider, without repeating the date sweep.
+captured = commands.copy()
+
 # One whole Gregorian cycle, including 1900, 2000, 2100 and 2200.
 for year in range(1900, 2300):
     for month in range(1, 13):
@@ -252,3 +256,14 @@ for index, name in ((0, "en-unset"), (1, "ru-unset"), (2, "ru"), (7, "en")):
 with Image.open(PREVIEWS / "2.ppm") as idle, Image.open(PREVIEWS / "3.ppm") as down:
     assert ImageChops.difference(idle, down).getbbox() == (228, 10, 266, 48)
 print(f"Calendar: {len(lines)} views including 4800 consecutive months verified")
+
+with alternate(FACTORY_DIR, PREVIEWS) as (store, factory, output):
+    subprocess.run([DRIVER, store, factory, PACKAGE, output], input="\n".join(captured) + "\n",
+                   stdout=subprocess.PIPE, encoding="utf-8", timeout=20, check=True)
+# February 29, Saturday/Sunday, arrow held, first/last supported month.
+check_ink(PREVIEWS, "2", (128, 201, 152, 223), "text", "background")
+check_ink(PREVIEWS, "2", (124, 200, 156, 224), "accent", "background")
+check_ink(PREVIEWS, "2", (198, 75, 262, 196), "text", "surface")
+check_ink(PREVIEWS, "3", (228, 10, 266, 48), "accent", "pressed")
+check_ink(PREVIEWS, "12", (14, 10, 52, 48), "muted", "surface")
+check_ink(PREVIEWS, "13", (228, 10, 266, 48), "muted", "surface")

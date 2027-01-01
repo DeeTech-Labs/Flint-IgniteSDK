@@ -6,8 +6,7 @@ local function refresh()
     if current==revision then return end
     revision=current
     count=ignite.read('packages.list','count') or 0
-    ignite.value('count',count)
-    limit=clamp((count+1)//2*pitch-viewport,0,64000)*1000
+    limit=clamp(count-4,0,1142)*step
     set(ui.empty,'visible',count==0 and 1 or 0)
     set(ui.empty_hint,'visible',count==0 and 1 or 0)
     set(ui.track,'visible',limit>0 and 1 or 0)
@@ -18,28 +17,23 @@ end
 
 function draw()
     local y=p//1000
-    local columns=count<=2 and 1 or 2
-    local first=y<0 and 0 or y//pitch*columns
-    for i=0,5 do
+    local first=y<0 and 0 or y//pitch
+    local selected=pressed>=0 and pressed or focused
+    set(ui.highlight,'visible',selected>=0 and 1 or 0)
+    if selected>=0 then set(ui.highlight,'y',10+selected*pitch-y) end
+    for i=0,4 do
         local index=first+i
-        local row=56+(index//columns)*pitch-y
-        local visible=index<count and row<222 and row+80>56 and 1 or 0
-        local card,icon,name=ui['card'..i],ui['icon'..i],ui['name'..i]
-        set(card,'visible',visible)
-        set(name,'visible',visible)
+        local row=8+index*pitch-y
+        local visible=index<count and row<232 and row+pitch>8 and 1 or 0
+        local icon,name,line=ui['icon'..i],ui['name'..i],ui['divider'..i]
         set(icon,'visible',visible)
+        set(name,'visible',visible)
+        set(line,'visible',visible==1 and index+1<count and 1 or 0)
         if visible==1 then
-            set(card,'y',row)
-            set(name,'y',row+54)
-            set(icon,'y',row+5)
-            set(card,'color',(pressed==index or focused==index) and 0xfffa or 0xfffb)
+            set(icon,'y',row+4)
+            set(name,'y',row+17)
+            set(line,'y',row+55)
             if first~=top or not targets[i] then
-                local wide=columns==1 or i%2==0 and index+1==count
-                local x=wide and 66 or i%2*132
-                set(card,'x',wide and 12 or 12+x)
-                set(card,'w',wide and 256 or 124)
-                set(icon,'x',50+x)
-                set(name,'x',17+x)
                 local label,id,err=ignite.catalog(index)
                 ignite.value('row'..i,err==0 and label or '')
                 set(icon,'catalog',index)
@@ -50,11 +44,10 @@ function draw()
         end
     end
     top=first
-    set(ui.back_button,'color',pressed==-2 and 0xfffa or 0xfffb)
     if limit>0 then
-        local h=clamp(132*viewport//(limit//1000+viewport),24,132)
+        local h=clamp(154*4//count,20,154)
         set(ui.thumb,'h',h)
-        set(ui.thumb,'y',64+clamp(p,0,limit)*(132-h)//limit)
+        set(ui.thumb,'y',43+clamp(p,0,limit)*(154-h)//limit)
     end
 end
 
@@ -72,7 +65,7 @@ return {
         elseif (kind=='rotate' or kind=='press') and count>0 then
             if focused<0 then focused=0 end
             if kind=='rotate' then focused=clamp(focused+value,0,count-1) end
-            seek(focused//2*pitch*1000)
+            seek(clamp(p,(focused-3)*step,focused*step))
         elseif kind=='release' and focused>=0 then
             activate(focused)
         else

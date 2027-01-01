@@ -4,17 +4,91 @@
 
 ## FlinT Spark system screens
 
-The **280×240** canvas covers a 32.63×27.97 mm active display area. Each
-visible corner has a radius of 5 mm, about **43 pixels**. Leave clearance
-around the curve. Check the painted pixels of text, icons and button
-backgrounds, including their pressed states.
+The **280×240** active area measures 32.63×27.97 mm. The Spark drawing specifies
+four **R5 mm ≈ 43 px** corners. R7 describes the outer contour. Core and the
+display driver use a full rectangular RGB565 frame. The background extends to
+the edge. Apply the mask only in the viewer or when preparing the overview.
 
-[Apps](../../system/launcher.json), [Settings](../../system/settings.json),
-[Services](../../system/services.json) and [Countdown](SYSTEM-TIMER.md) use a 56 px header. The circular
-Back button on the left is 38 px across with a 58×56 px touch target.
-Cards start 12 px from the edge. The palette uses `theme.surface` for cards,
-`theme.pressed` for press feedback, `theme.accent` for active controls and
-`theme.muted` for unavailable controls.
+The [32-frame native-resolution overview](../spark-ui.png) covers system screens,
+four apps, extreme values, pressed states and eight watchfaces. Open the PNG at
+100% to inspect pixels. For a physical size check, print with the PNG density
+(about 218 ppi) and turn off fit-to-page scaling. Each screen should measure
+32.63 mm across.
+
+### Geometry and states
+
+Coordinates start at the top left. The intervals below exclude their right
+and bottom endpoints.
+
+| Control | Artwork | Touch |
+| --- | --- | --- |
+| Back in [Settings](../../system/settings.json), [Services](../../system/services.json), [Alarms](../../system/alarms.json), [Countdown](SYSTEM-TIMER.md) and the watchface chooser | 38×38 circle at (14, 10), 16×16 chevron at (25, 21) | x ∈ [0, 58), y ∈ [0, 56) |
+| Close quick settings | Same circle with an upward chevron | x ∈ [0, 58), y ∈ [0, 56) |
+| [Apps](../../system/launcher.json) | Four 56 px rows. Icons are 48×48 at x = 24. Labels start at x = 84 and fit in 164 px | x ∈ [8, 272), y ∈ [8, 232). The first row starts at y = 8 |
+| Equal action pair, e.g. Stopwatch | Two 124 px buttons at x = 12 and 144 | The gap [136, 144) triggers neither action |
+
+- Leave **3 px** clearance at each corner. Measure x and y from the outer edges
+  of the pixel square to the nearest screen edges. When both are below 43,
+  require `(43 − x)² + (43 − y)² ≤ 40²`. At x = 12 the last safe row at the
+  bottom is y = 221. Apps clips its scrolling list at this row. Include
+  antialiased edges of letters, icons and button surfaces in the raster check.
+- Start the title beside a chevron at x = 63 with a baseline at y = 35.
+  Use built-in Body (0) for labels and TimeLarge (1) or TimeCompact (2) for time.
+  Calendar and Calculator use their own Lato atlases for the dense grid and
+  math symbols. Check both RU and EN at the same size.
+- Use `theme.text` and `theme.surface` cards on `theme.background`. Primary actions
+  pair `theme.accent` with background-colored text. While held, use `theme.pressed`
+  with `theme.text`. Mark unavailable commands with `theme.muted` and exclude
+  them from selection. Keep a label, switch position or unit underline alongside
+  the color cue. Watchfaces retain their own palettes.
+- Check hits separately from the artwork. Commit on release in the same zone.
+  Test sliding onto an adjacent button and cancelling a contact. Core recognizes
+  quick settings from y < 28 on a watchface and Home from y ≥ 212 in an app. In Apps the Home band starts at y = 232.
+  Keep button centers above the bottom band. Test a short tap and a swipe
+  separately. Press feedback needs no additional timers.
+
+### Colour in Ignite packages
+
+Authors choose which elements use the colour provider. Core resolves six
+semantic roles when preparing a scene. Literal RGB565 colours remain unchanged
+unless they coincide with the reserved role values (`0xfff9` through `0xfffe`).
+Check ink against the actual supporting surface. For example, default white
+digits can disappear on a light background.
+
+The stock Calendar outlines today and groups weekend columns on a shared
+surface. Calculator underlines the pending operation while the user enters
+the second number. Explain errors in words. Time, selection and saved data
+should remain legible when the accent changes.
+
+The [Core state comparison](controls.png) shows the stock palette in rows one
+and three. Each row below repeats those screens with a test colour provider.
+This provider is confined to tests. The checks compare opaque ink and fill
+pixels in selected regions after RGB565 conversion, targeting a contrast ratio
+of 4.5 to 1 for these pairs. Authors remain free to choose their palettes.
+Inspect antialiasing and thin strokes visually as well.
+
+### Launcher icons
+
+[Core launcher captures](icons.png) show the same nine apps in both Ignite
+icon modes. The top row uses `themed` with A4 masks in `theme.accent`. The
+bottom row uses `normal` with INDEX8 artwork. The first two columns show the five
+system apps before and after scrolling by one row. The right column shows the four
+installed apps. Storage determines row order. Authors supply app names in
+the manifest. [Watch faces](../../system/watchfaces.json) uses the clock icon
+and lists all eight installed watch faces.
+
+The stock set uses 48×48 px canvases. Each 46×46 px tile has a 14 px radius
+and a 1 px inset. The main strokes are 3 px wide with round caps. Bells
+identify Alarms, a top button identifies Stopwatch and a circular arrow marks
+Countdown. The optional Timer example uses an hourglass.
+
+The source repository keeps editable SVGs beside the PNGs. Export the entire
+canvas for the colour image. For the mask, hide `tile` and export `symbol` on
+a transparent background without trimming the canvas. Inspect the openings at
+100% scale. Ordinary SDK builds only need the prepared PNGs. See [FLIM](FLIM.md)
+for formats and selection rules.
+
+### Navigation
 
 - **Clock.** The [built-in watchface](../../system/clock.json) shows the date
   above the time. The bar at the right edge marks where the launcher slides in.
@@ -33,9 +107,11 @@ Cards start 12 px from the edge. The palette uses `theme.surface` for cards,
 - **Home.** Swipe up from the bottom edge of an app to return to the selected
   watchface. Start higher to scroll a list. This gesture cannot dismiss
   system confirmation prompts.
-- **Apps.** The built-in clock is already on the home screen. One or two apps
-  each get a full-width tile. Three or more use two columns with a lone final
-  tile spanning both. Scroll up to see the fifth and subsequent apps.
+- **Apps.** Tap a row to launch an app. Swipe up or down to scroll.
+  Touch a moving list to stop it. Swipe right to return to the watchface.
+  A swipe up from the bottom edge also works. Open Watch faces to browse
+  installed faces. A package containing both a face and an app keeps an
+  independent row for its app.
 - **Settings.** Tap the globe and language code to switch between English and
   Russian. Seconds enables a seconds display on the built-in clock. Bluetooth
   can be toggled when available. The − and + buttons adjust the UTC offset
@@ -89,28 +165,42 @@ return to the menu.
 
 ### Host checks
 
-For an SDK build with Lua, run these checks from the repository root.
-Replace `build/docs-sdk` with your build directory. Without Lua, use
-`-R "^(spark_interaction|clock_chooser|quick_settings)$"`.
+Run these commands from the repository root for a built SDK with Lua.
+Replace `build/docs-sdk` with your build directory. For a Lua-free build,
+use `-R "^(spark_interaction|quick_settings|clock_chooser|watchfaces)$"` and skip the combined
+overview.
 
 ```sh
-ctest --test-dir build/docs-sdk -C Debug -R "^(spark_interaction|clock_chooser|alarms|system_timer|quick_settings|touch_navigation|system_ui|services_ui)$" --output-on-failure
+ctest --test-dir build/docs-sdk -C Debug -R "^(spark_interaction|quick_settings|clock_chooser|touch_navigation|system_ui|services_ui|alarms|system_timer|calendar|calculator|timer|stopwatch|watchfaces|calendar_timer_budget)$" --output-on-failure
+python3 tests/spark_gallery.py build/docs-sdk
 ```
 
 | Check | Scenarios | PPM directory in the build |
 | --- | --- | --- |
 | `spark_interaction` | Dusk, gestures, pairing, alarms and return to the clock | `spark-previews/` |
-| `clock_chooser` | Hold, preview, selection and recovery | `chooser-previews/` |
+| `quick_settings`, `clock_chooser` | Brightness, sound, unavailable controls, selection, preview and Back | `quick-previews/`, `chooser-previews/` |
+| `touch_navigation` | Power-on, swipe, reversal, re-grab, scrolling and reduced motion | `touch-previews/` |
+| `system_ui` | RU/EN, long names, empty list, UTC limits, package operations and pairing | `system-ui-previews/` |
+| `services_ui` | Service controls, cancelled touch, instance replacement and keyboard selection | `services-previews/` |
+| `alarms` | Unset time, three entries, repeats, ringing and snooze | `alarm-previews/` |
 | `system_timer` | Background countdown, repeat, alert priority and return to the app | `system-timer-previews/` |
-| `alarms` | Scheduling, snooze and the Lua editor | `alarm-previews/` |
-| `quick_settings` | Brightness, sound, cancellation, errors and pairing with and without Lua | `quick-previews/` |
-| `touch_navigation` | Power-on, swipe, reversal, re-grab, scrolling, settings and reduced motion | `touch-previews/` |
-| `system_ui` | English and Russian screens, long names, empty grid, package operations, errors and pairing | `system-ui-previews/` |
-| `services_ui` | Service list and controls, cancelled touch, instance replacement and keyboard selection | `services-previews/` |
+| `calendar`, `calculator`, `timer`, `stopwatch` | Month boundaries, extreme values, errors, presses and cancellation | `calendar-previews/`, `calculator-previews/`, `timer-previews/`, `stopwatch-previews/` |
+| `watchfaces` | Eight styles, unavailable RTC, leap day and midnight | `watchface-previews/` |
 
-The SDK rasterizer produces the previews. The `system_ui` and `services_ui`
-tests check painted frames against the [Spark corner mask](../../tests/spark_screen.h).
-Verify physical readability and touch response on the device.
+The [corner check](../../tests/spark_screen.h) compares painted pixels with
+the scene’s solid background, including vertical scroll frames. Content
+temporarily crosses the edges during horizontal screen transitions, so check
+both endpoints. Artwork extending into the curve needs a separate background
+reference.
+
+The script assembles `spark-ui.png`, `controls-ru.png`, `controls-en.png`,
+`icons-ru.png` and `icons-en.png` in the build directory from rectangular PPMs
+produced by the SDK renderer. The `system_ui` test checks every 48×48 launcher
+icon against the package artwork pixel by pixel. The Services scenarios use Runtime with
+a test catalog. The other captures use Core. Host checks need no battery.
+Never substitute a fictitious percentage when data is unavailable.
+`calendar_timer_budget` also checks startup with 31 KiB for Lua. Verify LCD
+readability and touch response on the device.
 
 ## Text placement
 

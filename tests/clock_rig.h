@@ -1,5 +1,6 @@
 #pragma once
 #include "spark_screen.h"
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <flint/core.h>
@@ -22,7 +23,7 @@ struct Rig {
     std::unique_ptr<Core> core;
     uint64_t at{}, rtc{};
     unsigned beeps{}, lastDuration{};
-    bool muted{};
+    bool muted{}, rtcWakesCore{};
     Platform::PairingPrompt pairing;
     void boot(uint64_t time, bool hasRtc = true, bool audio = true) {
         core.reset();
@@ -30,6 +31,7 @@ struct Rig {
         at = 1000;
         Platform p;
         p.system_ui = true;
+        p.rtc_wakes_core = rtcWakesCore;
         p.monotonic = [&] { return at; };
         if (hasRtc)
             p.rtc_read = [&](uint64_t &epoch) {
@@ -92,7 +94,7 @@ struct Rig {
         input(InputKind::touch_down, x, y);
         input(InputKind::touch_up, x, y, expected);
     }
-    void openTile(std::string_view id, std::string_view label, const std::string &preview) {
+    void openRow(std::string_view id, std::string_view label, const std::string &preview) {
         launch("system.launcher");
         // Factory enumeration order depends on the filesystem.
         int index = -1, count = 0;
@@ -106,16 +108,13 @@ struct Rig {
             return true;
         });
         CHECK(index >= 0);
-        const int columns = count <= 2 ? 1 : 2;
-        int row = index / columns;
-        if (row >= 2) {
+        if (index >= 4) {
             CHECK(core->postInput({InputKind::rotate, index, core->runtime().generation()}) ==
                 Error::ok);
             tick();
-            row = row == (count - 1) / columns ? 1 : 0;
         }
         frame(label, preview);
-        tap(70 + 132 * (index % columns), 90 + 90 * row);
+        tap(130, 36 + 56 * std::min(index, 3));
         CHECK(core->runtime().manifest().id == id);
     }
     void launchUserCopy(const fs::path &source, const std::string &name) {

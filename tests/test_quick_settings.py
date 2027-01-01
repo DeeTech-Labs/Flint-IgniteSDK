@@ -5,9 +5,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 from generated_paths import FACTORY_DIR, ROOT
+from spark_colors import alternate, check_ink
 
 sys.path.insert(0, str(ROOT / "tools"))
 from compile_ignite import compile_project
@@ -40,7 +41,7 @@ output = Path(sys.argv[2])
 output.mkdir(parents=True, exist_ok=True)
 (ROOT / "temp").mkdir(exist_ok=True)
 with tempfile.TemporaryDirectory(dir=ROOT / "temp") as store, \
-        tempfile.TemporaryDirectory(dir=output) as scratch:
+        tempfile.TemporaryDirectory(dir=ROOT / "temp") as scratch:
     root = Path(scratch)
     factory = root / "factory"
     shutil.copytree(FACTORY_DIR, factory)
@@ -48,9 +49,19 @@ with tempfile.TemporaryDirectory(dir=ROOT / "temp") as store, \
     (factory / "face.ignit").write_bytes(compile_project(project, root))
     subprocess.run([sys.argv[1], store, factory, output], check=True, timeout=25)
 
+    with alternate(factory, output) as (other, copy, frames):
+        subprocess.run([sys.argv[1], other, copy, frames], check=True, timeout=25)
+
 screens = {"en": "en", "ru": "ru", "automatic": "automatic"} if sys.argv[3] == "1" else {"manual": "no-lua"}
 for name, asset in screens.items():
     documented = ROOT / ".github" / "assets" / f"quick-{asset}.png"
     with Image.open(output / f"{name}.ppm") as actual, Image.open(documented) as expected:
         if actual.size != expected.size or actual.tobytes() != expected.convert("RGB").tobytes():
             raise AssertionError(f"Quick settings frame differs from {documented}")
+
+for idle, down in (("en", "sound-pressed"), ("ru", "silent-pressed")):
+    with Image.open(output / f"{idle}.ppm") as before, Image.open(output / f"{down}.ppm") as pressed:
+        assert ImageChops.difference(before, pressed).getbbox() == (12, 141, 136, 227)
+    check_ink(output, idle, (14, 10, 52, 48), "accent", "surface")
+    check_ink(output, down, (12, 141, 136, 227), "text", "pressed")
+check_ink(output, "limited", (12, 141, 136, 227), "muted", "surface")

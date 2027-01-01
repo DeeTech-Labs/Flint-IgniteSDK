@@ -86,11 +86,12 @@ with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
             expected.add(source.stem + ".ignit")
     assert ("alarms.ignit" in expected) == with_lua
     assert ("timer.ignit" in expected) == with_lua
-    assert {"clock.ignit", "status.ignit"} <= expected
+    assert {"clock.ignit", "watchfaces.ignit", "status.ignit"} <= expected
     assert {p.name for p in (data / "factory").glob("*.ignit")} == expected
     for name in expected:
         assert (data / "factory" / name).read_bytes() == (FACTORY_DIR / name).read_bytes()
     examples = data / "examples"
+    assert (data / "docs/spark-ui.png").is_file()
     apps = ("calculator", "calendar", "stopwatch", "timer")
     for language in ("en", "ru"):
         for guide in (*apps, "watchfaces", "ui-layout", "alarms", "system-timer"):

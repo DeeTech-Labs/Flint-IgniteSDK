@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory(dir=ROOT / "temp") as directory:
     if lua == "0":
         factory = work / "factory"
         factory.mkdir()
-        for provider in ("clock", "status", "operations", "locale", "locale-ru", "theme"):
+        for provider in ("clock", "watchfaces", "status", "operations", "locale", "locale-ru", "theme"):
             shutil.copyfile(FACTORY_DIR / f"{provider}.ignit", factory / f"{provider}.ignit")
     for language in ("en", "ru"):
         output = Path(destination) / language

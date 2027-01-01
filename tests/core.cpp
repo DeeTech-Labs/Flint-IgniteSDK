@@ -458,7 +458,7 @@ int main(int argc, char **argv) {
     CHECK(core.begin() == Error::ok);
     CHECK(core.runtime().manifest().id == "system.clock");
     const auto factoryCount = core.packages().list().size();
-    CHECK(factoryCount == 11);
+    CHECK(factoryCount == 12);
     Session session{true, false, 7};
     uint32_t sequence = 0;
     auto request = [&](Method method, Bytes data = Bytes{}, Bytes *result = nullptr) {
@@ -793,19 +793,16 @@ int main(int argc, char **argv) {
     remove.text("test.monitor");
     CHECK(core.launch("system.launcher", "main") == Error::ok);
     CHECK(core.scene(scene) == Error::ok);
-    // Factory additions can put the installed monitor below the initial viewport.
-    // Focus its actual catalog position before checking reactive removal.
-    int monitorIndex = 0;
-    core.packages().visit([&](const Installed &installed) {
-        for (const auto &component : installed.manifest.components)
-            if (launcherApp(installed, component)) {
-                if (installed.manifest.id == "test.monitor")
-                    return false;
-                ++monitorIndex;
-            }
+    // Installed apps can be beyond the first two rows of the factory catalog.
+    unsigned monitorIndex{};
+    core.packages().visit([&](const Installed &entry) {
+        if (entry.manifest.id == "test.monitor")
+            return false;
+        for (const auto &component : entry.manifest.components)
+            monitorIndex += launcherApp(entry, component);
         return true;
     });
-    CHECK(core.postInput({InputKind::rotate, monitorIndex, core.runtime().generation()}) ==
+    CHECK(core.postInput({InputKind::rotate, int32_t(monitorIndex), core.runtime().generation()}) ==
         Error::ok);
     core.tick();
     CHECK(core.scene(scene) == Error::ok);

@@ -8,6 +8,7 @@ from pathlib import Path
 from PIL import Image, ImageChops
 
 from generated_paths import EXAMPLES_DIR, FACTORY_DIR, ROOT
+from spark_colors import alternate, check_ink
 
 sys.path.insert(0, str(ROOT / "tools"))
 from compile_ignite import compile_project
@@ -52,3 +53,12 @@ for language in ("en", "ru"):
             expected = guide.crop((280 * index, 0, 280 * (index + 1), 240))
             with Image.open(output / f"{language}-{state}.ppm") as frame:
                 assert ImageChops.difference(frame, expected).getbbox() is None, (language, state)
+
+with alternate(FACTORY_DIR, output) as (store, factory, frames):
+    subprocess.run([harness, store, factory, package, frames], check=True)
+for lang in ("en", "ru"):
+    check_ink(output, lang + "-ready", (121, 166, 268, 212), "background", "accent")
+    check_ink(output, lang + "-pressed", (121, 166, 268, 212), "text", "pressed")
+    check_ink(output, lang + "-reset-down", (12, 166, 113, 212), "text", "pressed")
+    check_ink(output, lang + "-maximum", (224, 53, 268, 97), "muted", "surface")
+    check_ink(output, lang + "-error", (16, 8, 130, 42), "text", "background")

@@ -7,6 +7,8 @@ from pathlib import Path
 
 from PIL import Image
 
+from spark_colors import alternate, check_ink
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from compile_ignite import compile_project
@@ -77,3 +79,11 @@ with tempfile.TemporaryDirectory(dir=ROOT / "temp") as directory:
                 assert paused.tobytes() == reference.tobytes(), f"Changed {language} paused screen"
 
 print("Stopwatch scenarios, private storage, touch and Spark rendering passed")
+
+with alternate(FACTORY, OUTPUT) as (store, factory, frames):
+    for lang in ("ru", "en"):
+        run(TOUCH, store / lang, factory, PACKAGE, frames, lang)
+        check_ink(OUTPUT, lang + "/save-down", (143, 10, 264, 48), "text", "pressed")
+        check_ink(OUTPUT, lang + "/paused", (143, 10, 264, 48), "accent", "surface")
+        check_ink(OUTPUT, lang + "/limit", (144, 170, 268, 220), "muted", "surface")
+        check_ink(OUTPUT, lang + "/failed", (12, 8, 140, 48), "accent", "background")

@@ -7,7 +7,7 @@ void countdown(Rig &r, bool ru) {
     r.boot(0, false); // No epoch, RTC or companion is required.
     if (ru)
         r.russian();
-    r.openTile("system.timer", ru ? "Отсчёт" : "Countdown", prefix + "launcher");
+    r.openRow("system.timer", ru ? "Отсчёт" : "Countdown", prefix + "launcher");
     r.frame("00:05:00", prefix + "ready");
     r.input(InputKind::touch_down, 57, 55);
     r.frame("00:05:00", prefix + "back-pressed");
@@ -213,9 +213,9 @@ void withUserTimer(Rig &r, const fs::path &sample, bool ru) {
     r.boot(Monday);
     if (ru)
         r.russian();
-    r.openTile("system.timer", ru ? "Отсчёт" : "Countdown", {});
+    r.openRow("system.timer", ru ? "Отсчёт" : "Countdown", {});
     r.tap(40, 140);
-    r.openTile(id, "Timer", {});
+    r.openRow(id, "Timer", {});
     r.tick(60000);
     CHECK(r.core->alarmRinging());
     r.frame(ru ? "Повтор" : "Repeat");

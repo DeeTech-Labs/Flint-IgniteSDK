@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <rect id="tile" x="1" y="1" width="46" height="46" rx="14" fill="#B83554"/>
+  <g id="symbol" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="9.5" y="12.5" width="29" height="26" rx="6"/>
+    <path d="M16.5 8.5v7 M31.5 8.5v7 M10.5 20.5h27 M17.5 29.5l4 4 8.5-8.5"/>
+  </g>
+</svg>
