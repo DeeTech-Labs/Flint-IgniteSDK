@@ -918,10 +918,8 @@
       "minItems": 1,
       "prefixItems": [
         {
+          "$ref": "#/$defs/rectNode",
           "properties": {
-            "kind": {
-              "const": "rect"
-            },
             "x": {
               "const": 0
             },

@@ -136,6 +136,10 @@ code --user-data-dir temp/vscode-profile --extensions-dir temp/vscode-extensions
 и лимитов в байтах. Для тестов схемы нужен пакет Python `jsonschema` версии 4
 с поддержкой Draft 2020-12. Из корня SDK выполните `python3 tests/test_project_schema.py`.
 
+Начинайте массив `ui` с прямоугольника на весь экран, например
+`{"kind":"rect","w":280,"h":240}`. Координаты `x` и `y` можно опустить
+или задать равными нулю. Схема проверяет поля корня по правилам для `rect`.
+
 [counter/project.json](../../examples/counter/project.json) — полный исполняемый
 образец. Корень содержит `id/name/publisher/version/components`, а каждый component —
 собственные `type`, `budget`, `capabilities`, `permissions`, `logic` и UI при наличии.

@@ -133,6 +133,10 @@ The compiler rejects a `$schema` field in `project.json`. Run `ignite build` and
 limits. To test the schema, use Python `jsonschema` 4 with Draft 2020-12 support
 and run `python3 tests/test_project_schema.py` from the SDK root.
 
+Start the `ui` array with a full-screen rectangle such as
+`{"kind":"rect","w":280,"h":240}`. Omit `x` and `y` or set both to zero.
+The schema applies the `rect` field rules to this root node.
+
 [counter/project.json](../../examples/counter/project.json) is the complete buildable
 example. Root fields are `id/name/publisher/version/components`, resources and icons.
 Each component owns `type/budget/capabilities/permissions/logic` and UI if applicable.
