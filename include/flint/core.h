@@ -343,6 +343,8 @@ public:
     bool continuesLauncherTouch(uint64_t previous, uint64_t at) const;
     // Owner thread. Validated idle interval for the OS display adapter, in seconds.
     unsigned screenTimeoutSeconds() const;
+    // Owner thread. Current reduce_motion preference for the display adapter.
+    bool reducedMotion() const;
     uint64_t nextWake() const;
     Error lastLogicError() const {
         return lastLogicError_;

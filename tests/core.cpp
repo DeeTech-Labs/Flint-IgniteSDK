@@ -74,6 +74,7 @@ static void checkScreenTimeout(const std::string &root, const Platform &platform
     };
     constexpr auto key = "screen_timeout_s";
     CHECK(core.screenTimeoutSeconds() == 15 && get(core).at(key) == "15");
+    CHECK(!core.reducedMotion() && get(core).at("reduce_motion") == "0");
     for (auto session : {Session{false, true, 124}, Session{true, false, 125}}) {
         const auto expected =
             session.authenticated ? Error::incompatible_contract : Error::permission_denied;
@@ -87,11 +88,14 @@ static void checkScreenTimeout(const std::string &root, const Platform &platform
         CHECK(set(key, value, owner) == Error::ok);
         CHECK(core.screenTimeoutSeconds() == seconds && get(core).at(key) == value);
     }
+    CHECK(set("reduce_motion", "1", owner) == Error::ok);
+    CHECK(set("reduce_motion", "2", owner) == Error::invalid_argument);
     allocations = 0;
     trackAllocations = true;
     const auto seconds = core.screenTimeoutSeconds();
+    const bool reduced = core.reducedMotion();
     trackAllocations = false;
-    CHECK(seconds == 60 && allocations == 0);
+    CHECK(seconds == 60 && reduced && allocations == 0);
 
     const auto saved = file(path);
     CHECK(!saved.empty());
@@ -102,12 +106,19 @@ static void checkScreenTimeout(const std::string &root, const Platform &platform
     CHECK(core.screenTimeoutSeconds() == 60 && file(path) == saved);
     CHECK(fs::create_directory(path + ".tmp"));
     CHECK(set(key, "10", owner) == Error::io_error);
+    CHECK(set("reduce_motion", "0", owner) == Error::io_error);
+    CHECK(core.reducedMotion());
     CHECK(fs::remove(path + ".tmp"));
     CHECK(core.screenTimeoutSeconds() == 60 && get(core).at(key) == "60");
     CHECK(file(path) == saved);
     Core restored(store, factory, platform);
     CHECK(restored.begin() == Error::ok && restored.screenTimeoutSeconds() == 60);
     CHECK(get(restored).at("utc_offset") == "-345");
+    CHECK(restored.reducedMotion() && get(restored).at("reduce_motion") == "1");
+    CHECK(set("reduce_motion", "0", owner) == Error::ok);
+    CHECK(!core.reducedMotion());
+    Core disabled(store, factory, platform);
+    CHECK(disabled.begin() == Error::ok && !disabled.reducedMotion());
 
     // Reject a noncanonical stored value independently of the other settings.
     Writer malformed;

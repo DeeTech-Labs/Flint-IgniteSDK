@@ -36,6 +36,7 @@ The format follows Keep a Changelog.
 - Keep revocation denied in RAM if durable persistence fails, suppress pending readings after revoke, and distinguish saved output policy from failed hardware acknowledgement.
 
 ### Added
+- OS adapters can read the current reduced motion preference with `Core::reducedMotion()` on the Core owner thread.
 - Compare generated OS and Flare factory directories with `tools/compare_factory.py`. The report identifies missing, unexpected, corrupt and byte-different packages.
   Both copies must pass the SDK header checks even when their bytes and checksums agree.
 - Run `ignite doctor` in a checkout or installed SDK to diagnose Python, Pillow, package compilation, native tools, registry fingerprints and counts, contract revisions, simulator capabilities and bundled preview packages. Use `--json` for CI.

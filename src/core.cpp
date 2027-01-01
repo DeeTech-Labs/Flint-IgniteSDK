@@ -347,6 +347,10 @@ unsigned Core::screenTimeoutSeconds() const {
     const auto seconds = it == settings_.end() ? 0 : parseScreenTimeout(it->second);
     return seconds ? seconds : DefaultScreenTimeout;
 }
+bool Core::reducedMotion() const {
+    const auto it = settings_.find("reduce_motion");
+    return it != settings_.end() && it->second == "1";
+}
 unsigned Core::nextScreenTimeout() const {
     const auto current = screenTimeoutSeconds();
     for (const auto seconds : ScreenTimeouts)
@@ -1110,8 +1114,7 @@ bool Core::prewarmLauncherPreview(bool (*inputPending)()) {
     if ((previewAttempt_ == packages_.revision() && !previewRetry_) || bindingsDirty_ ||
         bindingsCatalog_ != packages_.revision())
         return false;
-    const auto motion = settings_.find("reduce_motion");
-    if ((motion != settings_.end() && motion->second == "1") || !launcherIdle())
+    if (reducedMotion() || !launcherIdle())
         return false;
     const bool firstAttempt = previewAttempt_ != packages_.revision();
     previewAttempt_ = packages_.revision();

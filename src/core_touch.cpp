@@ -112,8 +112,7 @@ Error Core::edgeInput(InputEvent event) {
         edge_->previewCatalog = packages_.revision();
         edge_->owner = runtime_.consumerGeneration();
         // Keep gesture recognition, but skip loading and moving the preview in this mode.
-        const auto motion = settings_.find("reduce_motion");
-        edge_->instant = motion != settings_.end() && motion->second == "1";
+        edge_->instant = reducedMotion();
         if (!edge_->instant)
             loadPreview();
     }
