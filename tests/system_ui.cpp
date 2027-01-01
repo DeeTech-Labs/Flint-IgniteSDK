@@ -228,6 +228,10 @@ int main(int argc, char **argv) {
     };
     const auto fixtures = std::filesystem::path(argv[1]).parent_path();
     std::filesystem::create_directories(output);
+    constexpr int stockRows = 6, visibleRows = 4, pitch = 56;
+    constexpr int totalRows = stockRows + 4;
+    constexpr int lastStock = stockRows - visibleRows;
+    constexpr int lastPage = totalRows - visibleRows;
     if (iconList) {
         // Four actual user apps and eight watchfaces join the stock factory.
         for (const auto &file : std::filesystem::directory_iterator(argv[4])) {
@@ -235,6 +239,20 @@ int main(int argc, char **argv) {
             std::string id;
             CHECK(core.packages().commit(core.packages().staging(), id) == Error::ok);
         }
+        int rows = 0, events = 0, calendars = 0;
+        core.packages().visit([&](const Installed &pkg) {
+            for (const auto &component : pkg.manifest.components) {
+                if (!launcherApp(pkg, component))
+                    continue;
+                ++rows;
+                if (pkg.factory && pkg.manifest.id == "system.calendar" && component.id == "main")
+                    ++events;
+                if (!pkg.factory && pkg.manifest.id == "flint.calendar")
+                    ++calendars;
+            }
+            return true;
+        });
+        CHECK(rows == totalRows && events == 1 && calendars == 1);
     }
     if (fixture == "large")
         return checkMenu(core, now, fixtures, output.parent_path(), 120, 120);
@@ -268,15 +286,15 @@ int main(int argc, char **argv) {
                 CHECK(input(InputKind::touch_up, 132, 120 + dy) == 0);
                 return 0;
             };
-            // The chooser may occupy any of the five factory rows.
+            // The chooser may occupy any of the six factory rows.
             CHECK(motion("1") == Error::ok);
             const std::string_view title =
                 std::string_view(locale) == "ru" ? "Циферблаты" : "Watch faces";
             bool found = false;
-            for (int first : {0, 1}) {
+            for (int first : {0, lastStock}) {
                 if (first)
-                    CHECK(shiftRow(-56) == 0);
-                CHECK(menuFrame(core, 9, first, path(first ? "sections-last" : "sections")) == 0);
+                    CHECK(shiftRow(-first * pitch) == 0);
+                CHECK(menuFrame(core, totalRows, first, path(first ? "sections-last" : "sections")) == 0);
                 if (found)
                     continue;
                 FlintRender::Scene list;
@@ -294,31 +312,30 @@ int main(int argc, char **argv) {
                     found = true;
                     const int x = op.x + op.w / 2, y = op.y + op.h / 2;
                     CHECK(input(InputKind::touch_down, x, y) == 0);
-                    CHECK(menuFrame(core, 9, first, path("pressed")) == 0);
+                    CHECK(menuFrame(core, totalRows, first, path("pressed")) == 0);
                     CHECK(input(InputKind::touch_cancel, x, y) == 0);
-                    CHECK(menuFrame(core, 9, first, path("cancelled")) == 0);
+                    CHECK(menuFrame(core, totalRows, first, path("cancelled")) == 0);
                 }
             }
             CHECK(found);
-            CHECK(shiftRow(56) == 0);
             CHECK(motion("0") == Error::ok);
             // A flick from the last row advances through the four installed apps.
-            CHECK(input(InputKind::touch_down, 94, 220) == 0);
-            CHECK(input(InputKind::touch_move, 94, 30) == 0);
-            CHECK(scrollFrame(core, 190) == 0);
-            CHECK(input(InputKind::touch_up, 94, 30) == 0);
+            CHECK(input(InputKind::touch_down, 94, 208) == 0);
+            CHECK(input(InputKind::touch_move, 94, 68) == 0);
+            CHECK(scrollFrame(core, lastStock * pitch + 140) == 0);
+            CHECK(input(InputKind::touch_up, 94, 68) == 0);
             for (int i = 0; i < 48; ++i) {
                 now += 24;
                 core.tick();
                 CHECK(core.lastLogicError() == Error::ok);
                 CHECK(scrollFrame(core) == 0);
             }
-            CHECK(menuFrame(core, 9, 5, path("apps")) == 0);
+            CHECK(menuFrame(core, totalRows, lastPage, path("apps")) == 0);
             CHECK(motion("1") == Error::ok);
             // With reduced motion, release stops exactly at the finger. Exercise every
-            // pixel of the 280 px range and wait after release to catch residual inertia.
-            for (int start : {280, 168, 56}) {
-                const int travel = std::min(start, 112);
+            // pixel of the 336 px range and wait after release to catch residual inertia.
+            for (int start = lastPage * pitch; start > 0; start -= 2 * pitch) {
+                const int travel = std::min(start, 2 * pitch);
                 CHECK(input(InputKind::touch_down, 132, 48) == 0);
                 // Establish the vertical axis outside the 8 px tap tolerance first.
                 CHECK(input(InputKind::touch_move, 132, 57) == 0);
@@ -329,7 +346,7 @@ int main(int argc, char **argv) {
                 CHECK(input(InputKind::touch_up, 132, 48 + travel) == 0);
                 now += 240;
                 core.tick();
-                CHECK(menuFrame(core, 9, (start - travel) / 56, {}) == 0);
+                CHECK(menuFrame(core, totalRows, (start - travel) / pitch, {}) == 0);
             }
             CHECK(motion("0") == Error::ok);
             CHECK(input(InputKind::touch_down, 90, 92) == 0);

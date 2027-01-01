@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory() as directory:
     factory.mkdir()
     for source in (ROOT / 'system').glob('*.json'):
         # This fixture exercises exactly two factory rows before adding user apps.
-        if source.stem in ('alarms', 'watchfaces', 'timer'):
+        if source.stem in ('alarms', 'watchfaces', 'timer', 'calendar'):
             continue
         (factory / (source.stem + '.ignit')).write_bytes(compile_project(
             json.loads(source.read_text(encoding='utf-8')), source.parent))
@@ -142,7 +142,7 @@ with tempfile.TemporaryDirectory() as directory:
     empty = root / 'empty-factory'
     empty.mkdir()
     for source in (ROOT / 'system').glob('*.json'):
-        if source.stem in ('settings', 'services', 'alarms', 'watchfaces', 'timer'):
+        if source.stem in ('settings', 'services', 'alarms', 'watchfaces', 'timer', 'calendar'):
             continue
         project = json.loads(source.read_text(encoding='utf-8'))
         (empty / (source.stem + '.ignit')).write_bytes(compile_project(project, source.parent))
@@ -232,7 +232,7 @@ def check_icons(frame, expected, background, labels):
     return rows
 
 
-# Five factory rows plus four installed apps. Installing all eight faces must
+# Six factory rows plus four installed apps. Installing all eight faces must
 # not add rows. Only the system.watchfaces app uses the stock clock glyph.
 with tempfile.TemporaryDirectory(dir=ROOT / "temp") as work:
     directory = Path(work)
@@ -253,14 +253,14 @@ with tempfile.TemporaryDirectory(dir=ROOT / "temp") as work:
         themed = mode == "themed"
         output = frames / mode / "catalog"
         subprocess.run([sys.argv[1], directory / mode, catalog, output, install], check=True)
-        sections = ("clock", "settings", "services", "alarms", "timer")
+        sections = ("clock", "settings", "services", "alarms", "timer", "calendar")
         suffix = "-mask.png" if themed else ".png"
         stock = {expected_icon(ROOT / "system/assets" / (name + suffix), themed, palette): name
                  for name in sections}
         artwork = "mask.png" if themed else "icon.png"
         installed = {expected_icon(ROOT / "examples" / name / artwork, themed, palette): name
                      for name in apps}
-        assert len(stock) == 5 and len(installed) == 4
+        assert len(stock) == 6 and len(installed) == 4
         assert stock.keys().isdisjoint(installed)
         for language in ("ru", "en"):
             home = output / f"{language}-sections.ppm"
@@ -269,10 +269,10 @@ with tempfile.TemporaryDirectory(dir=ROOT / "temp") as work:
             rows = check_icons(home, stock, background, labels)
             shifted = output / f"{language}-sections-last.ppm"
             more = check_icons(shifted, stock, background, labels)
-            assert list(rows)[1:] == list(more)[:-1]
+            assert list(rows)[2:] == list(more)[:-2]
             assert rows.keys() | more.keys() == set(sections)
             user = check_icons(output / f"{language}-apps.ppm", installed, background, labels)
-            assert user.keys() == set(apps) and len(labels) == 9
+            assert user.keys() == set(apps) and len(labels) == 10
             if "clock" not in rows:
                 home, rows = shifted, more
             # Only the chooser row reacts to contact. Cancellation restores every pixel.

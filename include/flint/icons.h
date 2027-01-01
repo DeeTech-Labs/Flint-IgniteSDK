@@ -6,7 +6,8 @@ void drawDefaultIcon(FlintRender::Canvas &canvas, const FlintRender::Op &op);
 inline bool launcherApp(const Installed &installed, const ComponentInfo &component) {
     return component.type == Component::app && component.role != Role::launcher &&
         installed.manifest.id != "system.boot" && installed.manifest.id != "system.operations" &&
-        installed.manifest.id != "system.status";
+        installed.manifest.id != "system.status" &&
+        !(installed.factory && installed.manifest.id == "system.calendar" && component.id != "main");
 }
 // Six open icon slots. No decoded images or whole packages are cached.
 class IconCache {

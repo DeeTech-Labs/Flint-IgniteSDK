@@ -1,4 +1,4 @@
-#include <flint/storage.h>
+#include "private_storage.h"
 #ifndef _WIN32
 #include <dirent.h>
 #else
@@ -1044,16 +1044,11 @@ Error PackageManager::rollback(std::string_view id, const std::function<Error()>
     ++revision_;
     return Error::ok;
 }
-Error privateStorage(const std::string &root, const Manifest &manifest, AppService operation,
-    std::string_view key, std::string_view value, AppReply &reply) {
-    if (!identifier(manifest.id) || !identifier(manifest.publisher) || !appKey(key) ||
-        value.size() > MaxAppString || !appText(value))
+Error readPrivateRecords(const std::string &root, const Manifest &manifest,
+    std::map<std::string, std::string, std::less<>> &values) {
+    if (!identifier(manifest.id) || !identifier(manifest.publisher) || !values.empty())
         return Error::invalid_argument;
-    if (operation != AppService::storage_get && operation != AppService::storage_set &&
-        operation != AppService::storage_delete)
-        return Error::not_supported;
     const auto path = root + "/app-" + manifest.id + ".kv";
-    std::map<std::string, std::string, std::less<>> values;
     struct stat st{};
     if (stat(path.c_str(), &st) == 0) {
         if (!S_ISREG(st.st_mode) || st.st_size < 4 || st.st_size > 4096)
@@ -1082,6 +1077,20 @@ Error privateStorage(const std::string &root, const Manifest &manifest, AppServi
             return Error::invalid_package;
     } else if (errno != ENOENT)
         return Error::io_error;
+    return Error::ok;
+}
+
+Error privateStorage(const std::string &root, const Manifest &manifest, AppService operation,
+    std::string_view key, std::string_view value, AppReply &reply) {
+    if (!identifier(manifest.id) || !identifier(manifest.publisher) || !appKey(key) ||
+        value.size() > MaxAppString || !appText(value))
+        return Error::invalid_argument;
+    if (operation != AppService::storage_get && operation != AppService::storage_set &&
+        operation != AppService::storage_delete)
+        return Error::not_supported;
+    std::map<std::string, std::string, std::less<>> values;
+    if (auto error = readPrivateRecords(root, manifest, values); error != Error::ok)
+        return error;
     const auto found = values.find(key);
     if (operation == AppService::storage_get)
         return found == values.end() ? Error::source_unavailable : reply.assign(found->second);
@@ -1105,6 +1114,7 @@ Error privateStorage(const std::string &root, const Manifest &manifest, AppServi
     w.n(crc32(w.data));
     if (w.data.size() > 4096)
         return Error::quota_exceeded;
+    const auto path = root + "/app-" + manifest.id + ".kv";
     return writeAtomic(path, w.data) ? Error::ok : Error::io_error;
 }
 } // namespace flint

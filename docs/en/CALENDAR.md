@@ -5,6 +5,8 @@
 Install the `flint.calendar` package through Ignite Hub in Flare and open
 **Calendar** from Apps. It opens on the current month.
 
+To add and edit events on the watch, open the built-in [Events](SYSTEM-CALENDAR.md) app.
+
 ![Calendar with August 31, 2025 highlighted](../../examples/calendar/en.png)
 
 ## Browsing by month
