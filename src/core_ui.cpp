@@ -112,6 +112,9 @@ void Core::applyUiAction() {
             const auto current = settings_.find(key);
             input.text(key);
             input.text(current != settings_.end() && current->second == "1" ? "0" : "1");
+        } else if (value == "screen_timeout") {
+            input.text("screen_timeout_s");
+            input.text(std::to_string(nextScreenTimeout()));
         } else if (value == "language") {
             method = Method::role_set;
             input.n(unsigned(Role::locale), 1);

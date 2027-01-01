@@ -265,6 +265,7 @@ class Core {
     Error appCall(HostBinding &, AppService service, std::string_view key, std::string_view value,
         AppReply &reply);
     Error activateRole(Role role, std::string_view selection = {});
+    unsigned nextScreenTimeout() const;
     Error persistSettings();
     Error persistGrants(std::string_view exclude = {});
     void retirePackage(std::string_view id);
@@ -340,6 +341,8 @@ public:
     // Only for raw samples captured during activation of the visible built-in
     // launcher, before the next tick. Posted input handles never change owners.
     bool continuesLauncherTouch(uint64_t previous, uint64_t at) const;
+    // Owner thread. Validated idle interval for the OS display adapter, in seconds.
+    unsigned screenTimeoutSeconds() const;
     uint64_t nextWake() const;
     Error lastLogicError() const {
         return lastLogicError_;

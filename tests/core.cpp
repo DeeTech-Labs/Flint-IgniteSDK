@@ -45,6 +45,84 @@ static Bytes file(const std::string &path) {
 static std::string text(const FlintRender::Scene &scene) {
     return {reinterpret_cast<const char *>(scene.data), scene.used};
 }
+static void checkScreenTimeout(const std::string &root, const Platform &platform) {
+    namespace fs = std::filesystem;
+    const auto store = root + "/timeout-store", factory = root + "/factory";
+    const auto path = store + "/settings.bin";
+    Core core(store, factory, platform);
+    CHECK(core.begin() == Error::ok);
+    Session owner{true, true, 123};
+    auto set = [&](std::string_view key, std::string_view value, Session &session) {
+        Writer w;
+        w.text(key);
+        w.text(value);
+        const auto reply = core.handle({Method::settings_set, 1, false, w.data}, session);
+        return Error(Reader{reply.payload}.n(2));
+    };
+    auto get = [&](Core &target) {
+        const auto reply = target.handle({Method::settings_get, 2, false, {}}, owner);
+        Reader reader{reply.payload};
+        CHECK(reader.n(2) == unsigned(Error::ok));
+        const auto count = reader.n(2);
+        Values values;
+        for (unsigned i = 0; i < count; ++i) {
+            auto key = reader.text(64);
+            CHECK(values.emplace(key, reader.text()).second);
+        }
+        CHECK(reader.done());
+        return values;
+    };
+    constexpr auto key = "screen_timeout_s";
+    CHECK(core.screenTimeoutSeconds() == 15 && get(core).at(key) == "15");
+    for (auto session : {Session{false, true, 124}, Session{true, false, 125}}) {
+        const auto expected =
+            session.authenticated ? Error::incompatible_contract : Error::permission_denied;
+        const auto reply = core.handle({Method::settings_get, 1, false, {}}, session);
+        CHECK(reply.payload.size() == 2 && Error(Reader{reply.payload}.n(2)) == expected);
+        CHECK(set(key, "60", session) == expected && core.screenTimeoutSeconds() == 15);
+    }
+    CHECK(set("utc_offset", "-345", owner) == Error::ok);
+    for (unsigned seconds : {5, 10, 15, 30, 60}) {
+        const auto value = std::to_string(seconds);
+        CHECK(set(key, value, owner) == Error::ok);
+        CHECK(core.screenTimeoutSeconds() == seconds && get(core).at(key) == value);
+    }
+    allocations = 0;
+    trackAllocations = true;
+    const auto seconds = core.screenTimeoutSeconds();
+    trackAllocations = false;
+    CHECK(seconds == 60 && allocations == 0);
+
+    const auto saved = file(path);
+    CHECK(!saved.empty());
+    for (const auto value :
+        {"", "0", "4", "6", "20", "61", "05", "+5", "-5", " 5", "5 ", "15s", "5.0", "4294967301"})
+        CHECK(set(key, value, owner) == Error::invalid_argument);
+    CHECK(set(key, std::string_view("5\0", 2), owner) == Error::invalid_argument);
+    CHECK(core.screenTimeoutSeconds() == 60 && file(path) == saved);
+    CHECK(fs::create_directory(path + ".tmp"));
+    CHECK(set(key, "10", owner) == Error::io_error);
+    CHECK(fs::remove(path + ".tmp"));
+    CHECK(core.screenTimeoutSeconds() == 60 && get(core).at(key) == "60");
+    CHECK(file(path) == saved);
+    Core restored(store, factory, platform);
+    CHECK(restored.begin() == Error::ok && restored.screenTimeoutSeconds() == 60);
+    CHECK(get(restored).at("utc_offset") == "-345");
+
+    // Reject a noncanonical stored value independently of the other settings.
+    Writer malformed;
+    malformed.n(2, 2);
+    malformed.text(key);
+    malformed.text("030");
+    malformed.text("utc_offset");
+    malformed.text("-345");
+    CHECK(writeAtomic(path, malformed.data));
+    Core repaired(store, factory, platform);
+    CHECK(repaired.begin() == Error::ok && repaired.screenTimeoutSeconds() == 15);
+    const auto values = get(repaired);
+    CHECK(values.at(key) == "15" && values.at("utc_offset") == "-345");
+    CHECK(file(path) == malformed.data); // Reading defaults does not cause a flash write.
+}
 static void checkFactoryLookup(const std::string &root, Platform platform) {
     namespace fs = std::filesystem;
     const auto factory = root + "/providers", store = root + "/provider-store";
@@ -285,6 +363,7 @@ int main(int argc, char **argv) {
     };
     platform.free_storage = [] { return uint64_t(2 * 1024 * 1024); };
     platform.capabilities |= CapResources;
+    checkScreenTimeout(root, platform);
     checkFactoryLookup(root, platform);
     {
         auto startupPlatform = platform;

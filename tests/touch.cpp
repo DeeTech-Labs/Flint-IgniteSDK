@@ -465,20 +465,60 @@ int main(int argc, char **argv) {
     CHECK(touch(InputKind::touch_up, settingsX, settingsY));
     CHECK(core.runtime().manifest().id == "system.settings");
     CHECK(image(core, output / "settings.ppm"));
+    CHECK(text(core).find("Screen timeout") != std::string::npos);
+    CHECK(text(core).find("15 s") != std::string::npos);
+    CHECK(touch(InputKind::touch_down, 220, 142));
+    CHECK(image(core, output / "settings-timeout-pressed.ppm"));
+    CHECK(touch(InputKind::touch_cancel, 220, 142));
+    CHECK(touch(InputKind::touch_down, 220, 142));
+    CHECK(touch(InputKind::touch_move, 190, 142));
+    CHECK(touch(InputKind::touch_up, 220, 142));
+    CHECK(touch(InputKind::touch_down, 220, 159));
+    CHECK(touch(InputKind::touch_up, 220, 163)); // Cross into Seconds within tap tolerance.
+    CHECK(touch(InputKind::touch_down, 220, 142, 1));
+    CHECK(touch(InputKind::touch_up, 220, 142, 2));
+    CHECK(touch(InputKind::touch_cancel, 220, 142, 1));
+    CHECK(core.screenTimeoutSeconds() == 15);
+    for (const auto next : {30u, 60u, 5u, 10u, 15u}) {
+        const auto previous = core.screenTimeoutSeconds();
+        CHECK(touch(InputKind::touch_down, 70, 142));
+        CHECK(core.screenTimeoutSeconds() == previous);
+        CHECK(touch(InputKind::touch_up, 70, 142));
+        CHECK(core.screenTimeoutSeconds() == next);
+        CHECK(text(core).find(std::to_string(next) + " s") != std::string::npos);
+        CHECK(core.runtime().nextWake() == UINT64_MAX);
+    }
+    const auto &runtime = core.runtime();
+    CHECK(runtime.logicPeak() + runtime.nativePeakEstimate() <= 48 * 1024);
+    CHECK(runtime.diagnostic().instructions <= 4096);
+    std::cout << "Settings Lua peak " << runtime.logicPeak() << ", estimated native peak "
+              << runtime.nativePeakEstimate() << ", last handler instructions "
+              << runtime.diagnostic().instructions << '\n';
+
+    const auto blocked = std::filesystem::path(argv[1]) / "settings.bin.tmp";
+    CHECK(std::filesystem::create_directory(blocked));
+    CHECK(touch(InputKind::touch_down, 220, 142));
+    CHECK(touch(InputKind::touch_up, 220, 142));
+    CHECK(std::filesystem::remove(blocked));
+    CHECK(core.screenTimeoutSeconds() == 15);
+    CHECK(text(core).find("Storage error") != std::string::npos);
+    CHECK(touch(InputKind::touch_down, 140, 198));
+    CHECK(touch(InputKind::touch_up, 140, 198));
+    CHECK(text(core).find("15 s") != std::string::npos);
     // Neither cancellation nor a small slide across the two UTC buttons may change a setting.
     CHECK(touch(InputKind::touch_down, 230, 78));
     CHECK(touch(InputKind::touch_cancel, 230, 78));
     CHECK(radio);
-    CHECK(touch(InputKind::touch_down, 201, 124));
-    CHECK(touch(InputKind::touch_up, 207, 124));
+    CHECK(touch(InputKind::touch_down, 201, 107));
+    CHECK(touch(InputKind::touch_up, 207, 107));
     frames(1);
     CHECK(text(core).find("+03:00") != std::string::npos);
-    CHECK(touch(InputKind::touch_down, 180, 124));
-    CHECK(touch(InputKind::touch_up, 180, 124));
+    CHECK(touch(InputKind::touch_down, 180, 107));
+    CHECK(touch(InputKind::touch_up, 180, 107));
     frames(1);
     CHECK(text(core).find("+02:45") != std::string::npos);
-    CHECK(touch(InputKind::touch_down, 234, 124));
-    CHECK(touch(InputKind::touch_up, 234, 124));
+    CHECK(touch(InputKind::touch_down, 234, 107));
+    CHECK(touch(InputKind::touch_up, 234, 107));
     frames(1);
     CHECK(text(core).find("+03:00") != std::string::npos);
     {
@@ -503,19 +543,24 @@ int main(int argc, char **argv) {
     CHECK(!radio);
     frames(1);
     CHECK(image(core, output / "settings-radio-off.ppm"));
-    CHECK(touch(InputKind::touch_down, 234, 124));
-    CHECK(touch(InputKind::touch_up, 234, 124));
+    CHECK(touch(InputKind::touch_down, 234, 107));
+    CHECK(touch(InputKind::touch_up, 234, 107));
     frames(1);
     CHECK(text(core).find("+03:15") != std::string::npos);
     CHECK(image(core, output / "settings-all-controls.ppm"));
     CHECK(text(core).find("Seconds") != std::string::npos);
-    CHECK(touch(InputKind::touch_down, 230, 164));
-    CHECK(touch(InputKind::touch_up, 230, 164));
+    CHECK(touch(InputKind::touch_down, 230, 177));
+    CHECK(touch(InputKind::touch_up, 230, 177));
     frames(1);
     CHECK(touch(InputKind::touch_down, 234, 26));
     CHECK(touch(InputKind::touch_up, 234, 26));
     frames(1);
     CHECK(text(core).find("Секунды") != std::string::npos);
+    CHECK(text(core).find("Тайм-аут экрана") != std::string::npos);
+    CHECK(touch(InputKind::touch_down, 214, 142));
+    CHECK(touch(InputKind::touch_up, 214, 142));
+    CHECK(core.screenTimeoutSeconds() == 30 && text(core).find("30 с") != std::string::npos);
+    CHECK(image(core, output / "settings-timeout-ru.ppm"));
     CHECK(touch(InputKind::touch_down, 234, 26));
     CHECK(touch(InputKind::touch_up, 234, 26));
     frames(1);
@@ -625,6 +670,7 @@ int main(int argc, char **argv) {
     CHECK(core.launch(id, "main") == Error::ok);
     CHECK(text(core).find("Init:6") != std::string::npos); // No launch from load/update callbacks.
     CHECK(touch(InputKind::touch_up, 100, 100));
+    CHECK(text(core).find("Timeout:5") != std::string::npos && core.screenTimeoutSeconds() == 30);
     CHECK(text(core).find("Action:5") != std::string::npos &&
         !radio); // Factory role spoofing is denied.
 
