@@ -48,7 +48,8 @@ The format follows Keep a Changelog.
 - Keep revocation denied in RAM if durable persistence fails, suppress pending readings after revoke, and distinguish saved output policy from failed hardware acknowledgement.
 
 ### Added
-- Give all four Spark example apps and four stock packages matching 48 px artwork and explicit A4 masks. Verify both existing icon modes against the actual launcher in both languages.
+- Run a [system countdown](docs/en/SYSTEM-TIMER.md) across apps with pause, resume, reset and a repeatable alert. Countdown and the optional [Timer example](docs/en/TIMER.md) have distinct launcher entries. Rebuild Core and factory packages together. Add `src/core_timer.cpp` to explicit source lists. `Core::alarmRinging()` now includes countdown alerts.
+- Give all four Spark example apps and five stock packages matching 48 px artwork and explicit A4 masks. Verify both existing icon modes against the actual launcher in both languages.
 - Ship the matching factory packages, system sources and localized Spark screen captures in the installed SDK. Lua-free installations include only declarative factory packages.
 - Add a [Spark UI overview](docs/spark-ui.png) at native resolution and print density, with [layout and host checks](docs/en/UI-LAYOUT.md) for screen clearance, press feedback and touch targets.
 - Schedule up to three [local alarms](docs/en/ALARMS.md) with weekday repeats, five-minute snooze and mute-aware alerts across apps. Rebuild Core and factory packages together. Consumers with explicit source lists must add `src/core_alarms.cpp`.
