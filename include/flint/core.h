@@ -110,7 +110,7 @@ class Core {
     bool foregroundEventsPending() const;
     void stopPackageServices(std::string_view, ServiceReason);
     void forgetPackageServices(std::string_view id);
-    void clearPackageAutostart(std::string_view id);
+    static void clearPackageAutostart(Values &settings, std::string_view id);
     void reconcileServices();
     void backgroundBegin();
     bool autostartConfigured() const;
@@ -283,6 +283,8 @@ class Core {
         int16_t x, y;
         uint8_t pointer;
         bool moved{}, forwarded{}, holdCancelled{};
+        uint8_t left{}, right{}, above{}, below{};
+        void trackEditorTap(InputEvent &event);
         InputEvent down(uint64_t generation) const {
             return {InputKind::touch_down, value, generation, x, y, pointer, at};
         }
@@ -376,7 +378,7 @@ class Core {
     void retirePackage(std::string_view id);
     Error revokePackage(std::string_view id);
     void refreshProviders(std::string_view id, PreparedInstall *prepared = nullptr);
-    Error clearPackageSettings(std::string_view id);
+    Error removePackage(std::string_view id, bool recovering);
     void discardInvalidTransfer(Error error);
     Principal metricPrincipal_{};
     uint64_t metricRuntime_{~uint64_t(0)}, metricCatalog_{~uint64_t(0)};

@@ -141,25 +141,39 @@ Source File::source() {
                     fread(out.data(), 1, out.size(), f.handle) == out.size();
             }};
 }
-static Error publishAtomic(const std::string &path, std::span<const uint8_t> bytes,
-    const std::function<Error()> &beforePublish) {
-    const auto temporary = path + ".tmp";
+PendingWrite::~PendingWrite() {
+    if (!temporary_.empty())
+        unlink(temporary_.c_str());
+}
+Error PendingWrite::prepare(const std::string &path, std::span<const uint8_t> bytes) {
+    if (!temporary_.empty())
+        return Error::invalid_state;
+    auto temporary = path + ".tmp";
     FILE *file = fopen(temporary.c_str(), "wb");
     if (!file)
         return Error::io_error;
+    path_ = path;
+    temporary_ = std::move(temporary);
     bool ok = fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size();
     if (fflush(file) || fsync(fileno(file)))
         ok = false;
     if (fclose(file))
         ok = false;
-    auto result = ok ? Error::ok : Error::io_error;
-    if (ok && beforePublish)
+    return ok ? Error::ok : Error::io_error;
+}
+Error PendingWrite::publish() {
+    if (!temporary_.empty() && replaceFile(temporary_.c_str(), path_.c_str()))
+        return Error::io_error;
+    temporary_.clear();
+    return Error::ok;
+}
+static Error publishAtomic(const std::string &path, std::span<const uint8_t> bytes,
+    const std::function<Error()> &beforePublish) {
+    PendingWrite write;
+    auto result = write.prepare(path, bytes);
+    if (result == Error::ok && beforePublish)
         result = beforePublish();
-    if (result == Error::ok && replaceFile(temporary.c_str(), path.c_str()))
-        result = Error::io_error;
-    if (result != Error::ok)
-        unlink(temporary.c_str());
-    return result;
+    return result == Error::ok ? write.publish() : result;
 }
 bool writeAtomic(const std::string &path, std::span<const uint8_t> bytes) {
     return publishAtomic(path, bytes, {}) == Error::ok;
@@ -252,7 +266,7 @@ static Error finishRemoval(const std::string &root, const std::string &id) {
             return Error::io_error;
     return Error::ok;
 }
-Error PackageManager::begin() {
+Error PackageManager::begin(const std::function<Error(std::string_view)> &recoverRemoval) {
     factoryHints_.clear();
     factoryWithoutServices_ = false;
     ++revision_;
@@ -265,6 +279,7 @@ Error PackageManager::begin() {
             continue;
         struct stat st{};
         if (stat((root_ + "/" + id + ".ref").c_str(), &st) == 0 || errno != ENOENT ||
+            (recoverRemoval && recoverRemoval(id) != Error::ok) ||
             finishRemoval(root_, id) != Error::ok)
             return Error::io_error;
     }
@@ -993,7 +1008,7 @@ Error PackageManager::commit(const std::string &staging, std::string &id) {
         error = prepared->advance(4096);
     return error == Error::ok ? commit(*prepared, id) : error;
 }
-Error PackageManager::remove(std::string_view id) {
+Error PackageManager::remove(std::string_view id, const std::function<Error()> &afterCommit) {
     if (!identifier(id))
         return Error::invalid_argument;
     Installed p;
@@ -1008,6 +1023,8 @@ Error PackageManager::remove(std::string_view id) {
     if (rename((base + ".ref").c_str(), (base + ".removing").c_str()))
         return Error::io_error;
     ++revision_;
+    if (afterCommit && (error = afterCommit()) != Error::ok)
+        return error;
     if (finishRemoval(root_, std::string(id)) != Error::ok)
         return Error::io_error;
     std::vector<std::string> refs;

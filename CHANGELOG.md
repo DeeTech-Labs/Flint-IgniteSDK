@@ -6,6 +6,8 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Cancel a deletion in Spark Events when the finger leaves **Delete** and returns before release, even if Core receives the entire gesture in one tick. The editor and confirmation also run within a 31 KiB Lua heap on the host. Rebuild Core and the factory calendar together.
+- Preserve selected roles, service autostart and permissions when package removal fails before commit. Retry interrupted cleanup at startup without restoring a removed package’s settings. Rebuild C++ consumers for the optional cleanup callbacks in `PackageManager::remove` and `begin`.
 - Re-enabling the Ignite schema in VS Code after an extension update or move now replaces stale paths for the current project and preserves other schema associations.
 - Validate the first UI node as a rectangle in the project schema. Editors now flag a missing `kind`, invalid field types and unexpected properties on the 280×240 root.
 - Index the full read-only Spark factory so launcher preview can warm up regardless of directory order and service queries can skip a service-free factory. Store relative filenames and share the 32-entry limit with factory ID protection.
