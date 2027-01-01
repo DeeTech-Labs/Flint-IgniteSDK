@@ -36,4 +36,4 @@ ctest --test-dir build/debug -R '^stopwatch$' --output-on-failure
 ```
 
 Пакет будет в `build/debug/generated/examples/stopwatch/sample.ignit`, кадры 280×240 — в `build/debug/stopwatch-previews/`.
-[Сценарий CLI](../../examples/stopwatch/scenario.json) использует события `press` для старта, паузы и продолжения, `hold` для круга или сохранения на паузе и `rotate` для просмотра кругов. Отдельный [тест Core](../../tests/stopwatch.cpp) передаёт координаты касаний. Оба теста запускаются [из Python](../../tests/test_stopwatch.py).
+[Сценарий CLI](../../examples/stopwatch/scenario.json) использует события `press` для старта, паузы и продолжения, `hold` для круга или сохранения на паузе и `rotate` для просмотра кругов. Отдельный тест Core в `tests/stopwatch.cpp` передаёт координаты касаний. Оба теста запускаются из `tests/test_stopwatch.py`.

@@ -35,4 +35,4 @@ ctest --test-dir build/debug -R '^stopwatch$' --output-on-failure
 ```
 
 Find the package at `build/debug/generated/examples/stopwatch/sample.ignit` and the 280×240 frames under `build/debug/stopwatch-previews/`.
-The [CLI scenario](../../examples/stopwatch/scenario.json) uses `press` to start, pause or resume, `hold` for a lap or a paused save, and `rotate` to cycle through laps. A separate [Core test](../../tests/stopwatch.cpp) sends touch coordinates. The [Python test](../../tests/test_stopwatch.py) runs both.
+The [CLI scenario](../../examples/stopwatch/scenario.json) uses `press` to start, pause or resume, `hold` for a lap or a paused save, and `rotate` to cycle through laps. A separate Core test in `tests/stopwatch.cpp` sends touch coordinates. The Python test in `tests/test_stopwatch.py` runs both.

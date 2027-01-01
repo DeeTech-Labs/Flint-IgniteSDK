@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Install the Spark examples, previews and calculator font license with the SDK so the three guides also work after relocation.
 - Keep Spark running when the Python Companion client reopens its built-in USB Serial/JTAG port on Linux. The client no longer pulses the reset lines during connection.
 - Keep the clock unset on RTC-equipped devices until a valid reading or synchronization arrives. Report the source in diagnostics and apply small manual brightness changes exactly.
 - Validate a rollback target and stage its reference before changing permissions or stopping an app. Reload the selected theme and locale after rollback. Report failed factory role activation or rendering during recovery.

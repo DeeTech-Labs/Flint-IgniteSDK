@@ -51,7 +51,7 @@ ctest --test-dir build/debug -R '^calculator$' --output-on-failure
 ```
 
 Для установки выберите `build/calculator.ignit`. Сценарий CLI проверяет
-запуск, приостановку и возврат. [Тест клавиатуры](../../tests/test_calculator.py)
+запуск, приостановку и возврат. Тест клавиатуры в `tests/test_calculator.py`
 передаёт координаты в Core и сохраняет кадры в `build/debug/calculator-previews/`.
 Иллюстрация выше — кадр `22.ppm`, сохранённый в PNG. Физический сенсор
 и читаемость на устройстве проверяются отдельно.

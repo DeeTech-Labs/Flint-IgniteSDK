@@ -198,7 +198,14 @@ install(FILES docs/watchfaces.png DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgni
 install(DIRECTORY LICENSES/ DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/LICENSES)
 install(DIRECTORY docs/ru docs/en
     DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/docs
-    FILES_MATCHING PATTERN "*.md")
+    FILES_MATCHING PATTERN "*.md" PATTERN "stopwatch.png")
+# Keep the Spark guides usable in a relocated SDK, including the font license.
+install(DIRECTORY examples/calculator examples/stopwatch
+    examples/face-dashboard examples/face-dusk examples/face-ember examples/face-essential
+    examples/face-midnight examples/face-mono examples/face-pulse examples/face-terminal
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/examples
+    FILES_MATCHING PATTERN "project.json" PATTERN "scenario.json" PATTERN "*.lua"
+    PATTERN "*.png" PATTERN "Lato-Calculator.ttf" PATTERN "Lato-LICENSE.txt")
 install(FILES third_party/lua/lua.h third_party/lua/README.flint
     DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/third_party/lua)
 install(FILES include/flint/graphics/fonts/Lato-LICENSE.txt

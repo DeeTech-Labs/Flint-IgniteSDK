@@ -50,7 +50,7 @@ ctest --test-dir build/debug -R '^calculator$' --output-on-failure
 ```
 
 Choose `build/calculator.ignit` for installation. The CLI scenario checks launch,
-suspend and resume. The [keypad test](../../tests/test_calculator.py) sends
+suspend and resume. The keypad test in `tests/test_calculator.py` sends
 coordinates through Core and saves frames to `build/debug/calculator-previews/`.
 The illustration above is frame `22.ppm` saved as PNG. Physical touch response
 and readability on the device require separate checks.
