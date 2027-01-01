@@ -42,11 +42,9 @@ class DeviceError(RuntimeError):
 class Companion:
     def __init__(self, port):
         import serial
-        self.serial = serial.Serial(port=None, baudrate=115200, timeout=.1, write_timeout=3)
-        self.serial.dtr = False
-        self.serial.rts = False
-        self.serial.port = port
-        self.serial.open()
+        # Let pySerial keep its default line levels. Clearing DTR before RTS on
+        # Linux produces a reset pulse on Spark's built-in USB Serial/JTAG port.
+        self.serial = serial.Serial(port=port, baudrate=115200, timeout=.1, write_timeout=3)
         self.sequence, self.buffer = 0, bytearray()
         self.events = {}
         self.capabilities = 0
