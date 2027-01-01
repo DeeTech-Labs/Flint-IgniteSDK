@@ -20,11 +20,11 @@ with tempfile.TemporaryDirectory() as directory:
     factory.mkdir()
     for source in (ROOT / 'system').glob('*.json'):
         # This fixture exercises exactly two factory tiles before adding user apps.
-        if source.stem == 'alarms':
+        if source.stem in ('alarms', 'watchfaces'):
             continue
         (factory / (source.stem + '.ignit')).write_bytes(compile_project(
             json.loads(source.read_text(encoding='utf-8')), source.parent))
-    # Two example apps and an installed watchface exercise the user catalog.
+    # Two example apps, a standalone watchface and a mixed package exercise the catalog.
     # The short titles and bundled icons are test fixtures only.
     for example, title, icon in (
             ('pc-monitor', 'Монитор', ROOT / 'examples/icons/main.png'),
@@ -39,15 +39,24 @@ with tempfile.TemporaryDirectory() as directory:
                                  'representation': 'INDEX8'}]
         project['components'][0]['capabilities'] |= 2
         (root / f'{example}.ignit').write_bytes(compile_project(project, fixture))
-    face = json.loads((ROOT / 'system/clock.json').read_text(encoding='utf-8'))
-    face.update(id='test.watchface', name='Циферблат', publisher='tests')
-    ui = face['components'][0]['ui']
-    # User watchfaces use the public time binding independently of the factory seconds option.
-    ui[:] = [node for node in ui if node.get('text') != '${clock.seconds}']
-    for node in ui:
-        if node.get('text') == '${clock.minutes}':
-            node['text'] = '${time.read}'
-    (root / 'watchface.ignit').write_bytes(compile_project(face, ROOT / 'system'))
+    face = {
+        'id': 'main', 'type': 'watchface', 'role': 'clock', 'capabilities': 1,
+        'permissions': ['ui.render', 'time.read'],
+        'budget': {'internal': 16384, 'external': 0, 'instructions': 4096},
+        'ui': [{'kind': 'rect', 'w': 280, 'h': 240, 'color': '#102030'},
+               {'kind': 'text', 'x': 60, 'y': 120, 'text': '${time.read}', 'color': '#ffffff'}],
+    }
+    tool = {
+        'id': 'tool', 'type': 'app', 'capabilities': 1, 'permissions': ['ui.render'],
+        'budget': {'internal': 16384, 'external': 0, 'instructions': 4096},
+        'ui': [{'kind': 'rect', 'w': 280, 'h': 240, 'color': '#102030'}],
+    }
+    # The first component is intentionally not the launch target of the mixed package.
+    for package, title, components in (
+            ('watchface', 'Dial', [face]), ('mixed', 'Tools', [face, tool])):
+        project = {'id': 'test.' + package, 'name': title, 'publisher': 'tests',
+                   'version': 1, 'components': components}
+        (root / f'{package}.ignit').write_bytes(compile_project(project, root))
     subprocess.run([sys.argv[1], str(root / 'store'), str(factory), sys.argv[2],
                     str(root)], check=True)
 
@@ -133,12 +142,21 @@ with tempfile.TemporaryDirectory() as directory:
     empty = root / 'empty-factory'
     empty.mkdir()
     for source in (ROOT / 'system').glob('*.json'):
-        if source.stem in ('settings', 'services', 'alarms'):
+        if source.stem in ('settings', 'services', 'alarms', 'watchfaces'):
             continue
         project = json.loads(source.read_text(encoding='utf-8'))
         (empty / (source.stem + '.ignit')).write_bytes(compile_project(project, source.parent))
     subprocess.run([sys.argv[1], str(root / 'empty-store'), str(empty),
                     str(Path(sys.argv[2]) / 'empty')], check=True)
+    # Keep all 120 app rows independent of the factory app set and hidden watchfaces.
+    large = root / 'large-factory'
+    shutil.copytree(empty, large)
+    for index in range(120):
+        project = {'id': f'test.large-{index}', 'name': f'App {index}', 'publisher': 'tests',
+                   'version': 1, 'components': [tool]}
+        (large / f'large-{index}.ignit').write_bytes(compile_project(project, root))
+    subprocess.run([sys.argv[1], str(root / 'large-store'), str(large),
+                    str(Path(sys.argv[2]) / 'large')], check=True)
     shutil.copyfile(factory / 'settings.ignit', empty / 'settings.ignit')
     subprocess.run([sys.argv[1], str(root / 'single-store'), str(empty),
                     str(Path(sys.argv[2]) / 'single')], check=True)
@@ -190,8 +208,7 @@ def expected_icon(path, themed, palette):
 def check_icons(frame, expected):
     # Filesystem order varies. Require every full 48x48 tile exactly once.
     pending = expected.copy()
-    positions = [(50, 61), (182, 61)]
-    positions += [(116, 147)] if len(expected) == 3 else [(50, 147), (182, 147)]
+    positions = [(50, 61), (182, 61), (50, 147), (182, 147)]
     with Image.open(frame) as image:
         for x, y in positions:
             tile = image.crop((x, y, x + 48, y + 48)).tobytes()
@@ -200,38 +217,40 @@ def check_icons(frame, expected):
     assert not pending
 
 
-# Render real packages in two small catalogues. The stock clock is a watchface,
-# so its package icon does not add a launcher tile.
-for group, names in (("apps", ("calendar", "calculator", "timer", "stopwatch")),
-                     ("sections", ("settings", "services", "alarms"))):
-    with tempfile.TemporaryDirectory(dir=ROOT / "temp") as work:
-        directory = Path(work)
-        catalog = directory / "factory"
-        catalog.mkdir()
-        for name in ("clock", "locale", "locale-ru", "launcher", "theme"):
-            shutil.copyfile(FACTORY_DIR / (name + ".ignit"), catalog / (name + ".ignit"))
-        assets = {}
-        for name in names:
-            if group == "apps":
-                package = EXAMPLES_DIR / name / "sample.ignit"
-                base = ROOT / "examples" / name
-                assets[name] = {"normal": base / "icon.png", "themed": base / "mask.png"}
-            else:
-                package = FACTORY_DIR / (name + ".ignit")
-                base = ROOT / "system/assets"
-                assets[name] = {"normal": base / (name + ".png"),
-                                "themed": base / (name + "-mask.png")}
-            shutil.copyfile(package, catalog / (name + ".ignit"))
-        theme = json.loads((ROOT / "system/theme.json").read_text(encoding="utf-8"))
-        palette = theme["components"][0]["values"]
-        for mode in ("themed", "normal"):
-            palette["icons"] = mode
-            (catalog / "theme.ignit").write_bytes(compile_project(theme, directory))
-            themed = mode == "themed"
-            expected = {expected_icon(paths[mode], themed, palette): name
-                        for name, paths in assets.items()}
-            assert len(expected) == len(names)
-            output = frames / mode / group
-            subprocess.run([sys.argv[1], directory / mode, catalog, output], check=True)
-            for language in ("ru", "en"):
-                check_icons(output / f"{language}.ppm", expected)
+# Four factory tiles plus four installed apps. Installing all eight faces must
+# not add tiles. Only the system.watchfaces app uses the stock clock glyph.
+with tempfile.TemporaryDirectory(dir=ROOT / "temp") as work:
+    directory = Path(work)
+    catalog = directory / "factory"
+    shutil.copytree(FACTORY_DIR, catalog)
+    install = directory / "install"
+    install.mkdir()
+    apps = ("calendar", "calculator", "timer", "stopwatch")
+    faces = sorted(EXAMPLES_DIR.glob("face-*/sample.ignit"))
+    assert len(faces) == 8
+    for package in faces + [EXAMPLES_DIR / name / "sample.ignit" for name in apps]:
+        shutil.copyfile(package, install / (package.parent.name + ".ignit"))
+    theme = json.loads((ROOT / "system/theme.json").read_text(encoding="utf-8"))
+    palette = theme["components"][0]["values"]
+    for mode in ("themed", "normal"):
+        palette["icons"] = mode
+        (catalog / "theme.ignit").write_bytes(compile_project(theme, directory))
+        themed = mode == "themed"
+        output = frames / mode / "catalog"
+        subprocess.run([sys.argv[1], directory / mode, catalog, output, install], check=True)
+        sections = ("clock", "settings", "services", "alarms")
+        suffix = "-mask.png" if themed else ".png"
+        stock = {expected_icon(ROOT / "system/assets" / (name + suffix), themed, palette): name
+                 for name in sections}
+        artwork = "mask.png" if themed else "icon.png"
+        installed = {expected_icon(ROOT / "examples" / name / artwork, themed, palette): name
+                     for name in apps}
+        assert len(stock) == len(installed) == 4
+        for language in ("ru", "en"):
+            home = output / f"{language}-sections.ppm"
+            check_icons(home, stock)
+            check_icons(output / f"{language}-apps.ppm", installed)
+            # The chooser contact changes exactly one card, never its neighbours.
+            with Image.open(home) as idle, Image.open(output / f"{language}-pressed.ppm") as down:
+                bounds = ImageChops.difference(idle, down).getbbox()
+                assert bounds in [(x, y, x+124, y+80) for x in (12, 144) for y in (56, 142)]

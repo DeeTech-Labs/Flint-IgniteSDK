@@ -980,17 +980,18 @@
         },
         "values": {
           "type": "object",
-          "maxProperties": 65535,
+          "description": "The compiler checks UTF-8 byte limits of 1–64 per key and 0–192 per value. The encoded section including the count and all length prefixes must fit in 4096 bytes.",
+          "maxProperties": 64,
           "propertyNames": {
             "type": "string",
-            "minLength": 0,
-            "maxLength": 65535,
+            "minLength": 1,
+            "maxLength": 64,
             "pattern": "^[^\\u0000]*$"
           },
           "additionalProperties": {
             "type": "string",
             "minLength": 0,
-            "maxLength": 65535,
+            "maxLength": 192,
             "pattern": "^[^\\u0000]*$"
           }
         },

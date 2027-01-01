@@ -21,7 +21,7 @@ int main(int argc, char **argv) {
     const bool ru = std::string_view(argv[5]) == "ru";
     fs::create_directories(store);
     fs::create_directories(output);
-    constexpr size_t alarmBytes = 152; // FLA2, three records plus header and CRC.
+    constexpr size_t alarmBytes = 152;   // FLA2, three records plus header and CRC.
     constexpr uint64_t due = 1793592000; // Monday, 07:00 UTC+3.
 #ifndef FLINT_ENABLE_LUA
     // A schedule persisted by the Lua editor must still ring on a declarative-only host.
@@ -41,8 +41,11 @@ int main(int argc, char **argv) {
     bool muted = false;
     Platform::PairingPrompt prompt;
     p.capabilities |= CapTouchEvents;
+    p.background.maxServices = 2;
+    p.background.memoryBytes = 131072;
     p.system_ui = p.read_only_factory = true;
     p.monotonic = [&] { return at; };
+    p.microseconds = [&] { return at * 1000; };
     p.rtc_read = [](uint64_t &epoch) {
         epoch = due - 10;
         return Error::ok;
@@ -166,6 +169,57 @@ int main(int argc, char **argv) {
 #ifdef FLINT_ENABLE_LUA
     CHECK(core.runtime().manifest().id == "system.settings");
     tap(31, 27);
+    CHECK(core.runtime().manifest().id == dusk);
+    drag(245, 14, 25, 18);
+    tick(100);
+    CHECK(core.runtime().manifest().id == "system.launcher");
+    // A face contributes a choice, never an app. The one native tile uses the
+    // same live view and selection as a long press. Package order is not fixed.
+    unsigned apps{}, chooserIndex{};
+    packages.visit([&](const Installed &installed) {
+        for (const auto &component : installed.manifest.components) {
+            if (!launcherApp(installed, component))
+                continue;
+            CHECK(component.type == Component::app && installed.manifest.id != dusk);
+            ++apps;
+            if (installed.manifest.id == "system.watchfaces") {
+                CHECK(!chooserIndex);
+                chooserIndex = apps;
+            }
+        }
+        return true;
+    });
+    CHECK(chooserIndex && apps >= 4);
+    const auto openFromApps = [&] {
+        FlintRender::Scene scene;
+        for (unsigned page = 0; page < apps; ++page) {
+            CHECK(core.scene(scene) == Error::ok);
+            for (unsigned i = 0; i < scene.count; ++i) {
+                const auto &icon = scene.ops[i];
+                if (icon.kind == FlintRender::CatalogIcon && icon.extra == chooserIndex &&
+                    icon.y >= 56 && icon.y + 48 <= 222) {
+                    tap(icon.x + 24, icon.y + 24);
+                    frame(chooser);
+                    frame("Dusk");
+                    return;
+                }
+            }
+            drag(120, 195, 120, 92);
+            tick(100);
+        }
+        CHECK(false);
+    };
+    if (apps == 4)
+        frame(chooser, "apps");
+    openFromApps();
+    tap(30, 28);
+    CHECK(core.runtime().manifest().id == "system.launcher");
+    frame(ru ? "Приложения" : "Apps");
+    openFromApps();
+    tap(140, 150);
+    CHECK(frame("06:59") == preview);
+    tap(140, 150);
+    tap(200, 200);
     CHECK(core.runtime().manifest().id == dusk);
     drag(245, 14, 25, 18);
     tick(100);

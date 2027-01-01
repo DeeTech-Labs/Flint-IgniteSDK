@@ -95,25 +95,21 @@ void Core::prepareLauncher(
             onPackage(installed);
         const auto &manifest = installed.manifest;
         for (const auto &component : manifest.components) {
-            // The legacy text binding also lists the launcher itself.
-            if (rebuild && !summaryFull &&
-                (component.type == Component::app || component.type == Component::watchface) &&
-                manifest.id != "system.boot" && manifest.id != "system.operations" &&
-                manifest.id != "system.status") {
+            if (!launcherApp(installed, component))
+                continue;
+            if (rebuild && !summaryFull) {
                 summaryFull = launcher_.size() + manifest.name.size() >= 170;
                 if (!summaryFull)
                     launcher_ += manifest.name + "  ";
             }
-            if (!launcherApp(installed, component))
-                continue;
             if (index >= first && index - first < launcherRows_.size()) {
                 auto &item = launcherRows_[index - first];
                 item.name = manifest.name;
                 item.target = manifest.id + "/" + component.id;
                 item.label = nullptr;
                 if (installed.factory) {
-                    if (component.role == Role::clock)
-                        item.label = "clock";
+                    if (manifest.id == "system.watchfaces")
+                        item.label = "watchfaces";
                     else if (component.role == Role::settings)
                         item.label = "settings";
                     else if (manifest.id == "system.alarms")
@@ -239,13 +235,8 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
             const auto label = locale_.find(item.label);
             if (label != locale_.end())
                 result = label->second;
-            else if (std::string_view(item.label) == "alarms") {
-                const auto code = locale_.find("language_code");
-                if (code != locale_.end() && code->second == "ru")
-                    result = "Будильники";
-            }
         }
-        result = uiText(std::move(result), 114);
+        result = uiText(std::move(result), 122);
         if (row) {
             const auto limit = MaxAppString - item.target.size() - 4;
             if (result.size() > limit) {
@@ -398,9 +389,9 @@ uint64_t Core::nextWake() const {
     if ((chooser_ && chooser_->dirty) || !pendingUiAction_.empty() || install_ || operationDirty_ ||
         (edge_ && edge_->dirty) || !events_.empty())
         return at;
-    auto next = std::min(
-        {clockHoldDeadline(), runtime_.nextWake(), sensors_.nextWake(foregroundBinding_.key),
-            backgroundNextWake(), systemNext_, alarmNext_, nextEpochSave_, startupUntil_, operationUntil_});
+    auto next = std::min({clockHoldDeadline(), runtime_.nextWake(),
+        sensors_.nextWake(foregroundBinding_.key), backgroundNextWake(), systemNext_, alarmNext_,
+        nextEpochSave_, startupUntil_, operationUntil_});
     // Backend conversion/sampling deadlines must wake an otherwise idle Core. Do not use
     // Broker's combined wake here: a throttled service's pending event must wait for tokens.
     if (platform_.sensors)
@@ -730,6 +721,10 @@ Error Core::activateRole(Role role, std::string_view selection) {
 }
 
 Error Core::launch(std::string_view id, std::string_view component) {
+    // The factory chooser uses a separate view so Back restores the caller and its scroll
+    // position. A hold on a face enters the very same view.
+    if (id == "system.watchfaces" && component == "main")
+        return openChooser();
     Installed p;
     File file;
     Package package;

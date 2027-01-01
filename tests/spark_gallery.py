@@ -6,7 +6,7 @@ from PIL import Image
 
 # Keep each row together. Only the sheet gets a mask. Do not change the source PPMs.
 ROWS = (
-    ("system-ui/ru-clock-synced", "chooser/collection/stock-ru", "quick/ru", "system-ui/themed/apps/ru"),
+    ("system-ui/ru-clock-synced", "chooser/collection/stock-ru", "quick/ru", "system-ui/themed/catalog/ru-sections"),
     ("system-ui/ru-settings", "services/list-ru", "services/detail-ru", "system-ui/states/ru-pairing"),
     ("alarm/ru-full", "alarm/ru-edit", "alarm/ru-ring", "system-ui/states/ru-removing"),
     ("calendar/2", "calculator/22", "timer/ru-seconds", "stopwatch/ru/paused"),
@@ -62,6 +62,6 @@ if __name__ == "__main__":
     gallery(build, ROWS, "spark-ui.png")
     for language in ("ru", "en"):
         gallery(build, list(controls(language)), f"controls-{language}.png")
-        icons = [[f"system-ui/{mode}/{group}/{language}" for group in ("sections", "apps")]
+        icons = [[f"system-ui/{mode}/catalog/{language}-{group}" for group in ("sections", "apps")]
                  for mode in ("themed", "normal")]
         gallery(build, icons, f"icons-{language}.png")

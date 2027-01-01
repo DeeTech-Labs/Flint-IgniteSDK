@@ -69,13 +69,13 @@ Inspect antialiasing and thin strokes visually as well.
 
 ### Launcher icons
 
-[Core launcher captures](icons.png) show the same seven packages in both Ignite
+[Core launcher captures](icons.png) show the same eight tiles in both Ignite
 icon modes. The top row uses `themed` with A4 masks in `theme.accent`. The
-bottom row uses `normal` with INDEX8 artwork. System sections are on the left
-and example apps on the right. Each catalogue is assembled separately for
-comparison. Storage determines tile order. The author supplies the app name
-in the manifest. The stock clock retains its package icon without taking a
-launcher slot.
+bottom row uses `normal` with INDEX8 artwork. The left column shows four system
+sections. The right column shows the same catalogue after scrolling to the four
+installed apps. Storage determines tile order. Authors supply app names in
+the manifest. [Watch faces](../../system/watchfaces.json) uses the clock icon
+and lists all eight installed watch faces.
 
 The stock set uses 48×48 px canvases. Each 46×46 px tile has a 14 px radius
 and a 1 px inset. The main strokes are 3 px wide with round caps. Bells
@@ -107,7 +107,8 @@ for formats and selection rules.
 - **Home.** Swipe up from the bottom edge of an app to return to the selected
   watchface. Start higher to scroll a list. This gesture cannot dismiss
   system confirmation prompts.
-- **Apps.** The built-in clock is already on the home screen. One or two apps
+- **Apps.** Open Watch faces to browse all installed faces. If a package also
+  contains an app, its app tile stays in the launcher. One or two apps
   each get a full-width tile. Three or more use two columns with a lone final
   tile spanning both. Scroll up to see the fifth and subsequent apps.
 - **Settings.** Tap the globe and language code to switch between English and

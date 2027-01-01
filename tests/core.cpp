@@ -457,7 +457,7 @@ int main(int argc, char **argv) {
     Core core(root + "/store", root + "/factory", platform);
     CHECK(core.begin() == Error::ok);
     CHECK(core.runtime().manifest().id == "system.clock");
-    CHECK(core.packages().list().size() == 10);
+    CHECK(core.packages().list().size() == 11);
     Session session{true, false, 7};
     uint32_t sequence = 0;
     auto request = [&](Method method, Bytes data = Bytes{}, Bytes *result = nullptr) {
@@ -547,13 +547,13 @@ int main(int argc, char **argv) {
     CHECK(chunk(v1, 101, 10) == Error::invalid_argument);
     CHECK(chunk(v1, 100, v1.size() - 100) == Error::ok);
     CHECK(request(Method::install_commit) == Error::ok);
-    CHECK(core.packages().list().size() == 11);
+    CHECK(core.packages().list().size() == 12);
     lowMemory = true;
     CHECK(core.launch("test.monitor", "main") == Error::resource_exhausted);
     CHECK(core.runtime().manifest().id == "system.clock");
-    CHECK(core.packages().list().size() == 11);
+    CHECK(core.packages().list().size() == 12);
     CHECK(core.packages().begin() == Error::ok);
-    CHECK(core.packages().list().size() == 11);
+    CHECK(core.packages().list().size() == 12);
     lowMemory = false;
     CHECK(core.launch("test.monitor", "main") == Error::ok);
     CHECK(core.scene(scene) == Error::ok);
@@ -791,6 +791,19 @@ int main(int argc, char **argv) {
     Writer remove;
     remove.text("test.monitor");
     CHECK(core.launch("system.launcher", "main") == Error::ok);
+    CHECK(core.scene(scene) == Error::ok);
+    // Installed apps can be beyond the first two rows of the factory catalog.
+    unsigned monitorIndex{};
+    core.packages().visit([&](const Installed &entry) {
+        if (entry.manifest.id == "test.monitor")
+            return false;
+        for (const auto &component : entry.manifest.components)
+            monitorIndex += launcherApp(entry, component);
+        return true;
+    });
+    CHECK(core.postInput({InputKind::rotate, int32_t(monitorIndex), core.runtime().generation()}) ==
+        Error::ok);
+    core.tick();
     CHECK(core.scene(scene) == Error::ok);
     CHECK(text(scene).find("PC Mon") != std::string::npos);
     CHECK(request(Method::remove, remove.data) == Error::ok);

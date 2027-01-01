@@ -63,7 +63,7 @@ def exercise(output, samples=None):
         root = Path(work)
         factory = root / 'factory'
         factory.mkdir()
-        for name in ('clock', 'locale', 'locale-ru', 'theme', 'status'):
+        for name in ('clock', 'locale', 'locale-ru', 'theme', 'status', 'watchfaces'):
             src = FACTORY_DIR / (name + '.ignit')
             shutil.copyfile(src, factory / src.name)
         fixture(root, 'other', 1, role='none')
