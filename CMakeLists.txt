@@ -356,7 +356,7 @@ foreach(_source IN LISTS _factory_sources)
         DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/factory)
 endforeach()
 
-install(DIRECTORY examples/text-layout examples/thermometer-service
+install(DIRECTORY examples/counter examples/icons examples/text-layout examples/thermometer-service
     DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/examples
     FILES_MATCHING PATTERN "project.json" PATTERN "scenario.json" PATTERN "*.lua" PATTERN "*.png")
 

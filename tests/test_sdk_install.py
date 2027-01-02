@@ -101,10 +101,35 @@ with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
     assert (data / "docs/spark-ui.png").is_file()
     apps = ("calculator", "calendar", "stopwatch", "timer", "world-clock", "device-info", "multi-screen")
     for language in ("en", "ru"):
-        for guide in (*apps, "hello-world", "watchfaces", "ui-layout", "alarms", "system-timer", "system-calendar"):
+        for guide in (*apps, "hello-world", "visual-examples", "watchfaces", "ui-layout", "alarms", "system-timer", "system-calendar"):
             page = data / "docs" / language / (guide.upper() + ".md")
             for link in re.findall(r"\]\(([^)]+)\)", page.read_text(encoding="utf-8")):
                 assert (page.parent / link).is_file(), (page, link)
+    # Build from relocated sources and compare the final RGB bytes with the installed guides.
+    for name in ("counter", "icons", "text-layout"):
+        source = examples / name
+        package = root / (name + ".ignit")
+        scenario = source / "scenario.json"
+        reference = data / "docs/en" / ("icons-example.png" if name == "icons" else name + ".png")
+        assert (source / "project.json").is_file() and not (source / "sample.ignit").exists()
+        if name == "icons":
+            for asset in ("main.png", "mask.png", "light.png", "dark.png"):
+                assert (source / asset).read_bytes() == (ROOT / "examples/icons" / asset).read_bytes()
+        assert reference.read_bytes() == (ROOT / "docs/en" / reference.name).read_bytes()
+        options = []
+        if name != "icons":
+            assert scenario.is_file() and (source / "main.lua").is_file()
+            if not with_lua:
+                continue
+            options = ["--scenario", scenario]
+        installed("build", source / "project.json", package)
+        assert package.read_bytes() == (EXAMPLES_DIR / name / "sample.ignit").read_bytes()
+        installed("run", package, "--image", image, *options)
+        with Image.open(image) as frame, Image.open(reference) as guide:
+            assert guide.format == "PNG" and guide.mode == "RGB"
+            assert frame.size == guide.size == (280, 240)
+            assert frame.tobytes() == guide.tobytes(), name
+
     for name in ("calculator", "calendar"):
         assert (examples / name / "Lato-LICENSE.txt").read_bytes() == (
             data / "third_party/Lato/Lato-LICENSE.txt").read_bytes()

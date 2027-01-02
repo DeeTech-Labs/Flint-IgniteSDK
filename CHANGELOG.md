@@ -88,6 +88,7 @@ The format follows Keep a Changelog.
 - Keep revocation denied in RAM if durable persistence fails, suppress pending readings after revoke, and distinguish saved output policy from failed hardware acknowledgement.
 
 ### Added
+- Ship Counter and Icons sources with the SDK and add [illustrated guides](docs/en/VISUAL-EXAMPLES.md) for Counter, Icons and Text Layout. Installation tests compare the rendered frames with the guide images.
 - Start with [Hello World](docs/en/HELLO-WORLD.md), a static Spark app included in SDK installations with or without Lua.
 - Add [Ignite Steps](docs/en/MULTI-SCREEN.md), a bilingual Lua example with list and detail screens, touch cancellation and a runnable navigation scenario.
 - Open Brightness under [Settings → Display](docs/en/UI-LAYOUT.md) on Spark. Settings v11 and Status v9 show the applied brightness, saved manual level and profile limit separately. Adjust by five percentage points or use automatic brightness with a light sensor. After wake, Settings shows Fallback if no fresh reading arrives within one second.
