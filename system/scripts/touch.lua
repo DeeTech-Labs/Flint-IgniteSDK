@@ -26,6 +26,8 @@ end
 
 local function hit(x,y)
     if x<8 or x>=272 or y<8 or y>=232 then return -1 end
+    -- The visible indicator accepts drags but never selects a row.
+    if limit>0 and x>=269 and y>=43 and y<197 then return -1 end
     local row=(p//1000+y-8)//pitch
     return row>=0 and row<count and row or -1
 end

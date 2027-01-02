@@ -6,6 +6,8 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Restore the previous app or watch face when a Companion clock selection fails after launch. Both Companion and the on-watch chooser check the first frame before saving the choice.
+- Prevent taps on the Spark Apps scroll indicator from opening a row. Show the package ID when the built-in font can display only replacement glyphs or spaces for an app name.
 - Match the Russian and English setup guides to Flare’s installation, sensor permissions, service controls and CPU/RAM sharing. Clarify where to stop a service on the watch.
 - Restore the same Apps rows and button focus when returning from an app or swiping in from the Spark watch face. The preview matches the reopened list. Restarting Core or changing the catalog resets the position.
 - Keep the UTC offset shown in a Lua watch face preview in sync with its captured time and date. Reopening the preview picks up any offset change.

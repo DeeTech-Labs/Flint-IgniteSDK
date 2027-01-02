@@ -150,6 +150,30 @@ static int checkMenu(Core &core, uint64_t &now, const std::filesystem::path &exa
         CHECK(active() == "system.launcher/main");
         if (!count)
             continue;
+        if (count == 4) {
+            // The hidden scrollbar reserves no space.
+            CHECK(tap(271, 196) && active() == apps[3]);
+            CHECK(core.launch("system.launcher", "main") == Error::ok);
+        }
+        if (count == 5) {
+            CHECK(input(InputKind::touch_down, 270, 92));
+            CHECK(menuFrame(core, count, 0, output / (name + "-track-down.ppm")) == 0);
+            CHECK(input(InputKind::touch_up, 270, 92) && active() == "system.launcher/main");
+            for (int x : {269, 270, 271})
+                for (int y : {43, 63, 64, 119, 120, 175, 176, 196})
+                    CHECK(tap(x, y) && active() == "system.launcher/main");
+            // Crossing the edge by one pixel must not arm or complete a tap.
+            for (const auto &[from, to] : {std::pair{268, 269}, {269, 268}}) {
+                CHECK(input(InputKind::touch_down, from, 92));
+                CHECK(input(InputKind::touch_up, to, 92));
+                CHECK(active() == "system.launcher/main");
+            }
+            for (int y : {42, 63, 64, 119, 120, 175, 176, 197}) {
+                const int x = y == 42 || y == 197 ? 271 : 268;
+                CHECK(tap(x, y) && active() == apps[(y - 8) / 56]);
+                CHECK(core.launch("system.launcher", "main") == Error::ok);
+            }
+        }
         if (count == 120) {
             CHECK(input(InputKind::rotate, 0, 0, count - 1));
             CHECK(menuFrame(core, count, count - 4, output / (name + "-rotate.ppm")) == 0);
@@ -261,7 +285,7 @@ int main(int argc, char **argv) {
         selection.n(unsigned(Role::locale), 1);
         selection.text(std::string(locale) == "ru" ? "system.locale-ru/ru" : "system.locale/en");
         CHECK(request(Method::role_set, selection) == Error::ok);
-        if (iconList) {
+        if (iconList || fixture == "labels") {
             CHECK(core.launch("system.launcher", "main") == Error::ok);
             const auto input = [&](InputKind kind, int x, int y) {
                 now += 24;
@@ -274,6 +298,42 @@ int main(int argc, char **argv) {
             const auto path = [&](const char *name) {
                 return output / (std::string(locale) + "-" + name + ".ppm");
             };
+            if (fixture == "labels") {
+                CHECK(menuFrame(core, 4, 0, path("launcher")) == 0);
+                FlintRender::Scene list;
+                CHECK(core.scene(list) == Error::ok);
+                std::vector<Manifest> apps;
+                for (const auto &pkg : core.packages().list())
+                    for (const auto &component : pkg.manifest.components)
+                        if (launcherApp(pkg, component))
+                            apps.push_back(pkg.manifest);
+                CHECK(apps.size() == 4);
+                size_t row = 0;
+                for (unsigned i = 0; i < list.count; ++i) {
+                    const auto &op = list.ops[i];
+                    if (op.kind != FlintRender::Text)
+                        continue;
+                    const auto &app = apps[row++];
+                    const std::string_view text(
+                        reinterpret_cast<const char *>(list.data + op.offset), op.length);
+                    CHECK(
+                        FlintRender::textWidth(op.font, list.data + op.offset, op.length) <= op.w);
+                    if (app.id.starts_with("clock.")) {
+                        CHECK(text.starts_with("clock.") && text.ends_with("…"));
+                        const auto prefix =
+                            text.substr(0, text.size() - std::string_view("…").size());
+                        CHECK(app.id.starts_with(prefix));
+                    } else
+                        CHECK(text == (app.id == "blank" ? app.id : app.name));
+                    // A shortened label must still open the full package/component target.
+                    CHECK(input(InputKind::touch_down, 120, op.y) == 0);
+                    CHECK(input(InputKind::touch_up, 120, op.y) == 0);
+                    CHECK(core.runtime().manifest().id == app.id);
+                    CHECK(core.runtime().component().id == app.components.front().id);
+                    CHECK(core.launch("system.launcher", "main") == Error::ok);
+                }
+                continue;
+            }
             const auto motion = [&](const char *reduced) {
                 Writer setting;
                 setting.text("reduce_motion");
@@ -281,9 +341,10 @@ int main(int argc, char **argv) {
                 return request(Method::settings_set, setting);
             };
             const auto shiftRow = [&](int dy) {
-                CHECK(input(InputKind::touch_down, 132, 120) == 0);
-                CHECK(input(InputKind::touch_move, 132, 120 + dy) == 0);
-                CHECK(input(InputKind::touch_up, 132, 120 + dy) == 0);
+                // Touching the indicator must still allow dragging the list.
+                CHECK(input(InputKind::touch_down, 270, 120) == 0);
+                CHECK(input(InputKind::touch_move, 270, 120 + dy) == 0);
+                CHECK(input(InputKind::touch_up, 270, 120 + dy) == 0);
                 return 0;
             };
             // The chooser may occupy any of the six factory rows.
@@ -349,9 +410,15 @@ int main(int argc, char **argv) {
                 CHECK(menuFrame(core, totalRows, (start - travel) / pitch, {}) == 0);
             }
             CHECK(motion("0") == Error::ok);
-            CHECK(input(InputKind::touch_down, 90, 92) == 0);
-            CHECK(input(InputKind::touch_move, 205, 95) == 0);
-            CHECK(input(InputKind::touch_up, 205, 95) == 0);
+            // Finish a right swipe on the indicator.
+            CHECK(input(InputKind::touch_down, 210, 92) == 0);
+            CHECK(input(InputKind::touch_move, 270, 95) == 0);
+            CHECK(input(InputKind::touch_up, 270, 95) == 0);
+            CHECK(core.runtime().manifest().id == "system.clock");
+            CHECK(core.launch("system.launcher", "main") == Error::ok);
+            // A host pointer can continue beyond the bezel after starting on the track.
+            CHECK(input(InputKind::touch_down, 270, 92) == 0);
+            CHECK(input(InputKind::touch_up, 326, 92) == 0);
             CHECK(core.runtime().manifest().id == "system.clock");
             CHECK(core.launch("system.launcher", "main") == Error::ok);
             CHECK(input(InputKind::touch_down, 140, 232) == 0);

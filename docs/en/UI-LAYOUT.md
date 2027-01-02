@@ -24,7 +24,7 @@ and bottom endpoints.
 | --- | --- | --- |
 | Back in [Settings](../../system/settings.json), [Services](../../system/services.json), [Alarms](../../system/alarms.json), [Countdown](SYSTEM-TIMER.md), [Events](SYSTEM-CALENDAR.md) and the watchface chooser | 38×38 circle at (14, 10), 16×16 chevron at (25, 21) | x ∈ [0, 58), y ∈ [0, 56) |
 | Close quick settings | Same circle with an upward chevron | x ∈ [0, 58), y ∈ [0, 56) |
-| [Apps](../../system/launcher.json) | Four 56 px rows. Icons are 48×48 at x = 24. Labels start at x = 84 and fit in 164 px | x ∈ [8, 272), y ∈ [8, 232). The first row starts at y = 8 |
+| [Apps](../../system/launcher.json) | Four 56 px rows. Icons are 48×48 at x = 24. Labels start at x = 84 and fit in 164 px | x ∈ [8, 272), y ∈ [8, 232). Exclude the visible indicator at x ∈ [269, 272), y ∈ [43, 197) |
 | Equal action pair, e.g. Stopwatch | Two 124 px buttons at x = 12 and 144 | The gap [136, 144) triggers neither action |
 
 - Leave **3 px** clearance at each corner. Measure x and y from the outer edges
@@ -74,7 +74,10 @@ icon modes. The top row uses `themed` with A4 masks in `theme.accent`. The
 bottom row uses `normal` with INDEX8 artwork. The first two columns show the six
 system apps before and after scrolling by two rows. The right column shows the four
 installed apps. Storage determines row order. Authors supply app names in
-the manifest. [Watch faces](../../system/watchfaces.json) uses the clock icon
+the manifest. If Body renders only replacement glyphs or spaces, Apps shows the
+package ID. Mixed names and literal question marks are preserved. Long labels
+end in an ellipsis. Tapping a row still opens the original component by its
+full identifier. [Watch faces](../../system/watchfaces.json) uses the clock icon
 and lists all ten installed watch faces.
 
 The stock set uses 48×48 px canvases. Each 46×46 px tile has a 14 px radius
@@ -109,6 +112,8 @@ for formats and selection rules.
   watchface. Start higher to scroll a list. This gesture cannot dismiss
   system confirmation prompts.
 - **Apps.** Tap a row to launch an app. Swipe up or down to scroll.
+  With more than four rows, an indicator appears on the right. You can start
+  scrolling on it. A short tap on the indicator never opens an app.
   Touch a moving list to stop it. Swipe right to return to the watchface.
   A swipe up from the bottom edge also works. When you return from an app
   or swipe left again from the watchface, the same rows appear. Button
