@@ -100,6 +100,30 @@ int main(int argc, char **argv) {
         const auto stored = [&] { return readText((store / "settings.bin").string(), 8192); };
         const auto saved = stored();
         CHECK(!saved.empty());
+        const auto assigned = settings();
+        const auto checkAssigned = [&] {
+            CHECK(stored() == saved && settings() == assigned && !fs::exists(blocked));
+            CHECK(core->runtime().manifest().id == "test.roles");
+            CHECK(screen().find("CUSTOM") != std::string::npos);
+            FlintRender::Scene scene;
+            CHECK(core->scene(scene) == Error::ok && scene.ops[0].color == 0xffff);
+        };
+        checkAssigned();
+        for (const auto *name : {"theme.ignit", "clock.ignit"}) {
+            const auto source = fs::path(argv[2]) / name;
+            fs::rename(source, root / name);
+            CHECK(request(Method::recover) == Error::source_unavailable);
+            checkAssigned();
+            if (source.filename() == "clock.ignit") {
+                fs::copy_file(root / "bad-frame.ignit", source);
+                CHECK(request(Method::recover) == Error::execution_limit);
+                checkAssigned();
+                CHECK(fs::remove(source));
+            }
+            fs::rename(root / name, source);
+        }
+        boot();
+        checkAssigned();
         CHECK(std::ofstream(store / "epoch") << Monday);
         platform.safe_mode = platform.power_on = platform.read_only_factory = true;
         boot();
@@ -171,6 +195,36 @@ int main(int argc, char **argv) {
 #endif
         clock(false);
         CHECK(stored() == limited);
+        const auto beforeRecover = settings();
+        CHECK(fs::create_directory(blocked));
+        CHECK(request(Method::recover) == Error::io_error);
+        CHECK(fs::remove(blocked));
+        CHECK(stored() == limited && settings() == beforeRecover);
+        clock(false);
+        // Force failure at atomic replacement, after successful preparation and first frame.
+        const auto settingsPath = store / "settings.bin";
+        fs::rename(settingsPath, root / "saved.bin");
+        CHECK(fs::create_directory(settingsPath));
+        const auto generation = core->runtime().generation();
+        CHECK(request(Method::recover) == Error::io_error);
+        CHECK(core->runtime().generation() != generation && !fs::exists(blocked));
+        CHECK(fs::remove(settingsPath));
+        fs::rename(root / "saved.bin", settingsPath);
+        CHECK(stored() == limited && settings() == beforeRecover);
+        clock(false);
+        CHECK(request(Method::recover) == Error::ok);
+        clock(false);
+        CHECK(settings().at("safe_mode") == "1" && settings().at("power_profile") == "balanced");
+        for (int i = 1; i <= 5; ++i)
+            CHECK(!settings().contains("role" + std::to_string(i)));
+        CHECK(core->launch("test.roles", "face") == Error::permission_denied);
+        boot();
+        clock(false);
+        CHECK(!settings().contains("role1"));
+        core.reset();
+        CHECK(std::ofstream(settingsPath, std::ios::binary) << limited);
+        boot();
+        CHECK(settings() == beforeRecover);
         CHECK(role(Role::locale, "system.locale-ru/ru") == Error::ok);
         clock(true);
         input(InputKind::touch_down, 130, 10);

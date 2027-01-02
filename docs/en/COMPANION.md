@@ -38,6 +38,12 @@ remain intact. Explicit settings changes persist as usual. The separate
 does not require that command. Storage or factory startup failures propagate
 to the adapter through `Core::begin()`.
 
+Before saving the reset, Core loads the factory theme, locale and clock
+and checks the first frame. A load, render or write failure preserves the
+previous role assignments and power profile. If the screen has already
+changed, Core tries to relaunch the previous component. Relaunching loses
+unsaved Lua state. The command does not end safe mode.
+
 ## Negotiation
 
 Negotiate capability `256` through the existing `hello`. FLCP v1, existing method
