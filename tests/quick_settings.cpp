@@ -612,10 +612,57 @@ static void flashlight(const fs::path &store, const char *factory, const fs::pat
     CHECK(text(unsupported).find("Bluetooth") != std::string::npos);
 }
 
+#ifdef FLINT_ENABLE_LUA
+static void localeRollback(const fs::path &store, const char *factory) {
+    Platform p;
+    p.system_ui = true;
+    p.monotonic = [] { return 1000; };
+    {
+        Core core(store.string(), factory, p);
+        CHECK(core.begin() == Error::ok);
+        core.tick();
+        openPanel(core);
+        tap(core, 205, 180);
+        CHECK(core.runtime().manifest().id == "system.settings");
+        const auto before = settings(core);
+        CHECK(!before.contains("role5"));
+        const auto blocked = store / "settings.bin.tmp";
+        CHECK(fs::create_directory(blocked));
+        tap(core, 100, 210);
+        CHECK(text(core).find("Storage error") != std::string::npos);
+        CHECK(fs::remove(blocked));
+        tap(core, 140, 198);
+        CHECK(text(core).find("Language") != std::string::npos);
+        CHECK(settings(core) == before);
+        // Persist an unrelated change before retrying the first language selection.
+        tap(core, 100, 30);
+        tap(core, 100, 45);
+        CHECK(core.screenTimeoutSeconds() == 30);
+    }
+    {
+        Core core(store.string(), factory, p);
+        CHECK(core.begin() == Error::ok);
+        CHECK(core.screenTimeoutSeconds() == 30);
+        CHECK(!settings(core).contains("role5"));
+        CHECK(core.launch("system.settings", "main") == Error::ok);
+        tap(core, 100, 210);
+        CHECK(settings(core).at("role5") == "system.locale-ru/ru");
+        CHECK(text(core).find("Язык") != std::string::npos);
+    }
+    Core restarted(store.string(), factory, p);
+    CHECK(restarted.begin() == Error::ok);
+    CHECK(restarted.launch("system.settings", "main") == Error::ok);
+    CHECK(text(restarted).find("Язык") != std::string::npos);
+}
+#endif
+
 int main(int argc, char **argv) {
     CHECK(argc == 4);
     const fs::path store = argv[1], output = argv[3];
     fs::create_directories(output);
+#ifdef FLINT_ENABLE_LUA
+    localeRollback(store / "locale", argv[2]);
+#endif
     bleStartupFailure(store / "ble-startup", argv[2]);
     bleSnapshots(store / "ble", argv[2], output);
     tools(store / "tools", argv[2], output);

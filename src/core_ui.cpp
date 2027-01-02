@@ -161,8 +161,10 @@ void Core::applyUiAction() {
         } else if (value == "language") {
             method = Method::role_set;
             input.n(unsigned(Role::locale), 1);
-            input.text(settings_["role5"] == "system.locale-ru/ru" ? "system.locale/en"
-                                                                   : "system.locale-ru/ru");
+            const auto locale = settings_.find("role5");
+            const bool russian =
+                locale != settings_.end() && locale->second == "system.locale-ru/ru";
+            input.text(russian ? "system.locale/en" : "system.locale-ru/ru");
         } else {
             const auto offset = strtol(settings_["utc_offset"].c_str(), nullptr, 10);
             input.text("utc_offset");
