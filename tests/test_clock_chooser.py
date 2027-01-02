@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT / 'tools'))
 from compile_ignite import compile_project
 
 
-def fixture(directory, name, count, role='clock'):
+def fixture(directory, name, count, role='clock', overflow=False):
     components = [{
         'id': f'face-{i}', 'type': 'watchface', 'role': role, 'capabilities': 1,
         'permissions': ['ui.render', 'time.read'],
@@ -24,6 +24,10 @@ def fixture(directory, name, count, role='clock'):
                {'kind': 'text', 'x': 140, 'y': 120, 'center': True,
                 'text': str(i) + ' ${time.read}', 'color': '#ffffff'}],
     } for i in range(count)]
+    if overflow:
+        # Valid template, but the Russian binding expands beyond 192 bytes at render time.
+        components[0]['permissions'].append('system.locale.read')
+        components[0]['ui'][1]['text'] = '${locale:sync_time}' * 8
     project = {'id': 'test.' + name, 'name': 'Часы ' + 'Я' * 37, 'version': 1,
                'publisher': 'tests', 'components': components}
     path = directory / (name + '.ignit')
@@ -84,7 +88,10 @@ def exercise(output, samples=None):
         for name in ('clock', 'locale', 'locale-ru', 'theme', 'status', 'watchfaces'):
             src = FACTORY_DIR / (name + '.ignit')
             shutil.copyfile(src, factory / src.name)
+        if sys.argv[3] == '1':
+            shutil.copyfile(FACTORY_DIR / 'boot.ignit', factory / 'boot.ignit')
         fixture(root, 'other', 1, role='none')
+        fixture(root, 'overflow', 1, overflow=True)
         starter = root / 'starter'
         subprocess.run([sys.executable, ROOT / 'tools/ignite.py', 'init', starter,
                         '--id', 'demo.clock', '--publisher', 'demo'], check=True)

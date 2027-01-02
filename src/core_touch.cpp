@@ -257,23 +257,13 @@ Error Core::chooserInput(InputEvent event) {
             closeChooser();
             return Error::ok;
         }
-        const auto previous = runtime_.manifest().id;
-        const auto component = runtime_.component().id;
-        const auto result = activateRole(Role::clock, c.face().target);
+        const auto result = selectClock(c.face().target);
         if (result == Error::ok) {
             closeChooser();
             return Error::ok;
         }
         c.error = result;
-        // A failed launch or settings write may have replaced the foreground already.
-        if (runtime_.consumerGeneration() != c.owner) {
-            Installed old;
-            if (packages_.locate(previous, old) != Error::ok ||
-                runtime_.launchInstalled(old, component, platform_.memory, platform_.capabilities,
-                    launcherStart(old)) != Error::ok)
-                activateRole(Role::clock);
-            c.owner = runtime_.consumerGeneration();
-        }
+        c.owner = runtime_.consumerGeneration();
         return Error::ok;
     }
     default:

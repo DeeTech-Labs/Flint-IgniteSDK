@@ -52,6 +52,10 @@ In a client that supports roles, assign `flint.face.ember/main` to the `clock`
 role for Ember or `system.clock/main` for the built-in face.
 See [gestures and quick settings](UI-LAYOUT.md).
 
+If the watch cannot save a new face, your previous selection stays in effect.
+You can retry from the chooser or your client. The watch may restart the
+previous app or face, so unsaved changes in that app can be lost.
+
 All ten packages use `ui.render` and `time.read`. Dusk also reads its own
 landscape through `ui.resources`. Dashboard uses `system.info`,
 `system.locale.read` and `system.settings.read`. Classic and Orbit use `ui.resources` for the dial,
