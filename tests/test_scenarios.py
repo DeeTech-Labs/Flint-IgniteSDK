@@ -1,4 +1,5 @@
 import copy
+import hashlib
 import json
 import os
 import subprocess
@@ -84,6 +85,28 @@ with tempfile.TemporaryDirectory(dir=ROOT / "temp") as directory:
         result = subprocess.run(command, input=scenario_script(root / "scenario.json"),
             capture_output=True, text=True, timeout=10)
         assert (result.returncode == 0) == success, result.stdout + result.stderr
+
+    # An interrupted Companion replacement must reach Core recovery on the next
+    # simulator run. No other .old files belong to this storage protocol.
+    part = state / "incoming.part"
+    meta = state / "incoming.part.meta"
+    old_part = state / "incoming.part.old"
+    old_meta = state / "incoming.part.meta.old"
+    identity = f"{len(data)}:{hashlib.sha256(data).hexdigest()}".encode()
+    old_meta.write_bytes(identity)
+    old_part.write_bytes(data[:100])
+    part.write_bytes(b"")
+    direct(store, True)
+    assert part.read_bytes() == data[:100] and meta.read_bytes() == identity
+    assert not old_meta.exists() and not old_part.exists()
+    part.unlink()
+    meta.unlink()
+    for name in ("incoming.part.old.tmp", "incoming.part.meta.old.tmp", "epoch.old"):
+        extra = state / name
+        extra.write_bytes(b"foreign")
+        direct(store, False)
+        assert extra.read_bytes() == b"foreign"
+        extra.unlink()
 
     removal = state / "example.removing"
     removal.write_bytes(b"interrupted removal")

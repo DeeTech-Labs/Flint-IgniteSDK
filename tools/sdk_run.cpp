@@ -32,6 +32,9 @@ namespace {
 namespace fs = std::filesystem;
 
 bool stateFile(std::string_view name) {
+    // Core retires or restores these two files after a replacement upload.
+    if (name == "incoming.part.old" || name == "incoming.part.meta.old")
+        return true;
     if (name.ends_with(".removing"))
         return flint::identifier(name.substr(0, name.size() - 9));
     const bool stagedPrevious = name.ends_with(".r.tmp");

@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Reopen simulator storage after a package transfer was interrupted during replacement. Reject unrelated backup files before starting Core.
 - Keep live grants and running services when installation fails before publication. Restore the current grants on disk and report restoration failures in `install_grant_restore_error`. Power loss between writes can leave the previous version without grants after restart.
 - Preserve the received bytes and resume offset of a partial package upload when starting its replacement fails. After a restart, Core keeps the previous upload until the new metadata has been published.
 - Preserve the installed package and its existing rollback target if an update fails or stops before publication. After publication, Core and persistent simulator scenarios recover the new rollback target even if cleanup was interrupted.
