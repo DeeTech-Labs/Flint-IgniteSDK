@@ -1,5 +1,6 @@
 #include "core_background_state.h"
 #include "private_storage.h"
+#include "time_preferences.h"
 #include <cerrno>
 #include <charconv>
 #include <cmath>
@@ -476,7 +477,7 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
                     return Error::invalid_argument;
             } else if (value != "ble_toggle" && value != "offset_up" && value != "offset_down" &&
                 value != "language" && value != "motion" && value != "seconds" &&
-                value != "screen_timeout")
+                value != "screen_timeout" && !timePreference(value))
                 return Error::invalid_argument;
         } else if (key == "role") {
             if (value != "clock" && value != "launcher" && value != "settings")
@@ -527,6 +528,10 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
     }
     if (service == AppService::power)
         return platform_.power ? platform_.power(key, reply) : Error::not_supported;
+    if (service == AppService::settings && !settings_.contains(key)) {
+        if (const auto *preference = timePreference(key))
+            return reply.assign(preference->choices.front());
+    }
     if (service == AppService::settings && key == "power_profile")
         return reply.assign(powerPolicy().name);
     if (service == AppService::settings && key == "motion_reduced") {
@@ -1042,6 +1047,11 @@ Error Core::begin() {
     base_ = platform_.monotonic();
     if (!loaded)
         load();
+    for (const auto &preference : TimePreferences) {
+        const auto it = settings_.find(preference.key);
+        if (it != settings_.end() && !preference.accepts(it->second))
+            settings_.erase(it);
+    }
     // Do not consume an extra settings record for an implicit default.
     power_ = &PowerProfiles.front();
     if (const auto stored = settings_.find("power_profile"); stored != settings_.end()) {
@@ -1664,6 +1674,10 @@ void Core::fillBindings(Values &values, const Runtime &source, uint64_t epoch, b
         for (const auto &[key, value] : locale_)
             values.emplace("locale:" + key, value);
     if (declares("system.settings.read")) {
+        for (const auto &preference : TimePreferences)
+            if (!settings_.contains(preference.key))
+                values.emplace(
+                    "settings:" + std::string(preference.key), preference.choices.front());
         if (!settings_.contains("power_profile"))
             values.emplace("settings:power_profile", powerPolicy().name);
         for (const auto &[key, value] : settings_) {
@@ -2533,6 +2547,8 @@ Frame Core::handle(const Frame &request, Session &session) {
                 fail(Error::invalid_argument);
             else {
                 auto values = settings_;
+                for (const auto &preference : TimePreferences)
+                    values.try_emplace(std::string(preference.key), preference.choices.front());
                 values["power_profile"] = powerPolicy().name;
                 values["brightness_supported"] = platform_.brightness_apply ? "1" : "0";
                 values["mute_supported"] = platform_.mute_apply ? "1" : "0";
@@ -2563,9 +2579,12 @@ Frame Core::handle(const Frame &request, Session &session) {
                 error = systemSetting(key, value);
                 break;
             }
-            if (key == "reduce_motion" || key == "show_seconds" || key == "screen_timeout_s") {
-                const bool valid = key == "screen_timeout_s" ? parseScreenTimeout(value) != 0
-                                                             : value == "0" || value == "1";
+            const auto *preference = timePreference(key);
+            if (preference || key == "reduce_motion" || key == "show_seconds" ||
+                key == "screen_timeout_s") {
+                const bool valid = preference   ? preference->accepts(value)
+                    : key == "screen_timeout_s" ? parseScreenTimeout(value) != 0
+                                                : value == "0" || value == "1";
                 if (!valid) {
                     fail(Error::invalid_argument);
                     break;
