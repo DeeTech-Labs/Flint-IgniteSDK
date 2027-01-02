@@ -1,4 +1,5 @@
 """Run World Clock against a clean Core store for each language."""
+import json
 import subprocess
 import sys
 import tempfile
@@ -7,7 +8,29 @@ from pathlib import Path
 from PIL import Image
 
 root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root / "tools"))
+from compile_ignite import compile_project
+
 runner, factory, package, output = sys.argv[1:]
+example = root / "examples" / "world-clock"
+for missing in ("touch", "focus", "api", "lua"):
+    project = json.loads((example / "project.json").read_text(encoding="utf-8"))
+    app = project["components"][0]
+    if missing == "touch":
+        app["capabilities"] &= ~2048
+    elif missing == "focus":
+        app["permissions"].remove("input.focused")
+    elif missing == "api":
+        del app["app_api"]
+    else:
+        app["capabilities"] &= ~64
+    try:
+        compile_project(project, example)
+    except ValueError as error:
+        assert "CapTouchBounds" in str(error), error
+    else:
+        raise AssertionError(f"accepted touch bounds without {missing}")
+
 with tempfile.TemporaryDirectory(dir=root / "temp") as storage:
     subprocess.run([runner, storage, factory, package, output], check=True, timeout=30)
 

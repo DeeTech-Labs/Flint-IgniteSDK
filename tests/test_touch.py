@@ -25,17 +25,25 @@ return {
             ignite.schedule(0)
         end
     end,
-    event = function(k,value,x,y,pointer,at,x0,y0,x1,y1)
+    event = function(k,value,x,y,pointer,at,x0,y0,x1,y1,s0,d0,s1,d1)
         if k == 'touch_move' then
             moves = moves + 1
             if moves == 1 and pointer == 3 and x == 90 and y == 70 and value == 42 and at == 123
-                and x0 == -2 and y0 == 60 and x1 == 200 and y1 == 101 then
+                and x0 == -2 and y0 == 60 and x1 == 200 and y1 == 101
+                and s0 == 99 and d0 == -103 and s1 == 260 and d1 == 140 then
                 ignite.value('initial', 101)
             elseif moves == 2 and pointer == 4 and x0 == 10 and y0 == 20 and x1 == 10 and y1 == 20 then
                 ignite.value('result', 102)
             elseif moves == 3 and pointer == 4 and x0 == 30 and y0 == 40 and x1 == 30 and y1 == 40 then
                 ignite.value('initial', 103)
             end
+        end
+        if k == 'touch_up' and y == 215 and pointer == 3 then
+            if x0 == 140 and y0 == 215 and x1 == 145 and y1 == 220
+                and s0 == 355 and d0 == -80 and s1 == 360 and d1 == -70 then
+                ignite.value('initial', 104)
+            end
+            return
         end
         if k == 'touch_up' then
             ignite.value('first', 0)

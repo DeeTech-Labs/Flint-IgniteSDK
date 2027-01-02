@@ -516,7 +516,7 @@ Error Runtime::serviceCall(const ServiceRequest &request, ServiceInfo &reply) {
     return host_.services(host_.context, request, reply);
 }
 Error Runtime::postInput(InputEvent event) {
-    return queueInput(event, {event.x, event.y, event.x, event.y});
+    return queueInput(event, {event.x, event.y});
 }
 Error Runtime::queueInput(InputEvent event, MoveBounds moves) {
     if (event.generation != generation_)
@@ -535,8 +535,7 @@ Error Runtime::queueInput(InputEvent event, MoveBounds moves) {
             auto &last = inputs_[(inputHead_ + inputSize_ - 1) % inputs_.size()];
             if (last.event.kind == InputKind::touch_move && last.event.pointer == event.pointer) {
                 // Keep the final sample for drags and the whole extent for hit testing.
-                last.moves.include(moves.minX, moves.minY);
-                last.moves.include(moves.maxX, moves.maxY);
+                last.moves.include(moves);
                 last.event = event;
                 return Error::ok;
             }

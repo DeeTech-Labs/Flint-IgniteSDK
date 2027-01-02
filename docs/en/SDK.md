@@ -335,7 +335,11 @@ Touch packages declare `app_api: 1`, `CapTouchEvents=2048` and `CapInteractiveUi
 
 `InputEvent` retains its leading `kind/value/generation` fields and adds logical `x/y`, `pointer` (0..15) and monotonic-ms `at`. New kinds are `touch_down`, `touch_move`, `touch_up`, `touch_cancel`. Coordinates are bounded to −320..640 for movement outside the viewport; stale generations are rejected. Consecutive moves for one pointer are coalesced, without replacing down/up/cancel. Lua receives logical coordinates, pointer ID and monotonic milliseconds through `event(kind, value, x, y, pointer, at)`.
 
-For `touch_move` and `touch_up` four more arguments, `minX, minY, maxX, maxY`, give the inclusive bounds of samples delivered together. The final sample supplies `x, y, at`. Processing the queue, switching pointers or receiving another event kind ends a move group. A tap in the Home band can defer short moves until release, so check the bounds on release too.
+If a component depends on grouped touch samples, declare `CapTouchBounds` (65536) in its capabilities together with Lua, `app_api: 1`, `CapTouchEvents` and the unscoped `input.focused` permission. World Clock v2 requests 71875 including its other capabilities. A host without the bit returns `not_supported` before installation or launch. Update the firmware before retrying. C++ callers create a `MoveBounds` from a single sample and merge additional samples with `include` to preserve both axes and diagonals.
+
+For `touch_move` and `touch_up` the next four arguments, `minX, minY, maxX, maxY`, give the inclusive bounds of samples delivered together. The final sample supplies `x, y, at`. Processing the queue, switching pointers or receiving another event kind ends a move group. A tap in the Home band can defer short moves until release, so check the bounds on release too.
+
+The final four arguments are `minSum, minDiff, maxSum, maxDiff`. These are the minimum and maximum of `x+y` and `x-y` over those same samples. To enforce an 8 px Manhattan tolerance from a press at `(a,b)`, check that both sum bounds are within 8 of `a+b` and both difference bounds are within 8 of `a-b`. Checking the rectangular corners alone can overestimate travel when the farthest X and Y occurred at separate times.
 
 For a rectangular button, cancel the press if either opposite corner of the reported bounds lies outside the button. Keep it cancelled until the next press. The bounds cover reported samples only. See the [World Clock handler](../../examples/world-clock/main.lua).
 
