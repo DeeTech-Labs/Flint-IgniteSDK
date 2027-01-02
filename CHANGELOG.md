@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Restore automatic temperature readings in Sensors v3 when permission returns while the app is open, including revocation and regrant between updates.
 - Schedule the Events month view at local midnight instead of polling every second. Rebuild Core together with the version 4 `system.calendar` factory package.
 - Skip minute redraw deadlines for idle declarative watch faces such as Dusk when the adapter confirms the display is off. Lua schedules and time checkpoints are unchanged.
 - Make the Sensors example readable on Spark. Version 2 shows the last successful temperature in °C, including cached readings on button presses. It keeps the value across errors and displays the status code and dropped notifications separately.

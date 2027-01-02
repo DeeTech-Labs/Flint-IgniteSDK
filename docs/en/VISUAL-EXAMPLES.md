@@ -43,6 +43,8 @@ ignite run text-layout.ignit --scenario text-layout/scenario.json --image text-l
 
 A button press reads the latest available sample from the cache. After revocation, the read returns `Permission denied (5)`. The `Last reading (°C)` heading identifies the last successful reading. It survives read and subscription errors, including `Unavailable (7)` when the source fails. The scenario checks 23.5 immediately after denial and five seconds later. `Drops: 0` means no notifications were lost.
 
+Version 3 resumes automatic readings when access returns, even if both permission changes happen between updates. Each notification postpones the next check for six seconds (the five-second sample interval plus one second for delivery). After silence, the app cancels the old subscription or accepts that its handle has expired, then requests a new one. If access is denied, it retries once a second. In the installed SDK test the next simulated reading is 31.5 °C with `OK (0)`, without a button press or restart.
+
 ```sh
 ignite build sensors/project.json sensors.ignit
 ignite run sensors.ignit --component main --scenario sensors/scenario.json --image sensors.ppm

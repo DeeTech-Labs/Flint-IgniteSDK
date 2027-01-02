@@ -42,6 +42,41 @@ def check_sensor_frame(frame, expected_hash):
         assert any(pixel != background for pixel in words[top * 280:bottom * 280]), top
 
 
+def sensor_cycles(initial, probe=False):
+    """Keep one foreground instance across slow and between-tick grant changes."""
+    steps = list(initial)
+    grant = {"op": "permission", "permission": "sensors.temperature", "enabled": True}
+    change = {"op": "sensor_value", "source": 1, "channel": "temperature"}
+    last = 23.5
+    for index, mode in enumerate(("press", "silent", "fast") * 3):
+        steps.extend([dict(grant, enabled=False), dict(change, x=99.5)])
+        if mode == "press":
+            steps.append({"op": "input", "kind": "press"})
+        if mode != "fast":
+            steps.extend([
+                {"op": "advance", "ms": 6000},
+                {"op": "expect_text", "text": "Permission denied (5)"},
+                {"op": "expect_text", "text": str(last)},
+            ])
+            if probe:
+                steps.append({"op": "expect_text", "text": f"Drops: {index + 1}"})
+        last = 31.5 + index
+        steps.extend([
+            grant, dict(change, x=last),
+            {"op": "advance", "ms": 6000 if mode == "fast" else 1000},
+            {"op": "advance", "ms": 1000},
+            {"op": "expect_text", "text": str(last)},
+            {"op": "expect_text", "text": "OK (0)"},
+        ])
+        if probe:
+            steps.extend([
+                {"op": "expect_text", "text": f"Drops: {index + 2}"},
+                {"op": "input", "kind": "press", "value": 42},
+                {"op": "expect_text", "text": "free=7"},
+            ])
+    return steps
+
+
 with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
     root = Path(directory).resolve()
     prefix = root / "sdk"
@@ -181,6 +216,45 @@ with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
                     check_sensor_frame(frame, phase["pixel_hash"])
                 hashes.add(phase["pixel_hash"])
             assert len(hashes) == 3
+
+            # First run the shipped package, then a test-only copy that counts
+            # callbacks and measures free slots in the real eight-slot broker.
+            reading.write_text(json.dumps({"steps": sensor_cycles(steps[:revoke])}), encoding="utf-8")
+            restored = json.loads(installed("run", package, "--image", image, "--scenario", reading))
+            with Image.open(image) as frame:
+                check_sensor_frame(frame, restored["pixel_hash"])
+            assert json.loads((source / "project.json").read_text(encoding="utf-8"))["version"] == 3
+            probe = root / "sensor-probe"
+            shutil.copytree(source, probe)
+            script = probe / "main.lua"
+            script.write_text("local function example()\n" + script.read_text(encoding="utf-8") + """
+end
+local app = example()
+local event, sensor, deliveries = app.event, app.sensor, 0
+app.sensor = function(id, sample, code, drops, finished)
+    sensor(id, sample, code, drops, finished)
+    deliveries = deliveries + 1
+    ignite.value('drops', deliveries)
+end
+app.event = function(kind, value)
+    if kind ~= 'press' or value ~= 42 then return event(kind, value) end
+    local slots = {}
+    for i = 1, 8 do
+        local handle, code = ignite.sensors.subscribe(0, 1, 5000)
+        if code == 9 then break end
+        if code ~= 0 then return end
+        slots[i] = handle
+    end
+    for i = 1, #slots do ignite.sensors.unsubscribe(slots[i]) end
+    ignite.value('status', 'free=' .. #slots)
+end
+return app
+""", encoding="utf-8")
+            instrumented = root / "sensor-probe.ignit"
+            installed("build", probe / "project.json", instrumented)
+            reading.write_text(json.dumps({"steps": sensor_cycles(steps[:revoke], probe=True)}),
+                               encoding="utf-8")
+            installed("run", instrumented, "--image", image, "--scenario", reading)
 
             # The cache can change between subscription deliveries. A press reads it
             # immediately, and a later failed delivery must preserve the last value.
