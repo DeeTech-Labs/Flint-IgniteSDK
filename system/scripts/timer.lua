@@ -1,22 +1,34 @@
 -- Core owns both the countdown and the alert. This view only schedules repaints and held-button repeats.
 local set, value = ignite.set, ignite.value
 local ru = ignite.read('system.locale.read', 'language_code') == 'ru'
-local surface, pressed, accent, text, background, muted = 0xfffb, 0xfffa, 0xfffe, 0xfffc, 0xfffd, 0xfff9
-local ready, running, paused, elapsed = 0, 1, 2, 3
+local surface <const> = 0xfffb
+local pressed <const> = 0xfffa
+local accent <const> = 0xfffe
+local text <const> = 0xfffc
+local background <const> = 0xfffd
+local muted <const> = 0xfff9
+local ready <const> = 0
+local running <const> = 1
+local paused <const> = 2
+local elapsed <const> = 3
 local state, duration, draft, pointer, held, x0, y0, repeated
-local controls, quick = {}, {60,300,900}
-for i=1,8 do controls[i] = {} end
+local left, top, width, height = {}, {}, {}, {}
+local quick = {60,300,900}
+local padded = {'00','01','02','03','04','05','06','07','08','09'}
 
 local function read(key)
-    return ignite.read('system.settings.read', 'timer.' .. key)
+    return ignite.read('system.settings.read', key)
 end
 
 local function two(n)
-    return (n < 10 and '0' or '') .. n
+    return padded[n+1] or n
 end
 
+-- The renderer joins these fields in one clock label. Only single digits need padding.
 local function clock(seconds)
-    return two(seconds//3600) .. ':' .. two(seconds//60%60) .. ':' .. two(seconds%60)
+    value('hour', two(seconds//3600))
+    value('minute', two(seconds//60%60))
+    value('second', two(seconds%60))
 end
 
 local function paint(i)
@@ -24,14 +36,16 @@ local function paint(i)
         set(ui.back, 'color', held == i and pressed or surface)
         return
     end
-    local n, c = ui.button + 2*(i-1), controls[i]
-    set(n, 'color', held == i and pressed or c.active and accent or surface)
-    set(n+1, 'color', c.disabled and muted or held ~= i and c.active and background or text)
+    local n = ui.button + 2*(i-1)
+    local disabled = i == 8 and draft == 0
+    local active = i == 8 and not disabled
+    set(n, 'color', held == i and pressed or active and accent or surface)
+    set(n+1, 'color', disabled and muted or held ~= i and active and background or text)
 end
 
-local function button(i,x,y,w,h,label,active,disabled)
-    local c, n = controls[i], ui.button + 2*(i-1)
-    c.x, c.y, c.w, c.h, c.active, c.disabled = x,y,w,h,active,disabled
+local function button(i,x,y,w,h,label)
+    local n = ui.button + 2*(i-1)
+    left[i], top[i], width[i], height[i] = x,y,w,h
     set(n, 'visible', x and 1 or 0)
     set(n+1, 'visible', x and 1 or 0)
     if not x then return end
@@ -46,22 +60,22 @@ local function button(i,x,y,w,h,label,active,disabled)
 end
 
 local function display()
-    local left = read('left') or 0
-    value('clock', clock((left + 999)//1000))
+    local remaining = read('timer.left') or 0
+    clock((remaining + 999)//1000)
     if state ~= ready then
-        set(ui.fill,'visible',left > 0 and 1 or 0)
-        set(ui.fill,'w',1 + 243 * left // (duration * 1000))
+        set(ui.fill,'visible',remaining > 0 and 1 or 0)
+        set(ui.fill,'w',1 + 243 * remaining // (duration * 1000))
     end
-    ignite.schedule(state == running and left > 0 and (left-1)%1000+1 or 0)
+    ignite.schedule(state == running and remaining > 0 and (remaining-1)%1000+1 or 0)
 end
 
 local function editValue()
-    value('clock', clock(draft))
-    button(8,14,182,252,44,ru and 'Готово' or 'Done',draft > 0,draft == 0)
+    clock(draft)
+    button(8,14,182,252,44,ru and 'Готово' or 'Done')
 end
 
 local function layout()
-    state, duration = read('state'), read('duration')
+    state, duration = read('timer.state'), read('timer.duration')
     for i=1,8 do button(i) end
     local progress = state and state ~= ready
     set(ui.track,'visible',progress and 1 or 0)
@@ -90,15 +104,16 @@ local function layout()
             button(i,12+87*(i-1),119,82,46,(quick[i]//60) .. (ru and ' мин' or ' min'))
         end
         button(7,14,175,119,50,ru and 'Задать' or 'Edit')
-        button(8,141,175,125,50,ru and 'Старт' or 'Start',true)
+        button(8,141,175,125,50,ru and 'Старт' or 'Start')
     else
         value('title',state == paused and (ru and 'Пауза' or 'Paused') or
             state == elapsed and (ru and 'Время вышло' or 'Time up') or (ru and 'Осталось' or 'Remaining'))
-        value('detail',(ru and 'из ' or 'of ') .. clock(duration))
+        value('detail',(ru and 'из ' or 'of ') .. two(duration//3600) .. ':'
+            .. two(duration//60%60) .. ':' .. two(duration%60))
         if state ~= elapsed then
             button(7,14,175,108,50,ru and 'Сброс' or 'Reset')
             button(8,130,175,136,50,state == running and (ru and 'Пауза' or 'Pause')
-                or (ru and 'Продолжить' or 'Resume'),true)
+                or (ru and 'Продолжить' or 'Resume'))
         end
     end
     display()
@@ -142,8 +157,9 @@ end
 local function hit(x,y)
     if x >= 0 and x < 58 and y >= 0 and y < 56 then return 0 end
     for i=1,8 do
-        local c = controls[i]
-        if c.x and not c.disabled and x >= c.x and y >= c.y and x < c.x+c.w and y < c.y+c.h then return i end
+        local dx = left[i] and x-left[i]
+        if dx and dx >= 0 and dx < width[i] and y >= top[i] and y < top[i]+height[i]
+            and not (i == 8 and draft == 0) then return i end
     end
 end
 
@@ -158,7 +174,7 @@ local function event(kind,amount,x,y,id)
     if kind == 'touch_cancel' or kind == 'suspend' or kind == 'focus_lost' then
         pointer = nil
         release()
-        if state ~= read('state') then layout()
+        if state ~= read('timer.state') then layout()
         elseif state == running then display() end
     elseif kind == 'focus_gained' and not draft then
         layout()

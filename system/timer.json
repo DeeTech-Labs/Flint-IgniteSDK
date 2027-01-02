@@ -2,7 +2,7 @@
     "id": "system.timer",
     "name": "Countdown",
     "publisher": "deetech",
-    "version": 1,
+    "version": 2,
     "components": [
         {
             "id": "main",
@@ -45,7 +45,7 @@
                     "kind": "text",
                     "x": 140,
                     "y": 111,
-                    "text": "${app.clock}",
+                    "text": "${app.hour}:${app.minute}:${app.second}",
                     "color": "theme.text",
                     "font": 2,
                     "center": true,

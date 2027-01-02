@@ -41,6 +41,7 @@ static bool exercise(const char *path, std::string_view language) {
     struct Preferences {
         std::string_view language;
         bool twelve;
+        unsigned remaining{3601};
     } preferences{language, true};
     AppHost host;
     host.enabled = true;
@@ -54,10 +55,18 @@ static bool exercise(const char *path, std::string_view language) {
             return out.assign(settings.twelve ? "12" : "24");
         if (service == AppService::settings && key == "date_format")
             return out.assign("ymd");
+        if (service == AppService::system_action && key == "system")
+            return Error::invalid_state;
         if (service == AppService::timer)
             return Error::ok;
         if (service == AppService::time)
             out.number = 1735689600; // January 1, 2025 UTC
+        else if (service == AppService::settings && key == "timer.state")
+            out.number = 1; // Reopen a running countdown.
+        else if (service == AppService::settings && key == "timer.duration")
+            out.number = 3601;
+        else if (service == AppService::settings && key == "timer.left")
+            out.number = 1000 * settings.remaining;
         else if (service == AppService::settings && key == "calendar.selection")
             out.number = 20250101;
         else if (service == AppService::settings && key == "calendar.slot")
@@ -83,6 +92,12 @@ static bool exercise(const char *path, std::string_view language) {
                   << " peak " << app.diagnostic().peak << '\n';
     CHECK(error == Error::ok);
     const bool ru = language == "ru";
+    const auto shows = [&](std::string_view expected) {
+        const auto values = app.values();
+        return std::any_of(values.begin(), values.end(), [&](const LuaValue &value) {
+            return std::string_view(value.text.data(), value.length) == expected;
+        });
+    };
     std::string_view title;
     if (editor) {
         InputEvent input{};
@@ -101,6 +116,21 @@ static bool exercise(const char *path, std::string_view language) {
         CHECK(app.event("touch_down", 0, &input) == Error::ok);
         CHECK(app.event("touch_up", 0, &input) == Error::ok);
         title = ru ? "Отмена" : "Cancel";
+    } else if (manifest.id == "system.timer") {
+        for (unsigned second = 1; second <= 3601; ++second) {
+            preferences.remaining = 3601 - second;
+            CHECK(app.nextWake() == second * 1000);
+            CHECK(app.tick(second * 1000) == Error::ok);
+        }
+        CHECK(app.nextWake() == UINT64_MAX);
+        CHECK(shows(ru ? "Осталось" : "Remaining"));
+        // Expiry can race a Pause tap. The host rejects the action.
+        InputEvent pause{};
+        pause.x = 200;
+        pause.y = 195;
+        CHECK(app.event("touch_down", 0, &pause) == Error::ok);
+        CHECK(app.event("touch_up", 0, &pause) == Error::ok);
+        title = ru ? "Недоступно" : "Unavailable";
     } else if (manifest.id == "flint.calendar") {
         CHECK(app.event("rotate", 8) == Error::ok && app.tick(1) == Error::ok);
         title = ru ? "Сентябрь 2025" : "September 2025";
@@ -109,16 +139,13 @@ static bool exercise(const char *path, std::string_view language) {
         CHECK(app.event("press", 1) == Error::ok && app.event("release", 1) == Error::ok);
         title = ru ? "Отсчёт" : "Running";
     }
-    const auto values = app.values();
-    CHECK(std::any_of(values.begin(), values.end(), [&](const LuaValue &value) {
-        return std::string_view(value.text.data(), value.length) == title;
-    }));
+    CHECK(shows(title));
     std::cout << manifest.id << ' ' << language << " Lua peak " << app.peak() << '\n';
     return true;
 }
 
 int main(int argc, char **argv) {
-    if (argc != 4)
+    if (argc != 5)
         return 2;
     for (int i = 1; i < argc; ++i)
         for (auto language : {"en", "ru"})
