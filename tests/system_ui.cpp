@@ -615,10 +615,22 @@ int main(int argc, char **argv) {
                     const std::string_view names[] = {ru ? "Сбалансированный" : "Balanced",
                         ru ? "Производительный" : "Performance", ru ? "Экономичный" : "Economy",
                         ru ? "Только часы" : "Watch only", ru ? "Ночной" : "Night"};
-                    // Jump directly to Night, then choose the remaining rows in non-sequential
-                    // order.
-                    for (int row : {0, 4, 1, 3, 2, 0}) {
-                        CHECK(tap(120, 72 + row * 35));
+                    // First exercise every touch target, then let Companion enter
+                    // and leave Watch only without closing this sleeping page.
+                    const auto page = core.runtime().generation();
+                    for (auto [row, remote] : {std::pair{0, ""}, {4, ""}, {1, ""}, {3, ""},
+                             {2, ""}, {0, ""}, {3, "watch_only"}, {4, "night"}, {0, "balanced"}}) {
+                        if (*remote) {
+                            Writer selection;
+                            selection.text("power_profile");
+                            selection.text(remote);
+                            CHECK(request(Method::settings_set, selection) == Error::ok);
+                            CHECK(core.tick());
+                            CHECK(core.runtime().nextWake() == UINT64_MAX);
+                        } else {
+                            CHECK(tap(120, 72 + row * 35));
+                        }
+                        CHECK(core.runtime().generation() == page);
                         FlintRender::Scene scene;
                         CHECK(core.scene(scene) == Error::ok);
                         unsigned labels = 0;
