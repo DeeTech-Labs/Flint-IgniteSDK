@@ -325,7 +325,7 @@ An adapter can call `Core::nextWake(flint::DisplayState::off)` after confirming 
 - `system.power.status`: passes the key to the read-only `Platform::power` adapter; absent adapter means not_supported. Device profiles define supported fields; SDK supplies no fake measurements.
 - `system.locale.read`, `system.theme.read`, `system.settings.read`: string by key from active locale/theme/system settings; missing key means source_unavailable.
 
-To distinguish approximate time after a restart from time supplied by the RTC or Companion,
+To distinguish approximate time after a restart from manual adjustments, RTC readings or Companion sync,
 a UI component can read `ignite.read('system.settings.read', 'time_source')`.
 A successful read also subscribes the active component to `event('time_changed', 0)`.
 
@@ -387,7 +387,7 @@ Touch packages declare `app_api: 1`, `CapTouchEvents=2048` and `CapInteractiveUi
 
 `InputEvent` retains its leading `kind/value/generation` fields and adds logical `x/y`, `pointer` (0..15) and monotonic-ms `at`. New kinds are `touch_down`, `touch_move`, `touch_up`, `touch_cancel`. Coordinates are bounded to −320..640 for movement outside the viewport; stale generations are rejected. Consecutive moves for one pointer are coalesced, without replacing down/up/cancel. Lua receives logical coordinates, pointer ID and monotonic milliseconds through `event(kind, value, x, y, pointer, at)`.
 
-If a component depends on grouped touch samples, declare `CapTouchBounds` (65536) in its capabilities together with Lua, `app_api: 1`, `CapTouchEvents` and the unscoped `input.focused` permission. World Clock v3 requests 71875 including its other capabilities. A host without the bit returns `not_supported` before installation or launch. Update the firmware before retrying. C++ callers create a `MoveBounds` from a single sample and merge additional samples with `include` to preserve both axes and diagonals.
+If a component depends on grouped touch samples, declare `CapTouchBounds` (65536) in its capabilities together with Lua, `app_api: 1`, `CapTouchEvents` and the unscoped `input.focused` permission. World Clock v4 requests 71875 including its other capabilities. A host without the bit returns `not_supported` before installation or launch. Update the firmware before retrying. C++ callers create a `MoveBounds` from a single sample and merge additional samples with `include` to preserve both axes and diagonals.
 
 For `touch_move` and `touch_up` the next four arguments, `minX, minY, maxX, maxY`, give the inclusive bounds of samples delivered together. The final sample supplies `x, y, at`. Processing the queue, switching pointers or receiving another event kind ends a move group. A tap in the Home band can defer short moves until release, so check the bounds on release too.
 

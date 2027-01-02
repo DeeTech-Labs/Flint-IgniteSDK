@@ -139,7 +139,10 @@ class Core {
     uint64_t rtcToken_{}, rtcDeadline_{}, rtcNext_{UINT64_MAX};
     Error rtcError_{Error::ok};
     uint8_t rtcState_{};
-    bool rtcBootAccepted_{}, trustedTimeSet_{};
+    bool rtcBootAccepted_{};
+    enum class TimeOrigin : uint8_t { companion, manual };
+    std::optional<TimeOrigin> timeOrigin_;
+    Error setUtc(uint64_t epoch, TimeOrigin origin);
     void systemTick(uint64_t at);
     void brightnessTick(uint64_t at);
     Error systemSetting(std::string_view key, std::string_view value, bool manual = false);
@@ -383,19 +386,49 @@ class Core {
         brightness,
         darker,
         brighter,
-        home
+        home,
+        manual,
+        year,
+        month,
+        day,
+        hour,
+        minute,
+        period,
+        minus,
+        plus,
+        review,
+        apply
     };
+    struct ManualClock {
+        enum class Page : uint8_t { edit, confirm, range, retry, waiting, partial };
+        // In QuickAction order, from year through minute. Hours are always 0..23.
+        uint16_t value[5]{};
+        int16_t offset{};
+        QuickAction field{QuickAction::minute};
+        Page page{};
+        uint8_t format{};
+        bool twelve : 1 {}, initial : 1 {};
+        QuickAction dateField(unsigned column) const;
+        bool canStep(bool plus) const;
+        uint64_t utc() const;
+        bool confirming() const {
+            return page == Page::confirm || page == Page::retry;
+        }
+    };
+    void beginManual();
+    void discardManual();
+    void manualTick(QuickAction action);
+    Error manualRender(FlintRender::Scene &scene);
+    QuickAction manualHit(int x, int y) const;
     struct QuickPanel {
-        uint64_t owner{};
+        uint64_t owner{}, releaseAt{UINT64_MAX};
         QuickAction page{}, pressed{}, pending{};
         BleLinkState bleState{};
-        uint64_t releaseAt{UINT64_MAX};
-        bool slider{}, ready{};
+        bool slider : 1 {}, ready : 1 {}, automaticAvailable : 1 {}, settingsAvailable : 1 {};
         // Zero means follow policy (level) or no captured vertical gesture (drag).
-        unsigned lightLevel{}, lightStart{}, lightDrag{};
-        unsigned level{};
-        bool automaticAvailable{}, settingsAvailable{};
+        uint8_t lightLevel{}, lightStart{}, lightDrag{}, level{}; // Percent, at most 100.
         Error error{};
+        ManualClock clock;
     } quick_;
     Error clockInput(InputEvent event);
     Error quickInput(InputEvent event);
@@ -441,13 +474,13 @@ class Core {
         std::string publisher, path;
         uint32_t version{};
         bool factory{};
-        uint64_t presentedAt{UINT64_MAX};
         DetailAction pending{};
         Error result{};
         bool removed{};
     };
     LauncherDetails details_;
-    uint64_t detailsFrame_{uint64_t{1} << 62};
+    // Launcher details and manual clock presentations are mutually exclusive.
+    uint64_t modalFrame_{uint64_t{1} << 62}, presentedAt_{UINT64_MAX};
     bool showingDetails() const;
     void closeDetails();
     bool detailsPage(std::string_view page);

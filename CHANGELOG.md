@@ -6,6 +6,8 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- [World Clock v4](docs/en/WORLD-CLOCK.md) clears the **Check time** warning when the watch accepts a manual time setting. Restoring a checkpoint still shows the warning. Upgrade from v2 or v3 in place to keep saved offsets.
+- Preserve the last restorable [clock checkpoint](docs/en/ARCHITECTURE.md#periodic-checkpoints) on devices without an RTC when the running clock passes the UTC limit. Core skips out-of-range writes and retries. The restored time remains approximate.
 - Restore automatic temperature readings in Sensors v3 when permission returns while the app is open, including revocation and regrant between updates.
 - Schedule the Events month view at local midnight instead of polling every second. Rebuild Core together with the version 4 `system.calendar` factory package.
 - Skip minute redraw deadlines for idle declarative watch faces such as Dusk when the adapter confirms the display is off. Lua schedules and time checkpoints are unchanged.
@@ -25,11 +27,11 @@ The format follows Keep a Changelog.
 - Preserve saved roles and the Watch only profile if Companion `recover` cannot load the factory providers, render the first clock frame or save settings. Relaunching the previous screen loses unsaved Lua state.
 - Restore Spark flashlight brightness on display shutdown and owner changes before showing ordinary frames. OS adapters should call `Core::notifyDisplayOff()` after successful shutdown and check `Core::brightnessRestorePending()` before revealing the display. A successful retry requests a [fresh frame](docs/en/UI-LAYOUT.md).
 - Cancel all active touch contacts when a modal opens. A pressed button in the underlying app no longer sticks when the pointer ID is nonzero. Releases queued before the modal cannot activate that button.
-- Require `CapTouchBounds` (65536) for World Clock v3. Install it over either version 2 preview to preserve saved offsets. Update the watch firmware if installation reports `not_supported`. The compiler and Core validate the required Lua touch declarations. Lua moves and releases include actual diagonal extrema so batched moves preserve tap distances. Rebuild C++ consumers and construct [MoveBounds](docs/en/SDK.md) from one point, then include each additional sample.
+- World Clock v3 and later require `CapTouchBounds` (65536). Update the watch firmware if installation reports `not_supported`. The compiler and Core validate the required Lua touch declarations. Lua moves and releases include actual diagonal extrema so batched moves preserve tap distances. Rebuild C++ consumers and construct [MoveBounds](docs/en/SDK.md) from one point, then include each additional sample.
 - Let the OS handle PWR immediately after Companion replaces the clock, even before the next Core tick. The previous touch guard no longer consumes the button press.
 - Show Error in quick settings when Bluetooth is enabled but a failed startup check leaves the radio off. A rejected setting change keeps an active BLE connection or advertising status visible.
 - Honor an active-screen PWR unlock when the display adapter reports focus loss before the next Core tick. Pairing and owner changes still take priority.
-- Cancel World Clock removal if the finger leaves the button and returns, including within one tick and in the Home band. Install World Clock v3 with its matching Core. Lua handlers receive sample bounds on move and release. Rebuild C++ consumers for the updated runtime queue.
+- Cancel World Clock removal if the finger leaves the button and returns, including within one tick and in the Home band. Use World Clock v3 or later with its matching Core. Lua handlers receive sample bounds on move and release. Rebuild C++ consumers for the updated runtime queue.
 - Preview Lua watch faces and apps with `ignite run` without simulated presses by default. Use `--press-every 24` to restore the previous input schedule. Unsupported presses now report the component requirements.
 - Report a Core-only time update on platforms with a read-only RTC. An earlier RTC boot reading no longer counts as confirmation of a subsequent write.
 - Apply date, hour and week-start changes from Companion to the open Events screen. Unsaved titles and times stay in place, including while holding a time button. Rebuild Core and the factory calendar together.
@@ -95,6 +97,8 @@ The format follows Keep a Changelog.
 - Keep revocation denied in RAM if durable persistence fails, suppress pending readings after revoke, and distinguish saved output policy from failed hardware acknowledgement.
 
 ### Added
+- Set local date and time directly on Spark. Review the date, UTC offset and time before applying them. The watch distinguishes a saved system time from an unconfirmed RTC write. Rebuild Core, Settings v12 and Status v11 together.
+- Report `manual` in [`time_source`](docs/en/LUA-API.md) when Core accepts a manual clock adjustment. Manual changes notify subscribed apps and leave the last confirmed Companion sync intact, including after RTC confirmation.
 - Install [Notes](docs/en/NOTES.md) to keep four local notes, enter Russian and English text and digits, and review the full text before confirming deletion on the watch. Editing works across host locales. Unreadable notes are protected from changes and deletion.
 - Read one Unicode scalar at a time with [`ignite.utf8_next`](docs/en/LUA-API.md#reading-utf-8) in Lua apps and watch faces that request `CapUtf8Cursor` (262144) and App API. The VS Code extension 0.1.1 includes the cursor in completions and highlighting.
 - Include Sensors and PC Monitor sources in the installed SDK and add [verified previews](docs/en/VISUAL-EXAMPLES.md) for Sensors, Thermometer Service and PC Monitor.

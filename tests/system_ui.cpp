@@ -321,11 +321,11 @@ static int settingsBudget(Core &core, std::string_view language, bool formats, u
     };
     if (formats) {
         CHECK(tap(120, 75));
-        const std::string_view keys[]{"hour_format", "date_format", "week_start"};
+        const std::string_view keys[]{"hour_format", "date_format", "week_start", "manual_time"};
         for (int step = 0; step < 300; ++step) {
-            const int row = step % 3;
+            const int row = step % 4;
             state.action.clear();
-            CHECK(tap(120, 78 + 49 * row) && state.action == keys[row]);
+            CHECK(tap(120, 73 + 38 * row) && state.action == keys[row]);
         }
         // Exercise all sections in one VM, including navigation after a language change.
         for (int step = 0; step < 100; ++step) {
@@ -754,19 +754,19 @@ int main(int argc, char **argv) {
                                  : std::filesystem::path{}));
                         return 0;
                     };
-                    CHECK(tap(135, 214) && tap(135, 103) && tap(135, 153));
+                    CHECK(tap(135, 214) && tap(135, 92) && tap(135, 130));
                     CHECK(checkFormats("24", "31.12.2026", true, "default") == 0);
-                    CHECK(contact(InputKind::touch_down, 100, 132));
+                    CHECK(contact(InputKind::touch_down, 100, 111));
                     CHECK(checkFormats("24", "31.12.2026", true, "pressed") == 0);
-                    CHECK(contact(InputKind::touch_cancel, 100, 132));
-                    CHECK(contact(InputKind::touch_down, 150, 99) &&
-                        contact(InputKind::touch_up, 150, 105));
+                    CHECK(contact(InputKind::touch_cancel, 100, 111));
+                    CHECK(contact(InputKind::touch_down, 150, 89) &&
+                        contact(InputKind::touch_up, 150, 95));
                     CHECK(checkFormats("24", "31.12.2026", true, nullptr) == 0);
-                    CHECK(tap(100, 80) && tap(100, 134) && tap(100, 188));
+                    CHECK(tap(100, 80) && tap(100, 111) && tap(100, 149));
                     CHECK(checkFormats("12", "12/31/2026", false, "us") == 0);
                     CHECK(back() && render("") && tap(120, 75));
                     CHECK(checkFormats("12", "12/31/2026", false, nullptr) == 0);
-                    CHECK(tap(100, 134));
+                    CHECK(tap(100, 111));
                     CHECK(checkFormats("12", "2026-12-31", false, "iso") == 0);
                     const auto generation = core.runtime().generation();
                     for (const auto value : {"dmy", "ymd"}) {
@@ -780,7 +780,7 @@ int main(int argc, char **argv) {
                                   std::string_view(value) == "dmy" ? "31.12.2026" : "2026-12-31",
                                   false, nullptr) == 0);
                     }
-                    CHECK(tap(100, 80) && tap(100, 134) && tap(100, 188));
+                    CHECK(tap(100, 80) && tap(100, 111) && tap(100, 149));
                     CHECK(checkFormats("24", "31.12.2026", true, nullptr) == 0);
                     CHECK(back() && render(""));
                     CHECK(tap(112, 120));

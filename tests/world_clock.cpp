@@ -1,8 +1,140 @@
 #include "clock_rig.h"
 using namespace clock_tests;
 
+namespace {
+// Older hosts can omit time_source. Check the fallback and three saved rows
+// with one KiB less than the normal heap, using the actual packaged script.
+void boundedSources(const char *path, bool ru) {
+    File file;
+    Package package;
+    Manifest manifest;
+    CHECK(file.open(path) && package.open(file.source()) == Error::ok);
+    CHECK(loadManifest(package, manifest) == Error::ok && manifest.components.size() == 1);
+    const auto &component = manifest.components.front();
+    const auto section = [&](uint32_t id) {
+        Package::View view;
+        CHECK(package.view(id, view) == Error::ok);
+        Bytes bytes(view.info().size);
+        CHECK(view.read(0, bytes) == Error::ok);
+        return bytes;
+    };
+    const auto source = section(component.logicSection), ui = section(component.section);
+    FlintRender::Scene scene;
+    CHECK(FlintRender::decode(ui.data(), ui.size(), scene));
+    struct Data {
+        bool ru;
+        std::string_view origin;
+    } data{ru, "manual"};
+    AppHost host;
+    host.enabled = true;
+    host.context = &data;
+    host.call = [](void *p, AppService service, std::string_view key, std::string_view,
+                    AppReply &out) {
+        const auto &d = *static_cast<Data *>(p);
+        if (service == AppService::locale)
+            return out.assign(d.ru ? "ru" : "en");
+        if (service == AppService::storage_get)
+            return out.assign(key == "zone1" ? "840" : key == "zone2" ? "-720" : "345");
+        if (service == AppService::time ||
+            (service == AppService::settings && key == "utc_offset_minutes")) {
+            out.numeric = true;
+            out.number = service == AppService::time ? int64_t(Monday + 6 * 3600) : -720;
+            return Error::ok;
+        }
+        if (service == AppService::settings && key == "hour_format")
+            return out.assign("12");
+        if (service == AppService::settings && key == "time_source")
+            return d.origin.empty() ? Error::source_unavailable : out.assign(d.origin);
+        return service == AppService::timer ? Error::ok : Error::not_supported;
+    };
+    LuaApp app;
+    CHECK(app.load({reinterpret_cast<const char *>(source.data()), source.size()}, 31 * 1024,
+              component.budget.instructions, scene, host) == Error::ok);
+    const auto title = [&]() -> std::string_view {
+        for (const auto &value : app.values())
+            if (std::string_view(value.key) == "title")
+                return {value.text.data(), value.length};
+        return {};
+    };
+    const auto normal = ru ? "Мировое время" : "World Clock";
+    const auto warning = ru ? "Сверьте время" : "Check time";
+    CHECK(title() == normal);
+    for (const auto origin : {"", "future", "checkpoint", "manual"}) {
+        data.origin = origin;
+        CHECK(app.event("time_changed", 0) == Error::ok);
+        CHECK(title() == (data.origin == "manual" ? normal : warning));
+    }
+    std::cout << (ru ? "ru" : "en") << " Lua peak " << app.peak() << " bytes\n";
+}
+
+void manualTime(Rig &r, bool ru) {
+    const auto title = ru ? "Мировое время" : "World Clock";
+    const auto show = [&] {
+        r.launch("flint.world-clock");
+        r.frame("UTC+14:00");
+    };
+    for (const auto result : {Error::not_supported, Error::ok, Error::io_error}) {
+        const bool rtc = result != Error::not_supported;
+        bool ready = false, completed = false;
+        Platform p;
+        if (rtc) {
+            p.rtc_set = [](uint64_t epoch, uint64_t &token) {
+                CHECK(epoch == Monday + 60);
+                token = 1;
+                return Error::ok;
+            };
+            p.rtc_result = [&](uint64_t token, bool &done) {
+                CHECK(token == 1 && !completed);
+                done = completed = ready;
+                return ready ? result : Error::ok;
+            };
+        }
+        r.boot(Monday, rtc, true, p);
+        if (!rtc)
+            r.sync(Monday);
+        r.setting("utc_offset", "180");
+        r.launch("system.settings");
+        r.tap(120, 75);  // Date and time
+        r.tap(140, 187); // Set manually
+        r.tap(225, 140); // +1 minute
+        r.tap(195, 200);
+        FlintRender::Scene question;
+        CHECK(r.core->frameAcknowledgementPending() && r.core->scene(question) == Error::ok);
+        r.core->notifyFramePresented(question);
+        ++r.at;
+        r.tap(120, 140);
+        CHECK(r.core->now() == Monday + 60);
+        show();
+        r.frame("07:01");
+        r.frame(title);
+        CHECK(r.core->runtime().nextWake() == r.at + 60000);
+        if (rtc) {
+            ready = true;
+            r.tick(50);
+            CHECK(completed);
+            show(); // Re-read the source after the RTC result, including a failed write.
+            r.frame("07:01");
+            r.frame(title);
+        }
+        r.boot(0, rtc);
+        show();
+        if (rtc) {
+            r.frame(ru ? "Нет времени" : "Time not set");
+            r.frame("--:--");
+            r.rtc = result == Error::ok ? Monday + 60 : Monday;
+            r.tick(1);
+            r.frame(title);
+            r.frame(result == Error::ok ? "07:01" : "07:00");
+        } else {
+            r.frame(ru ? "Сверьте время" : "Check time");
+            r.frame("07:01");
+        }
+    }
+}
+} // namespace
+
 int main(int argc, char **argv) {
-    CHECK(argc == 7);
+    CHECK(argc == 8);
     const Platform platform;
     CHECK((platform.capabilities & CapTouchBounds) != 0);
     const auto missingBounds = platform.capabilities & ~CapTouchBounds;
@@ -23,7 +155,7 @@ int main(int argc, char **argv) {
         CHECK(input);
         return std::string(std::istreambuf_iterator<char>(input), {});
     };
-    for (int i : {5, 6}) {
+    for (int i : {5, 6, 7}) {
         Rig r{fs::path(argv[1]) / ("upgrade-" + std::to_string(i)), argv[2], argv[4]};
         r.boot(0, false);
         const auto install = [&](const char *path) {
@@ -35,7 +167,7 @@ int main(int argc, char **argv) {
         };
         install(argv[i]);
         r.launch("flint.world-clock");
-        CHECK(r.core->runtime().manifest().version == 2);
+        CHECK(r.core->runtime().manifest().version == (i == 7 ? 3u : 2u));
         r.tap(60, 100);
         r.tap(100, 130);
         r.tap(235, 130);
@@ -48,7 +180,7 @@ int main(int argc, char **argv) {
         install(argv[3]);
         r.boot(0, false);
         r.launch("flint.world-clock");
-        CHECK(r.core->runtime().manifest().version > 2);
+        CHECK(r.core->runtime().manifest().version == 4);
         CHECK(bytes(file) == saved);
         r.frame("UTC+01:01");
     }
@@ -249,5 +381,7 @@ int main(int argc, char **argv) {
         r.tap(30, 27);
         r.tick();
         CHECK(r.core->runtime().manifest().id == "system.launcher");
+        manualTime(r, ru);
+        boundedSources(argv[3], ru);
     }
 }

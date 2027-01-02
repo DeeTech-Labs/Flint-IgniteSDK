@@ -2,7 +2,7 @@
     "id": "flint.world-clock",
     "name": "World Clock",
     "publisher": "deetech",
-    "version": 3,
+    "version": 4,
     "components": [
         {
             "id": "main",

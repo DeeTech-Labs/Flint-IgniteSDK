@@ -152,7 +152,7 @@ Error Core::commitAlarms(const Alarms &next) {
 
 bool Core::alarmClock(uint64_t at, uint64_t &utc, int &offset) const {
     // A checkpoint cannot measure the interval without power.
-    if ((!trustedTimeSet_ && !rtcBootAccepted_) || at < base_ || !epoch_)
+    if ((!timeOrigin_ && !rtcBootAccepted_) || at < base_ || !epoch_)
         return false;
     utc = epoch_ + (at - base_) / 1000;
     const auto item = settings_.find("utc_offset");
@@ -325,7 +325,7 @@ void Core::alarmTick(uint64_t at) {
                 wake = std::min(wake, uint64_t(int64_t(alarm.day * Day + second) - offset));
         }
     } else if (platform_.rtc_read && !platform_.rtc_wakes_core && !rtcBootAccepted_ &&
-        !trustedTimeSet_ && std::any_of(alarms_.begin(), alarms_.end(), [](const auto &a) {
+        !timeOrigin_ && std::any_of(alarms_.begin(), alarms_.end(), [](const auto &a) {
             return a.day || a.snoozeUtc;
         })) {
         alarmNext_ = after(at, 1000);

@@ -156,6 +156,125 @@ void coreOnly(Device d) {
     d.history(First, "rtc");
 }
 
+void explicitUtc(Device d) {
+    constexpr uint64_t minimum = 1700000000, maximum = 4102444800;
+    d.boot(true);
+    Writer request;
+    request.n(minimum, 8);
+    request.n(0, 1); // Trailing bytes cannot select a different origin.
+    d.call(Method::time_set, request, Error::invalid_argument);
+    request.data.resize(7);
+    d.call(Method::time_set, request, Error::invalid_argument);
+    d.set(minimum - 1, Error::invalid_argument);
+    d.set(maximum + 1, Error::invalid_argument);
+    d.status(0, CoreOnly);
+    d.history(0, "unset");
+    CHECK(!d.token && !fs::exists(d.root / "epoch"));
+
+    d.set(minimum);
+    d.rtc = First; // A late startup sample cannot overwrite an explicit adjustment.
+    d.tick(1000);
+    d.set(maximum + 1, Error::invalid_argument);
+    d.set(maximum, Error::invalid_state);
+    d.status(minimum + 1, Pending);
+    d.history(0, "companion");
+    CHECK(d.token == 1);
+    d.complete = true;
+    d.tick(50);
+    d.history(minimum, "companion");
+
+    // Failure before publication preserves the running clock, RTC result and history.
+    CHECK(fs::create_directory(d.root / "epoch.tmp"));
+    d.set(maximum, Error::io_error);
+    CHECK(fs::remove(d.root / "epoch.tmp"));
+    d.tick(950);
+    d.status(minimum + 2, Confirmed);
+    d.history(minimum, "companion");
+    CHECK(d.token == 1 && readText((d.root / "epoch").string()) == std::to_string(minimum));
+    d.set(maximum);
+    d.tick(50);
+    d.status(maximum, Confirmed);
+    d.history(maximum, "companion");
+    CHECK(d.token == 2);
+}
+
+void checkpointLimit(Device d) {
+    constexpr uint64_t last = 4102444800;
+    const auto saved = [&] { return readText((d.root / "epoch").string()); };
+    const auto wake = [&] { return d.core->nextWake(DisplayState::off); };
+    d.boot(false);
+    d.set(last - 60);
+    d.tick(0);
+    CHECK(wake() == d.at + 60000);
+    d.tick(60000);
+    CHECK(saved() == std::to_string(last));
+    d.tick(60000);
+    d.status(last + 60, CoreOnly); // The running clock is not clamped.
+    CHECK(saved() == std::to_string(last) && wake() == UINT64_MAX);
+    const auto counters = d.values(Method::diagnostics);
+    CHECK(counters.at("epoch_durable_writes") == "2" && counters.at("epoch_write_errors") == "0" &&
+        counters.at("epoch_checkpoint_disabled") == "1");
+
+    d.boot(false);
+    d.status(last, CoreOnly);
+    d.history(last - 60, "checkpoint");
+    CHECK(wake() == UINT64_MAX);
+    const auto shows = [&](std::string_view label) {
+        FlintRender::Scene scene;
+        CHECK(d.core->scene(scene) == Error::ok && scene.valid);
+        const std::string_view text(reinterpret_cast<const char *>(scene.data), scene.used);
+        return text.find(label) != std::string_view::npos;
+    };
+    CHECK(shows("Time approximate"));
+#ifdef FLINT_ENABLE_LUA
+    CHECK(d.core->launch("system.alarms", "main") == Error::ok);
+    d.tick(0);
+    CHECK(shows("Set time first"));
+#endif
+
+    d.boot(true); // An RTC profile never treats this file as a boot reading.
+    d.status(0, CoreOnly);
+    d.history(last - 60, "unset");
+    d.rtc = First;
+    d.tick(0);
+    d.status(First, Confirmed);
+    d.history(last - 60, "rtc");
+
+    d.boot(false);
+    d.set(last - 59);
+    d.tick(0);
+    CHECK(wake() == UINT64_MAX);
+    d.set(last - 60);
+    d.tick(61000); // The deadline was in range, but the actual tick was late.
+    CHECK(saved() == std::to_string(last - 60) && wake() == UINT64_MAX);
+    const auto block = d.root / "epoch.tmp";
+    CHECK(fs::create_directory(block));
+    d.set(First, Error::io_error);
+    d.tick(0);
+    CHECK(wake() == UINT64_MAX);
+    CHECK(fs::remove(block));
+
+    d.set(last - 180);
+    CHECK(fs::create_directory(block));
+    d.tick(60000);
+    d.tick(60000);
+    CHECK(wake() == UINT64_MAX); // A second retry after 120 seconds would be too late.
+    CHECK(fs::remove(block));
+
+    d.set(last - 120);
+    CHECK(fs::create_directory(block));
+    d.tick(60000);
+    CHECK(wake() == d.at + 60000); // One retry still fits.
+    CHECK(fs::remove(block));
+    d.tick(60000);
+    CHECK(saved() == std::to_string(last) && wake() == UINT64_MAX);
+    d.set(First);
+    d.tick(0);
+    CHECK(wake() == d.at + 60000);
+    d.tick(60000);
+    CHECK(saved() == std::to_string(First + 60));
+}
+
 void withRtc(Device d) {
     d.boot(true, First - 60);
     d.status(d.rtc, Confirmed);
@@ -360,6 +479,8 @@ int main(int argc, char **argv) {
     const fs::path root = fs::path(argv[2]) / ("sync-history-" + std::to_string(unique));
     CHECK(fs::create_directories(root));
     coreOnly({root / "core", argv[1]});
+    explicitUtc({root / "explicit", argv[1]});
+    checkpointLimit({root / "checkpoint-limit", argv[1]});
     withRtc({root / "rtc", argv[1]});
     invalidRtcReboots({root / "rtc-reboots", argv[1]});
     storage({root / "storage-core", argv[1]}, false);

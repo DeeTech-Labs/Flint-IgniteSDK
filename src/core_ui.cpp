@@ -9,7 +9,7 @@ bool presentationButton(int x, int y) {
     return x >= 16 && x < 264 && y >= 180 && y < 234;
 }
 // Share key construction across the card, confirmation and result text bindings.
-void setDetailText(Values &fields, const char *key, const char *value) {
+void setPanelText(Values &fields, const char *key, const char *value) {
     fields[key] = value;
 }
 int bodyWidth(std::string_view text) {
@@ -209,19 +209,26 @@ void Core::applyUiAction() {
     if (pendingUiGeneration_ != runtime_.generation())
         return;
     Error error = Error::invalid_argument;
-    if (action == "system" && value == "brightness") {
+    if (action == "system" && (value == "brightness" || value == "manual_time")) {
         if (presentation_ || install_ || ringing_ || !runtime_.focused_ ||
             runtime_.state() != State::active)
             return;
-        if (!presentation("system.status", "brightness")) {
+        if (!presentation("system.status", value)) {
             notice("action_error", "", "error_10");
             return;
         }
         quick_.owner = runtime_.consumerGeneration();
-        quick_.page = QuickAction::brightness;
-        quick_.automaticAvailable = autoBrightnessAvailable();
+        if (value == "manual_time") {
+            quick_.page = QuickAction::manual;
+            beginManual();
+            if (!quick_.owner)
+                return;
+        } else {
+            quick_.page = QuickAction::brightness;
+            quick_.automaticAvailable = autoBrightnessAvailable();
+        }
         notice_ = true;
-        noticeKey_ = "brightness";
+        noticeKey_ = value;
         operationUntil_ = UINT64_MAX;
         operationDirty_ = true;
         return;
@@ -302,16 +309,18 @@ std::string Core::uiText(std::string text, int width) {
     return text;
 }
 bool Core::frameAcknowledgementPending() const {
-    return showingDetails() && !details_.factory && details_.presentedAt == UINT64_MAX;
+    return presentedAt_ == UINT64_MAX &&
+        ((showingDetails() && !details_.factory) ||
+            (quick_.page == QuickAction::manual && quick_.clock.confirming() && quickValid()));
 }
 void Core::notifyFramePresented(const FlintRender::Scene &scene) {
     checkDetails();
-    if (frameAcknowledgementPending() && scene.valid &&
-        scene.resourceRevision == detailsFrame_ && scene.width == 280 && scene.height == 240 &&
-        scene.count)
-        details_.presentedAt = platform_.monotonic();
+    if (frameAcknowledgementPending() && scene.valid && scene.resourceRevision == modalFrame_ &&
+        scene.width == 280 && scene.height == 240 && scene.count)
+        presentedAt_ = platform_.monotonic();
 }
 void Core::notifyFrameFailed() {
+    discardManual();
     if (!runtime_.factoryLauncher_ && !showingDetails())
         return;
     closeDetails();
@@ -344,8 +353,8 @@ bool Core::detailsPage(std::string_view page) {
         return false;
     }
     // Use a fresh render revision even when reopening an identical confirmation.
-    ++detailsFrame_;
-    details_.presentedAt = UINT64_MAX;
+    ++modalFrame_;
+    presentedAt_ = UINT64_MAX;
     details_.pending = DetailAction::none;
     navigationContact_.reset();
     notice_ = true;
@@ -435,7 +444,7 @@ Error Core::detailsInput(InputEvent event) {
             operationDirty_ = true;
             return Error::ok;
         }
-        if (!d.factory && (event.at <= d.presentedAt || event.at > platform_.monotonic()))
+        if (!d.factory && (event.at <= presentedAt_ || event.at > platform_.monotonic()))
             return Error::ok;
         navigationContact_ = NavigationContact{
             runtime_.consumerGeneration(), event.at, event.value, event.x, event.y, event.pointer};
@@ -651,53 +660,53 @@ Error Core::detailsRender(FlintRender::Scene &scene) {
         fields["details.id"] = packageLabel(id, card ? 234 : 240);
     fields["details.name"] = lines ? std::string{} : launcherLabel(d.row, card ? 194 : 240);
     if (card) {
-        setDetailText(fields, "details.origin",
+        setPanelText(fields, "details.origin",
             d.factory ? (ru ? "Системное" : "System")
                       : (ru ? "Пользовательское" : "User installed"));
         fields["details.component"] = d.row.target.substr(slash);
-        setDetailText(fields, "details.publisherLabel", ru ? "Издатель" : "Publisher");
+        setPanelText(fields, "details.publisherLabel", ru ? "Издатель" : "Publisher");
         fields["details.publisher"] = d.publisher;
         fields["details.version"] = (ru ? "Версия " : "Version ") + std::to_string(d.version);
         if (!d.factory)
-            setDetailText(fields, "details.request", ru ? "Удалить пакет" : "Remove package");
+            setPanelText(fields, "details.request", ru ? "Удалить пакет" : "Remove package");
     } else if (confirm) {
         // Inactive bindings must be empty. Missing values render as a dash.
         const char *question = ru ? "Удалить пакет?" : "Remove package?";
         const char *warning = ru ? "Все компоненты" : "All components and";
         const char *consequence = ru ? "и данные будут удалены." : "their data will be lost.";
-        setDetailText(fields, "details.question", lines < 3 ? question : "");
-        setDetailText(fields, "details.ask", lines >= 3 ? question : "");
+        setPanelText(fields, "details.question", lines < 3 ? question : "");
+        setPanelText(fields, "details.ask", lines >= 3 ? question : "");
         fields["details.id"] = lines == 0 ? std::string_view(label) : "";
         fields["details.id1"] = lines == 1 ? std::string_view(label) : "";
         fields["details.id2"] = lines == 2 ? std::string_view(label) : "";
         fields["details.id34"] = lines >= 3 ? std::string_view(label) : "";
-        setDetailText(fields, "details.warning", lines < 3 ? warning : "");
-        setDetailText(fields, "details.consequence", lines < 3 ? consequence : "");
+        setPanelText(fields, "details.warning", lines < 3 ? warning : "");
+        setPanelText(fields, "details.consequence", lines < 3 ? consequence : "");
         auto &loss = fields["details.loss"];
         if (lines == 3)
             loss.append(warning).append("\n").append(consequence);
         else if (lines == 4)
             loss = ru ? "\nДанные пакета удалятся." : "\nAll package data will be lost.";
-        setDetailText(fields, "details.remove", ru ? "Удалить" : "Remove");
-        setDetailText(fields, "details.cancel", ru ? "Отмена" : "Cancel");
+        setPanelText(fields, "details.remove", ru ? "Удалить" : "Remove");
+        setPanelText(fields, "details.cancel", ru ? "Отмена" : "Cancel");
     } else {
-        setDetailText(fields, "details.close", ru ? "Закрыть" : "Close");
-        setDetailText(fields, "details.result",
+        setPanelText(fields, "details.close", ru ? "Закрыть" : "Close");
+        setPanelText(fields, "details.result",
             d.removed ? (ru ? "Пакет удалён" : "Package removed")
                       : (ru ? "Ошибка удаления" : "Removal failed"));
         if (!d.removed) {
             fields["details.message"] = d.result == Error::io_error
                 ? (ru ? "Ошибка записи." : "Storage error.")
                 : (ru ? "Код ошибки " : "Error code ") + std::to_string(unsigned(d.result));
-            setDetailText(fields, "details.detail",
+            setPanelText(fields, "details.detail",
                 ru ? "Пакет остался на часах." : "Package still installed.");
         } else if (d.result != Error::ok) {
-            setDetailText(
+            setPanelText(
                 fields, "details.message", ru ? "Очистка продолжится" : "Cleanup will resume");
-            setDetailText(fields, "details.detail", ru ? "при перезапуске." : "on restart.");
+            setPanelText(fields, "details.detail", ru ? "при перезапуске." : "on restart.");
         } else {
-            setDetailText(fields, "details.message", ru ? "Данные удалены." : "Data deleted.");
-            setDetailText(fields, "details.detail", "");
+            setPanelText(fields, "details.message", ru ? "Данные удалены." : "Data deleted.");
+            setPanelText(fields, "details.detail", "");
         }
     }
     const auto error = presentation_->render(fields, scene);
@@ -708,7 +717,7 @@ Error Core::detailsRender(FlintRender::Scene &scene) {
         std::string_view(reinterpret_cast<const char *>(scene.data), scene.used).find(label) ==
             std::string_view::npos)
         return Error::invalid_package;
-    scene.resourceRevision = detailsFrame_;
+    scene.resourceRevision = modalFrame_;
     if (navigationContact_ && !navigationContact_->moved) {
         const auto action = detailsHit(navigationContact_->x, navigationContact_->y);
         if (action != DetailAction::none) {
@@ -721,7 +730,201 @@ Error Core::detailsRender(FlintRender::Scene &scene) {
     }
     return Error::ok;
 }
+Core::QuickAction Core::ManualClock::dateField(unsigned column) const {
+    using A = QuickAction;
+    static constexpr A order[][3]{
+        {A::day, A::month, A::year}, {A::month, A::day, A::year}, {A::year, A::month, A::day}};
+    return order[format][column];
+}
+
+Core::QuickAction Core::manualHit(int x, int y) const {
+    using A = QuickAction;
+    using Page = ManualClock::Page;
+    const auto &c = quick_.clock;
+    if (x < 14 || x >= 266 || c.page == Page::waiting)
+        return A::none;
+    if (c.page == Page::partial)
+        return y >= 113 && y < 168 ? A::close : A::none;
+    if (y >= 177 && y < 228)
+        return x < 136 ? A::close : x >= 144 ? A::review : A::none;
+    if (c.page != Page::edit)
+        return c.confirming() && y >= 113 && y < 168 ? A::apply : A::none;
+    if (y >= 10 && y < 50) {
+        int start = 14;
+        for (unsigned i = 0; i < 3; ++i) {
+            const auto field = c.dateField(i);
+            const int width = field == A::year ? 96 : 64;
+            if (x >= start && x < start + width)
+                return field;
+            start += width + 14;
+        }
+    }
+    if (y >= 56 && y < 114) {
+        if (!c.twelve)
+            return x < 132 ? A::hour : x >= 148 ? A::minute : A::none;
+        if (x < 96 || x >= 202)
+            return x < 96 ? A::hour : A::period;
+        if (x >= 112 && x < 194)
+            return A::minute;
+    }
+    if (y >= 120 && y < 169) {
+        if (x < 86 && c.canStep(false))
+            return A::minus;
+        if (x >= 194 && c.canStep(true))
+            return A::plus;
+    }
+    return A::none;
+}
+
+Error Core::manualRender(FlintRender::Scene &scene) {
+    using A = QuickAction;
+    using Page = ManualClock::Page;
+    const auto &c = quick_.clock;
+    const auto pressed = quick_.pressed;
+    const bool ru = locale_.contains("language_code") && locale_.at("language_code") == "ru";
+    const bool edit = c.page == Page::edit, waiting = c.page == Page::waiting;
+    const bool partial = c.page == Page::partial, range = c.page == Page::range;
+    const auto &v = c.value;
+    const unsigned hour = c.twelve ? (v[3] + 11) % 12 + 1 : v[3];
+    const char *period = v[3] < 12 ? "AM" : "PM";
+    const char *sep = c.format == 2 ? "-" : c.format == 1 ? "/" : ".";
+    Values values;
+    // Inactive bindings are empty: a missing key would inject the placeholder glyph.
+    static constexpr const char *keys[]{"manual.first", "manual.second", "manual.third",
+        "manual.separator", "manual.hour", "manual.minute", "manual.period", "manual.field",
+        "manual.cancel", "manual.next", "manual.title", "manual.date", "manual.summary",
+        "manual.apply"};
+    const char *labels[14]{};
+    char numbers[5][6]{}, date[21]{}, summary[48]{};
+    for (unsigned i = 0; i < 5; ++i)
+        std::snprintf(numbers[i], sizeof(numbers[i]), "%02u",
+            i < 3        ? unsigned(v[unsigned(c.dateField(i)) - unsigned(A::year)])
+                : i == 3 ? hour
+                         : unsigned(v[4]));
+    if (!waiting && !partial) {
+        labels[8] = ru ? "Отмена" : "Cancel";
+        labels[9] = edit ? (ru ? "Далее" : "Next") : (ru ? "Изменить" : "Edit");
+    }
+    if (edit) {
+        static constexpr const char *names[][2]{{"Year", "Год"}, {"Month", "Месяц"},
+            {"Day", "День"}, {"Hour", "Часы"}, {"Minute", "Минуты"}, {"AM / PM", "AM / PM"}};
+        for (unsigned i = 0; i < 5; ++i)
+            labels[i < 3 ? i : i + 1] = numbers[i];
+        labels[3] = sep;
+        labels[6] = c.twelve ? period : "";
+        labels[7] = c.initial ? (ru ? "Черновик" : "Draft")
+                              : names[unsigned(c.field) - unsigned(A::year)][ru];
+    } else {
+        std::snprintf(
+            date, sizeof(date), "%s%s%s%s%s", numbers[0], sep, numbers[1], sep, numbers[2]);
+        const int offset = std::abs(c.offset);
+        std::snprintf(summary, sizeof(summary), "%s:%s:00%s   UTC%c%02d:%02d", numbers[3],
+            numbers[4], c.twelve ? (v[3] < 12 ? " AM" : " PM") : "", c.offset < 0 ? '-' : '+',
+            offset / 60, offset % 60);
+        labels[11] = date;
+        labels[12] = summary;
+        if (waiting)
+            labels[10] = ru ? "Запись в RTC…" : "Writing to RTC…";
+        else if (partial) {
+            labels[10] = ru ? "Время задано" : "Time set";
+            labels[11] = ru ? "RTC не подтверждён" : "RTC unconfirmed";
+            labels[13] = ru ? "Готово" : "Done";
+        } else if (range)
+            labels[10] = ru ? "Дата вне диапазона" : "Date out of range";
+        else if (c.page == Page::retry) {
+            labels[10] = c.initial ? (ru ? "Черновик не записан" : "Draft not saved")
+                                   : (ru ? "Не записано" : "Save failed");
+            labels[13] = ru ? "Повторить" : "Retry";
+        } else {
+            labels[10] = c.initial ? (ru ? "Установить черновик?" : "Set draft time?")
+                                   : (ru ? "Установить время?" : "Set date and time?");
+            labels[13] = ru ? "Установить" : "Set time";
+        }
+    }
+    for (unsigned i = 0; i < std::size(keys); ++i)
+        setPanelText(values, keys[i], labels[i] ? labels[i] : "");
+    const auto error = presentation_->render(values, scene);
+    if (error != Error::ok)
+        return error;
+    if (scene.count != 31)
+        return Error::invalid_package;
+    auto *op = scene.ops;
+    const auto press = [&](int i) {
+        op[i].color = 0xfffa;
+        op[i + 1].color = 0xfffc;
+    };
+    if (pressed == A::close)
+        press(partial ? 29 : 22);
+    if (edit) {
+        if (c.format == 2) {
+            op[1].w = 96;
+            op[7].w = 64;
+            op[2].x = 62;
+            for (int i = 3; i <= 7; ++i)
+                op[i].x += 32;
+            op[8].x = 234;
+        }
+        if (!c.twelve) {
+            op[9].w = op[12].w = 118;
+            op[10].x = 73;
+            op[11].x = 140;
+            op[12].x = 148;
+            op[13].x = 207;
+        }
+        constexpr int cards[]{1, 4, 7, 9, 12, 14};
+        for (unsigned j = 0; j < std::size(cards); ++j) {
+            const int i = cards[j];
+            const auto field = j < 3 ? c.dateField(j) : A(unsigned(A::hour) + j - 3);
+            if (field == pressed)
+                press(i);
+            if (field == c.field) {
+                if (pressed != field) {
+                    op[i].color = 0xfffe;
+                    op[i + 1].color = 0xfffd;
+                }
+                op[16].color = op[i + 1].color;
+                op[16].x = op[i + 1].x - 10;
+                op[16].y = j < 3 ? 44 : 109;
+            }
+        }
+        if (!c.canStep(false))
+            op[18].color = 0xfff9;
+        if (!c.canStep(true))
+            op[20].color = 0xfff9;
+        if (pressed == A::minus || pressed == A::plus)
+            press(pressed == A::minus ? 17 : 19);
+    } else {
+        op[24].color = 0xfffb;
+        op[25].color = 0xfffc;
+        if (pressed == A::apply)
+            press(29);
+        if (c.confirming()) {
+            // Never acknowledge a question with a missing or stale date, time or action.
+            for (int i : {26, 27, 28, 30}) {
+                const auto &text = op[i];
+                if (text.kind != FlintRender::Text ||
+                    std::string_view(reinterpret_cast<const char *>(scene.data + text.offset),
+                        text.length) != labels[i == 30 ? 13 : i - 16])
+                    return Error::invalid_package;
+            }
+            scene.resourceRevision = modalFrame_;
+        }
+    }
+    if (pressed == A::review)
+        press(24);
+    // Preserve the factory text offsets while removing all inactive operations.
+    const int first = edit ? (c.twelve ? 26 : 14) : 1;
+    const int from = edit ? (c.twelve ? 26 : 16) : waiting || partial ? 26 : 22;
+    const int end = edit ? 26 : waiting || range ? 29 : 31;
+    scene.count = first;
+    for (int i = from; i < end; ++i)
+        op[scene.count++] = op[i];
+    return Error::ok;
+}
+
 Error Core::operationRender(FlintRender::Scene &scene) {
+    if (quick_.page == QuickAction::manual)
+        return manualRender(scene);
     if (quick_.owner)
         return quickRender(scene);
     if (showingDetails())
@@ -839,7 +1042,13 @@ void Core::closeQuick() {
         brightnessTick(platform_.monotonic());
 }
 
+void Core::discardManual() {
+    if (quick_.page == QuickAction::manual)
+        closeQuick();
+}
+
 void Core::notifyDisplayOff() {
+    discardManual();
     closeDetails();
     displayOff_ = true;
     if (quick_.page == QuickAction::brightness)
@@ -849,8 +1058,8 @@ void Core::notifyDisplayOff() {
         closeQuick();
     else if (quick_.pending == QuickAction::light || quick_.pressed == QuickAction::light)
         cancelQuickContact();
-    if (lightSource_ || (settings_.contains("brightness_mode") &&
-                            settings_.at("brightness_mode") == "automatic"))
+    if (lightSource_ ||
+        (settings_.contains("brightness_mode") && settings_.at("brightness_mode") == "automatic"))
         brightnessTick(platform_.monotonic());
 }
 
@@ -902,6 +1111,7 @@ void Core::cancelQuickContact() {
 }
 
 bool Core::consumePowerButton(DisplayState display) {
+    discardManual();
     if (showingDetails()) {
         // The launcher is still active under the card. A matching release
         // would open its focused row after the card disappears.
@@ -923,6 +1133,8 @@ bool Core::consumePowerButton(DisplayState display) {
 }
 
 Core::QuickAction Core::quickHit(int x, int y) const {
+    if (quick_.page == QuickAction::manual)
+        return manualHit(x, y);
     if (quick_.page == QuickAction::brightness) {
         if (x < 14 || x >= 266 || displayOff_)
             return QuickAction::none;
@@ -983,8 +1195,19 @@ Error Core::quickInput(InputEvent event) {
         return Error::stale_handle;
     }
     const auto now = platform_.monotonic();
-    if (event.at > now)
+    const bool manual = quick_.page == QuickAction::manual;
+    if (event.at > now) {
+        if (manual)
+            cancelQuickContact();
         return Error::invalid_argument;
+    }
+    if (manual &&
+        (event.kind == InputKind::touch_cancel ||
+            (event.kind == InputKind::touch_down &&
+                (navigationContact_ || quick_.pending != QuickAction::none)))) {
+        cancelQuickContact();
+        return Error::ok;
+    }
     // PWR already cancelled the contact. A subsequent focus flush cannot revoke it.
     if (quick_.pending == QuickAction::unlock)
         return Error::ok;
@@ -1017,6 +1240,8 @@ Error Core::quickInput(InputEvent event) {
     if (event.kind == InputKind::touch_down && !navigationContact_) {
         if (event.x < 0 || event.x >= 280 || event.y < 0 || event.y >= 240)
             return Error::invalid_argument;
+        if (manual && hit == QuickAction::apply && event.at <= presentedAt_)
+            return Error::ok;
         navigationContact_ = NavigationContact{
             quick_.owner, event.at ? event.at : now, event.value, event.x, event.y, event.pointer};
         if (light)
@@ -1030,8 +1255,11 @@ Error Core::quickInput(InputEvent event) {
         (event.kind != InputKind::touch_move && event.kind != InputKind::touch_up))
         return Error::ok;
     auto &contact = *navigationContact_;
-    if (event.at && event.at < contact.at)
+    if ((event.at || (manual && quick_.pressed == QuickAction::apply)) && event.at < contact.at) {
+        if (manual)
+            cancelQuickContact();
         return Error::invalid_argument;
+    }
     const int up = contact.y - event.y, dx = std::abs(event.x - contact.x);
     // Diagonal jitter can already disqualify a tap before either axis reaches
     // the drag threshold. Decide the axis once, independently of tap eligibility.
@@ -1072,11 +1300,14 @@ Error Core::quickInput(InputEvent event) {
                     end - contact.at >= QuickHoldMs
                 ? QuickAction::tools
                 : QuickAction::none;
-        } else if (quick_.page == QuickAction::brightness) {
+        } else if (manual || quick_.page == QuickAction::brightness) {
             if (contact.y >= 212 && up >= 48 && up * 2 >= dx * 3)
                 action = QuickAction::home;
             else if (event.x - contact.x >= 48 && dx * 2 >= std::abs(up) * 3)
-                action = QuickAction::close;
+                action = manual &&
+                        (quick_.clock.confirming() || quick_.clock.page == ManualClock::Page::range)
+                    ? QuickAction::review
+                    : QuickAction::close;
         } else if (!quick_.slider && quick_.page != QuickAction::light) {
             if (up >= 48 && up * 2 >= dx * 3)
                 action = QuickAction::close;
@@ -1110,6 +1341,11 @@ void Core::quickTick() {
     }
     const auto action = quick_.pending == QuickAction::unlock ? QuickAction::tools : quick_.pending;
     quick_.pending = QuickAction::none;
+    if (quick_.page == QuickAction::manual && action != QuickAction::home &&
+        action != QuickAction::close) {
+        manualTick(action);
+        return;
+    }
     if (action == QuickAction::light && brightnessRestorePending())
         return;
     // Sample only on entry or an existing tick of the visible tools page.

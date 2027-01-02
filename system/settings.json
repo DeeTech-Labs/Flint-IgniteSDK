@@ -2,7 +2,7 @@
     "id": "system.settings",
     "name": "Settings",
     "publisher": "deetech",
-    "version": 11,
+    "version": 12,
     "components": [
         {
             "id": "main",

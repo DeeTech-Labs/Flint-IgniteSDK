@@ -88,10 +88,11 @@ Error Core::systemSetting(std::string_view key, std::string_view value, bool man
 }
 void Core::systemTick(uint64_t at) {
     systemNext_ = UINT64_MAX;
-    if (platform_.rtc_read && !rtcBootAccepted_ && !trustedTimeSet_) {
+    if (platform_.rtc_read && !rtcBootAccepted_ && !timeOrigin_) {
         uint64_t epoch{};
         if (platform_.rtc_read(epoch) == Error::ok && epoch >= 1700000000 &&
             epoch <= 4102444800ULL) {
+            discardManual();
             epoch_ = epoch;
             base_ = at;
             rtcBootAccepted_ = true;
@@ -242,7 +243,8 @@ void Core::brightnessTick(uint64_t at) {
         brightnessError_ = platform_.brightness_apply(value);
         // A release queued before this tick can commit removal in detailsTick(),
         // before the display owner gets a chance to report the failed frame.
-        if (brightnessError_ != Error::ok && showingDetails())
+        if (brightnessError_ != Error::ok &&
+            (showingDetails() || quick_.page == QuickAction::manual))
             notifyFrameFailed();
         // The first ordinary frame may have been suppressed after losing the panel.
         // The editor follows the settings state changes below, including PWM recovery.
@@ -376,7 +378,7 @@ Error Core::quickRender(FlintRender::Scene &scene) {
     Values values;
     if (quick_.page == QuickAction::light) {
         const unsigned cap = powerPolicy().brightnessCap;
-        const unsigned target = std::min(quick_.lightDrag, cap);
+        const unsigned target = std::min<unsigned>(quick_.lightDrag, cap);
         const bool failed = brightnessError_ != Error::ok && (target || quick_.lightLevel);
         if (target) {
             values["light.level"] = std::to_string(target);
