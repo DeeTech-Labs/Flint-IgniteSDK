@@ -68,6 +68,7 @@ Error Core::systemSetting(std::string_view key, std::string_view value, bool man
             }
             return muteError_;
         }
+        bindingsDirty_ = true;
         brightnessUntil_ = 0;
         luxValid_ = false;
         systemNext_ = 0;
@@ -123,8 +124,10 @@ void Core::brightnessTick(uint64_t at) {
     brightnessNext_ = UINT64_MAX;
     if (!platform_.brightness_apply)
         return;
-    const auto mode = settings_.find("brightness_mode");
-    const bool automatic = mode != settings_.end() && mode->second == "automatic";
+    const bool automatic = brightnessAutomatic();
+    const bool hadLux = luxValid_, wasWaiting = lightGrace_;
+    const auto oldError = brightnessError_;
+    const auto oldLevel = brightness_;
     const auto mask = sensors::bit(sensors::Channel::ambient_light);
     const auto retryAt = at > UINT64_MAX - 1000 ? UINT64_MAX : at + 1000;
     sensors::SourceId wanted{};
@@ -182,11 +185,13 @@ void Core::brightnessTick(uint64_t at) {
     }
     // Keep the pre-wake sample excluded even after the grace period. A sensor
     // may leave a valid but frozen cache behind. Only a new identity ends it.
+    lightGrace_ = false;
     if (automatic && awaitingLight_) {
         const auto deadline = lightWakeAt_ > UINT64_MAX - LightPeriodMs
             ? UINT64_MAX
             : lightWakeAt_ + LightPeriodMs;
-        if (displayOff_ || at < deadline) {
+        lightGrace_ = !displayOff_ && at < deadline;
+        if (displayOff_ || lightGrace_) {
             if (policyBrightness_ <= 100)
                 target = policyBrightness_;
             if (!displayOff_)
@@ -247,6 +252,12 @@ void Core::brightnessTick(uint64_t at) {
         lightState_ = LightState::idle;
     if (light)
         lightState_ = LightState::active;
+    if (runtime_.manifest().id == "system.settings" &&
+        (hadLux != luxValid_ || wasWaiting != lightGrace_ || oldError != brightnessError_ ||
+            oldLevel != brightness_)) {
+        bindingsDirty_ = true;
+        operationDirty_ = true;
+    }
     if (lightState_ == LightState::idle && !brightnessUntil_ && brightnessError_ == Error::ok)
         policyBrightness_ = brightness_;
 }
@@ -270,7 +281,80 @@ static const char *bleLabel(BleLinkState state, bool ru) {
     return ru ? "Недоступен" : "Unavailable";
 }
 
+bool Core::brightnessAutomatic() const {
+    const auto mode = settings_.find("brightness_mode");
+    return mode != settings_.end() && mode->second == "automatic";
+}
+
+unsigned Core::manualBrightness() const {
+    return settingNumber(settings_, "brightness_manual", 100);
+}
+
+std::string Core::brightnessNow() const {
+    return brightnessError_ == Error::ok && brightness_ <= 100 ? std::to_string(brightness_) + "%"
+                                                               : "—";
+}
+
+std::string Core::brightnessHint(bool ru) const {
+    if (brightnessError_ != Error::ok)
+        return ru ? "Не удалось применить" : "Apply failed";
+    const unsigned cap = powerPolicy().brightnessCap;
+    const bool automatic = brightnessAutomatic();
+    if (automatic && !luxValid_) {
+        std::string hint = lightGrace_ && lightSource_ ? (ru ? "Ждём датчик" : "Waiting")
+                                                          : (ru ? "Резерв" : "Fallback");
+        if (cap < 100)
+            hint += (ru ? " · до " : " · max ") + std::to_string(cap) + "%";
+        return hint;
+    }
+    if (cap < 100)
+        return (ru ? "Профиль до " : "Profile max ") + std::to_string(cap) + "%";
+    if (automatic)
+        return ru ? "Автоматически" : "Automatic";
+    return ru ? "Вручную" : "Manual";
+}
+
+Error Core::brightnessRender(FlintRender::Scene &scene) {
+    const bool ru = locale_.contains("language_code") && locale_.at("language_code") == "ru";
+    const bool automatic = brightnessAutomatic();
+    const bool available = automatic || quick_.automaticAvailable;
+    const auto level = manualBrightness();
+    Values values;
+    values["display.now"] = (ru ? "Сейчас " : "Current ") + brightnessNow();
+    values["display.hint"] =
+        quick_.error != Error::ok ? (ru ? "Ошибка записи" : "Save failed") : brightnessHint(ru);
+    values["display.auto"] = ru ? "Автояркость" : "Auto brightness";
+    values["display.state"] = !available ? (ru ? "Нет" : "N/A")
+        : automatic                      ? (ru ? "Вкл" : "On")
+                                         : (ru ? "Выкл" : "Off");
+    values["display.manual"] = ru ? "Ручная яркость" : "Manual brightness";
+    values["display.level"] = std::to_string(level) + "%";
+    const auto error = presentation_->render(values, scene);
+    if (error != Error::ok)
+        return error;
+    if (scene.count != 13)
+        return Error::invalid_package;
+    constexpr uint16_t pressed = 0xfffa, muted = 0xfff9;
+    if (!available)
+        scene.ops[4].color = scene.ops[5].color = muted;
+    if (automatic)
+        scene.ops[7].color = scene.ops[8].color = muted;
+    if (automatic || level <= 5)
+        scene.ops[10].color = muted;
+    if (automatic || level >= 100)
+        scene.ops[12].color = muted;
+    if (quick_.pressed == QuickAction::automatic)
+        scene.ops[3].color = pressed;
+    if (quick_.pressed == QuickAction::darker)
+        scene.ops[9].color = pressed;
+    if (quick_.pressed == QuickAction::brighter)
+        scene.ops[11].color = pressed;
+    return Error::ok;
+}
+
 Error Core::quickRender(FlintRender::Scene &scene) {
+    if (quick_.page == QuickAction::brightness)
+        return brightnessRender(scene);
     const auto local = [&](const char *key, const char *fallback) {
         const auto it = locale_.find(key);
         return it == locale_.end() ? std::string(fallback) : uiText(it->second, 192);

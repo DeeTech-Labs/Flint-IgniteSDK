@@ -300,7 +300,9 @@ Core keeps the first visible row and button focus of the factory `system.launche
 
 After release, the [transition from Clock to Apps](../../src/core_touch.cpp) requests another frame after 18 ms. [List scrolling](../../system/scripts/touch.lua) uses a 24 ms interval and settles on full rows. Both split elapsed time into steps of up to 8 ms. Clock transitions process up to 96 ms per frame and the list up to 48 ms.
 
-[Settings](../../system/scripts/settings.lua) v10 reuses five card surfaces for the main list, Display, Date & time and Power. The main list has 40 px cards on a 45 px pitch. Bluetooth and Language act directly. Unavailable Bluetooth has a muted label and no action. Swipe right to go back one level.
+[Settings](../../system/scripts/settings.lua) v11 reuses five card surfaces for the main list, Display, Date & time and Power. The main list has 40 px cards on a 45 px pitch. Bluetooth and Language act directly. Unavailable Bluetooth has a muted label and no action. Swipe right to go back one level.
+
+Factory `system.settings/main` v11 and `system.status/brightness` v9 work together. The internal `brightness` action opens a system editor over the running Settings instance. It uses the quick panel presentation mechanism and checks ownership, modal priority and release inside the button before saving through `systemSetting`. Driver acknowledgements update the view without an extra Lua timer. Third-party apps cannot invoke this action.
 
 Display reads `${settings:screen_timeout_s}` at render time without polling. It also controls seconds and animations. Animations shows the inverse of the saved `reduce_motion` flag and reports a temporary profile restriction separately. Date & time contains the UTC offset (−/+ in 15-minute steps), time and date formats, week start and last sync date. The app uses `CapTouchBounds` to cancel taps that leave their target and `CapPreferenceEvents` to refresh when preferences change.
 

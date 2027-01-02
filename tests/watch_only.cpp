@@ -201,6 +201,18 @@ int main(int argc, char **argv) {
             CHECK(screen().find(ru ? "Экран" : "Display") != std::string::npos);
             tap(120, ru ? 75 : 24);
             CHECK(screen().find(ru ? "Формат" : "Screen timeout") != std::string::npos);
+            if (!ru) {
+                const auto display = screen();
+                CHECK(display.find("Unavailable") != std::string::npos);
+                tap(120, 40);
+                CHECK(screen() == display);
+                input(InputKind::touch_down, 120, 99);
+                input(InputKind::touch_move, 120, 71);
+                input(InputKind::touch_up, 120, 99);
+                core->tick();
+                CHECK(screen() == display);
+                CHECK(stored() == before);
+            }
             back();
             CHECK(screen().find(ru ? "Экран" : "Display") != std::string::npos);
             back();

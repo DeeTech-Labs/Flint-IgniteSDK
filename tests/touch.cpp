@@ -709,30 +709,30 @@ int main(int argc, char **argv) {
     CHECK(settingsTap(30));
     CHECK(text(core).find("Screen timeout") != std::string::npos);
     CHECK(text(core).find("15 s") != std::string::npos);
-    CHECK(touch(InputKind::touch_down, 220, 45));
+    CHECK(touch(InputKind::touch_down, 220, 99));
     CHECK(image(core, output / "settings-timeout-pressed.ppm"));
-    CHECK(touch(InputKind::touch_cancel, 220, 45));
-    CHECK(touch(InputKind::touch_down, 220, 45));
-    CHECK(touch(InputKind::touch_move, 190, 45));
-    CHECK(touch(InputKind::touch_up, 220, 45));
-    CHECK(touch(InputKind::touch_down, 220, 81));
-    CHECK(touch(InputKind::touch_up, 220, 84)); // Cross into Seconds within tap tolerance.
-    CHECK(touch(InputKind::touch_down, 220, 45, 1));
-    CHECK(touch(InputKind::touch_up, 220, 45, 2));
-    CHECK(touch(InputKind::touch_cancel, 220, 45, 1));
+    CHECK(touch(InputKind::touch_cancel, 220, 99));
+    CHECK(touch(InputKind::touch_down, 220, 99));
+    CHECK(touch(InputKind::touch_move, 190, 99));
+    CHECK(touch(InputKind::touch_up, 220, 99));
+    CHECK(touch(InputKind::touch_down, 220, 121));
+    CHECK(touch(InputKind::touch_up, 220, 125)); // Cross into Seconds within tap tolerance.
+    CHECK(touch(InputKind::touch_down, 220, 99, 1));
+    CHECK(touch(InputKind::touch_up, 220, 99, 2));
+    CHECK(touch(InputKind::touch_cancel, 220, 99, 1));
     // A one-pixel excursion and return may be folded into one move.
     const auto g = core.runtime().generation();
-    CHECK(core.postInput({InputKind::touch_down, 0, g, 14, 45}) == Error::ok);
-    CHECK(core.postInput({InputKind::touch_move, 0, g, 13, 45}) == Error::ok);
-    CHECK(core.postInput({InputKind::touch_move, 0, g, 14, 45}) == Error::ok);
-    CHECK(core.postInput({InputKind::touch_up, 0, g, 14, 45}) == Error::ok);
+    CHECK(core.postInput({InputKind::touch_down, 0, g, 14, 99}) == Error::ok);
+    CHECK(core.postInput({InputKind::touch_move, 0, g, 13, 99}) == Error::ok);
+    CHECK(core.postInput({InputKind::touch_move, 0, g, 14, 99}) == Error::ok);
+    CHECK(core.postInput({InputKind::touch_up, 0, g, 14, 99}) == Error::ok);
     core.tick();
     CHECK(core.screenTimeoutSeconds() == 15);
     for (const auto next : {30u, 60u, 5u, 10u, 15u}) {
         const auto previous = core.screenTimeoutSeconds();
-        CHECK(touch(InputKind::touch_down, 70, 45));
+        CHECK(touch(InputKind::touch_down, 70, 99));
         CHECK(core.screenTimeoutSeconds() == previous);
-        CHECK(touch(InputKind::touch_up, 70, 45));
+        CHECK(touch(InputKind::touch_up, 70, 99));
         CHECK(core.screenTimeoutSeconds() == next);
         CHECK(text(core).find(std::to_string(next) + " s") != std::string::npos);
         CHECK(core.runtime().nextWake() == UINT64_MAX);
@@ -746,8 +746,8 @@ int main(int argc, char **argv) {
 
     const auto blocked = std::filesystem::path(argv[1]) / "settings.bin.tmp";
     CHECK(std::filesystem::create_directory(blocked));
-    CHECK(touch(InputKind::touch_down, 220, 45));
-    CHECK(touch(InputKind::touch_up, 220, 45));
+    CHECK(touch(InputKind::touch_down, 220, 99));
+    CHECK(touch(InputKind::touch_up, 220, 99));
     CHECK(std::filesystem::remove(blocked));
     CHECK(core.screenTimeoutSeconds() == 15);
     CHECK(text(core).find("Storage error") != std::string::npos);
@@ -833,15 +833,15 @@ int main(int argc, char **argv) {
     CHECK(image(core, output / "settings-all-controls.ppm"));
     CHECK(settingsBack() && settingsTap(30));
     CHECK(text(core).find("Seconds") != std::string::npos);
-    CHECK(touch(InputKind::touch_down, 230, 115));
-    CHECK(touch(InputKind::touch_up, 230, 115));
+    CHECK(touch(InputKind::touch_down, 230, 148));
+    CHECK(touch(InputKind::touch_up, 230, 148));
     frames(1);
     CHECK(settingsBack() && settingsTap(210) && settingsTap(30));
     frames(1);
     CHECK(text(core).find("Секунды") != std::string::npos);
     CHECK(text(core).find("Тайм-аут экрана") != std::string::npos);
-    CHECK(touch(InputKind::touch_down, 214, 45));
-    CHECK(touch(InputKind::touch_up, 214, 45));
+    CHECK(touch(InputKind::touch_down, 214, 99));
+    CHECK(touch(InputKind::touch_up, 214, 99));
     CHECK(core.screenTimeoutSeconds() == 30 && text(core).find("30 с") != std::string::npos);
     CHECK(image(core, output / "settings-timeout-ru.ppm"));
     CHECK(settingsBack() && settingsTap(210) && settingsTap(30));

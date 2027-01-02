@@ -101,12 +101,32 @@ to the same five rows. Swipe right again to return to the watch face.
 Swipe up from the bottom edge to go straight to the watch face.
 Leaving a button cancels the tap even if your finger returns.
 
-Display has three 70 px cards for screen timeout, seconds and animations.
+Display has four cards for brightness, screen timeout, seconds and animations.
 “Animations · On” means you allow animations. If your current power profile
 temporarily disables them, “Paused by profile” appears below the setting.
 You can still change your preference.
 
 ![Display with animations paused by the power profile](display.png)
+
+### Brightness
+
+Open Settings → Display → Brightness. Current shows the level confirmed by
+the driver. Manual brightness shows the saved value. For example, with 80%
+saved, Economy caps the display at 40%. Switching profiles applies the saved
+level within the new limit.
+
+![Brightness limited by the power profile](brightness.png)
+
+- Tap − or + to adjust by five percentage points within 5–100%.
+  The watch saves once on release. Holding a button does not repeat the action.
+- Turn on Auto brightness to use the ambient light sensor. Manual controls
+  become inactive. Without a sensor you can still turn automatic mode off.
+  After wake, the watch waits up to one second for a fresh reading.
+  If none arrives, it shows Fallback until the next valid sample.
+- If saving fails, the previous value stays in effect. A dash replaces the
+  current level if the driver fails to confirm brightness.
+- Swipe right to return to Display. Swipe up from the bottom edge for the
+  watch face.
 
 ### Spark power profiles
 
@@ -317,7 +337,7 @@ wake. Use `DisplayState::active` when waiting to show a requested frame,
 even if the backlight is still hidden.
 
 **OS adapter.** Rebuild C++ consumers with the updated `Platform` and factory
-`system.status` v8. The optional `Platform::ble_link_state` callback returns a
+`system.status` v9. The optional `Platform::ble_link_state` callback returns a
 cached `flint::BleLinkState` GAP snapshot without I/O or side effects. While the
 tools page is visible, Core reads it on the next existing tick. A change updates
 the label without interrupting a touch or scheduling periodic wakeups.

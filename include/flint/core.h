@@ -148,7 +148,8 @@ class Core {
     double filteredLux_{};
     static constexpr uint32_t LightPeriodMs = 1000;
     uint64_t lightSample_{}, lightGeneration_{}, lightWakeAt_{};
-    bool luxValid_{}, displayOff_{}, awaitingLight_{};
+    // A stale sample stays excluded after the wake grace period expires.
+    bool luxValid_{}, displayOff_{}, awaitingLight_{}, lightGrace_{};
     enum class LightState : uint8_t { idle, active, restoring, waiting };
     LightState lightState_{};
     unsigned brightness_{101}, policyBrightness_{101}, brightnessOverride_{};
@@ -376,7 +377,11 @@ class Core {
         tools,
         light,
         lock,
-        unlock
+        unlock,
+        brightness,
+        darker,
+        brighter,
+        home
     };
     struct QuickPanel {
         uint64_t owner{};
@@ -393,6 +398,11 @@ class Core {
     Error clockInput(InputEvent event);
     Error quickInput(InputEvent event);
     bool quickValid() const;
+    bool brightnessAutomatic() const;
+    unsigned manualBrightness() const;
+    std::string brightnessHint(bool ru) const;
+    std::string brightnessNow() const;
+    Error brightnessRender(FlintRender::Scene &scene);
     void cancelQuickContact();
     void closeQuick();
     void quickTick();

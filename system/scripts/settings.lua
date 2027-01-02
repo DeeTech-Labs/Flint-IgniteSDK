@@ -40,12 +40,12 @@ end
 
 function update()
     local ru=loc('language_code')=='ru'
-    count=page==1 and 3 or page==2 and 4 or 5
+    count=(page==1 or page==2) and 4 or 5
     for i=11,16 do set(i,'visible',i<=count*3+1 and 1 or 0) end
     for i=17,21 do set(i,'visible',page==0 and 1 or 0) end
     for i=22,26 do set(i,'visible',page==2 and 1 or 0) end
     set(27,'visible',0)
-    set(28,'visible',page==1 and 1 or 0)
+    for i=28,30 do set(i,'visible',page==1 and 1 or 0) end
     set(12,'color',0xfffc)
     set(13,'color',0xfffe)
     if page==3 then
@@ -71,13 +71,16 @@ function update()
         put('sync',ru and 'Синхр.' or 'Last sync')
     elseif page==1 then
         put('unit',ru and 'с' or 's')
-        row(1,ru and 'Тайм-аут экрана' or 'Screen timeout',nil,10,70)
-        row(2,ru and 'Секунды' or 'Seconds',loc(read(settings,'show_seconds')=='1' and 'on' or 'off'),85,70)
+        light=read(settings,'brightness_supported')=='1'
+        row(1,ru and 'Яркость' or 'Brightness',nil,10,62)
+        set(3,'y',18)
+        row(2,ru and 'Тайм-аут экрана' or 'Screen timeout',nil,77,44)
+        row(3,ru and 'Секунды' or 'Seconds',loc(read(settings,'show_seconds')=='1' and 'on' or 'off'),126,44)
         local enabled=read(settings,'reduce_motion')~='1'
-        row(3,ru and 'Анимации' or 'Animations',loc(enabled and 'on' or 'off'),160,70)
+        row(4,ru and 'Анимации' or 'Animations',loc(enabled and 'on' or 'off'),175,55)
         if enabled and read(settings,'motion_reduced')==1 then
-            set(9,'y',170)
-            set(10,'y',170)
+            set(12,'y',182)
+            set(13,'y',182)
             set(27,'visible',1)
             put('note',ru and 'Пауза по профилю' or 'Paused by profile')
         end
@@ -107,7 +110,10 @@ function hit(x,y)
         if y>=205 or (y-55)%50>=47 then return 0 end
         return 2+(y-55)//50
     end
-    if page==1 then return 1+(y-8)//75 end
+    if page==1 then
+        if y<75 then return light and 1 or 0 end
+        return y>=173 and 4 or 2+(y-75)//49
+    end
     if page==0 and y>=143 and y<188 and not ble then return 0 end
     return (y-8)//45+1
 end
@@ -136,7 +142,7 @@ function event(k,_,x,y,id,_,l,t,r,b,h,m,v,n)
                     end
                     action=i==4 and 'ble_toggle' or 'language'
                 elseif page==1 then
-                    action=i==1 and 'screen_timeout' or i==2 and 'seconds' or 'motion'
+                    action=i==1 and 'brightness' or i==2 and 'screen_timeout' or i==3 and 'seconds' or 'motion'
                 elseif page==2 then
                     action=formats[i]
                 else
@@ -144,7 +150,7 @@ function event(k,_,x,y,id,_,l,t,r,b,h,m,v,n)
                 end
                 ignite.action('system',action)
                 -- Timeout is bound by Core. Other values need one post-action refresh.
-                if action~='screen_timeout' then ignite.schedule(1) end
+                if action~='screen_timeout' and action~='brightness' then ignite.schedule(1) end
             end
         end
     elseif k=='touch_cancel' or k=='focus_lost' or k=='suspend' then pointer,down=false,0
