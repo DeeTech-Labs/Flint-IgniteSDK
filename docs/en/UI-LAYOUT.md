@@ -78,7 +78,8 @@ Two apps in one package share the publisher and version. The line starting with
 
 Swipe right or tap the back arrow to return to the same rows. Swipe up from the
 bottom edge to go Home. Scrolling, leaving the row or losing focus cancels the
-hold. A catalog change dismisses the card so a replacement package cannot inherit it.
+hold. Focus loss before the next Core tick also cancels a queued release.
+After focus returns, hold the row again. A catalog change dismisses the card so a replacement package cannot inherit it.
 
 The factory Launcher v8 uses the existing `CapTouchBounds` capability and a
 declarative `details` widget. Ship Core and the factory package together with

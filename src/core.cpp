@@ -524,6 +524,14 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
             if (key == "about") {
                 if (&host != &foregroundBinding_ || !runtime_.factoryLauncher_)
                     return Error::permission_denied;
+                // A later focus loss cancels this release even if focus returns in the
+                // same batch. A new release after focus returns sees only the remaining queue.
+                for (size_t i = 0; i < runtime_.inputSize_; ++i) {
+                    const auto &input =
+                        runtime_.inputs_[(runtime_.inputHead_ + i) % runtime_.inputs_.size()].event;
+                    if (input.kind == InputKind::focus_lost)
+                        return Error::ok;
+                }
                 details_.revision = packages_.revision();
             }
             const auto slash = value.find('/');

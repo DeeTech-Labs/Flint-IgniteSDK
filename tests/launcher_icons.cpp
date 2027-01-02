@@ -436,6 +436,35 @@ int main(int argc, char **argv) {
         CHECK(input(InputKind::touch_up, 0, 100, 36));
         CHECK(core.scene(after) == Error::ok && rows(after, 0) == 0);
     }
+    // A queued release must not open a card after focus is lost, even if regained.
+    const auto queue = [&](InputKind kind, int16_t y = 36) {
+        return core.postInput({kind, 0, core.runtime().generation(), 100, y, 0, now}) == Error::ok;
+    };
+    for (const bool regain : {false, true}) {
+        CHECK(input(InputKind::touch_down, 0, 100, 36));
+        now += 600;
+        CHECK(queue(InputKind::touch_up));
+        CHECK(queue(InputKind::focus_lost));
+        if (regain)
+            CHECK(queue(InputKind::focus_gained));
+        core.tick();
+        CHECK(core.lastLogicError() == Error::ok);
+        CHECK(core.scene(after) == Error::ok && rows(after, 0) == 0);
+        if (!regain)
+            CHECK(input(InputKind::focus_gained, 0));
+        CHECK(hold(36) == 0 && text().find("Publisher") != std::string::npos);
+        CHECK(input(InputKind::touch_down, 0, 30, 26) && input(InputKind::touch_up, 0, 30, 26));
+    }
+    CHECK(queue(InputKind::touch_down));
+    now += 600;
+    CHECK(queue(InputKind::touch_up));
+    CHECK(queue(InputKind::focus_lost) && queue(InputKind::focus_gained));
+    CHECK(queue(InputKind::touch_down, 92));
+    now += 600;
+    CHECK(queue(InputKind::touch_up, 92));
+    core.tick();
+    CHECK(core.scene(after) == Error::ok && text().find(catalog[1]) != std::string::npos);
+    CHECK(input(InputKind::touch_down, 0, 30, 26) && input(InputKind::touch_up, 0, 30, 26));
     // Moving across a row boundary and back by just one pixel cancels a hold.
     for (bool grouped : {false, true}) {
         CHECK(input(InputKind::touch_down, 0, 100, 63));
