@@ -503,7 +503,12 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
         } else if (key == "role") {
             if (value != "clock" && value != "launcher" && value != "settings")
                 return Error::invalid_argument;
-        } else if (key == "launch") {
+        } else if (key == "launch" || key == "about") {
+            if (key == "about") {
+                if (&host != &foregroundBinding_ || !runtime_.factoryLauncher_)
+                    return Error::permission_denied;
+                details_.revision = packages_.revision();
+            }
             const auto slash = value.find('/');
             if (slash == std::string_view::npos || !identifier(value.substr(0, slash)) ||
                 !identifier(value.substr(slash + 1)))
@@ -1993,6 +1998,7 @@ bool Core::prewarmLauncherPreview(bool (*inputPending)()) {
 }
 Error Core::scene(FlintRender::Scene &scene) {
     TimingScope timing(platform_.microseconds, sceneTiming_);
+    checkDetails();
     if (chooser_ && !chooserValid())
         closeChooser();
     if (quick_.owner && !quickValid())

@@ -44,8 +44,8 @@ static int checkLauncherBudget(Core &core, const std::vector<std::string> &catal
         auto &ctx = *static_cast<Context *>(context);
         if (service == AppService::timer)
             return Error::ok;
-        if (service == AppService::navigate && key == "launch") {
-            ctx.launched = value;
+        if (service == AppService::navigate && (key == "launch" || key == "about")) {
+            ctx.launched = (key == "about" ? "about:" : "") + std::string(value);
             return Error::ok;
         }
         if (service != AppService::packages)
@@ -78,6 +78,16 @@ static int checkLauncherBudget(Core &core, const std::vector<std::string> &catal
         CHECK(app.event("rotate", rotate) == Error::ok);
         CHECK(app.event("press", 0) == Error::ok && app.event("release", 0) == Error::ok);
         CHECK(context.launched == catalog[rotate]);
+        InputEvent finger{InputKind::touch_down, 0, 1, 100, 36, 0, 1000};
+        const auto first = rotate ? rotate - 3 : 0;
+        for (const auto ms : {599, 600, 2000}) {
+            CHECK(app.event("touch_down", 0, &finger) == Error::ok);
+            auto up = finger;
+            up.kind = InputKind::touch_up;
+            up.at += ms;
+            CHECK(app.event("touch_up", 0, &up) == Error::ok);
+            CHECK(context.launched == (ms >= 600 ? "about:" : "") + catalog[first]);
+        }
         std::cout << "Launcher rotate=" << rotate << " Lua peak " << app.peak() << '\n';
     }
     return 0;
@@ -287,6 +297,28 @@ int main(int argc, char **argv) {
     CHECK(core.packages().begin() == Error::ok);
     CHECK(input(InputKind::touch_up, 0, 100, 36));
     CHECK(core.runtime().manifest().id == "system.launcher");
+    CHECK(core.scene(after) == Error::ok && rows(after, 0) == 0);
+
+    const auto hold = [&](int16_t y) {
+        CHECK(input(InputKind::touch_down, 0, 100, y));
+        CHECK(core.runtime().nextWake() == UINT64_MAX);
+        now += 567;
+        CHECK(input(InputKind::touch_up, 0, 100, y));
+        CHECK(core.scene(after) == Error::ok);
+        return 0;
+    };
+    CHECK(input(InputKind::rotate, 90));
+    CHECK(hold(36) == 0);
+    const auto text = [&] {
+        return std::string(reinterpret_cast<const char *>(after.data), after.used);
+    };
+    CHECK(text().find("Publisher") != std::string::npos);
+    CHECK(text().find(catalog[87]) != std::string::npos);
+    CHECK(input(InputKind::touch_down, 0, 26, 105) && input(InputKind::touch_up, 0, 180, 105));
+    CHECK(core.scene(after) == Error::ok && rows(after, 87) == 0);
+    CHECK(hold(36) == 0);
+    CHECK(core.packages().begin() == Error::ok);
+    core.tick();
     CHECK(core.scene(after) == Error::ok && rows(after, 0) == 0);
 
     // Exercise both activation paths on every filesystem.

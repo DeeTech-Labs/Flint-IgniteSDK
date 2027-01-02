@@ -32,7 +32,7 @@ local function hit(x,y)
     return row>=0 and row<count and row or -1
 end
 
-local function touch(kind,x,y,id,at)
+local function touch(kind,x,y,id,at,x1,y1,x2,y2)
     if kind=='touch_cancel' or kind=='focus_lost' or kind=='suspend' then
         seek(p)
     elseif kind=='touch_down' and not finger then
@@ -66,7 +66,7 @@ local function touch(kind,x,y,id,at)
             last_at,last_y=at,y
         end
         if kind=='touch_move' then
-            if hit(x,y)~=pressed then pressed=-1 end
+            if hit(x1,y1)~=pressed or hit(x2,y2)~=pressed then pressed=-1 end
             draw()
             return
         end
@@ -78,7 +78,7 @@ local function touch(kind,x,y,id,at)
             ignite.action('role','clock')
         elseif axis==0 and index>=0 and index==hit(x,y) then
             draw()
-            activate(index)
+            activate(index,last_at>0 and at-last_at>=600)
         elseif interval==0 or limit==0 or axis~=2 then
             seek(p)
         else

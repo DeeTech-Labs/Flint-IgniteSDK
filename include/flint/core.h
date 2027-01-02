@@ -415,6 +415,17 @@ class Core {
         failed,
         interrupted
     };
+    struct LauncherDetails {
+        uint64_t generation{}, revision{};
+        std::string name, package, component, publisher;
+        uint32_t version{};
+        bool factory{};
+    };
+    LauncherDetails details_;
+    bool showingDetails() const;
+    void checkDetails();
+    Error detailsInput(InputEvent event);
+    Error showDetails(std::string_view target);
     std::unique_ptr<Runtime> presentation_;
     OperationPhase operationPhase_{OperationPhase::complete};
     uint64_t operationOwner_{}, operationUntil_{UINT64_MAX}, operationPaintAt_{};
