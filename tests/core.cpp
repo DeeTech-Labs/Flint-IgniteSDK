@@ -218,6 +218,105 @@ static void checkScreenTimeout(const std::string &root, const Platform &platform
     CHECK(values.at(profile) == "balanced");
     CHECK(file(path) == malformed.data); // Reading defaults does not cause a flash write.
 }
+static void checkBlePolicy(const std::string &root, Platform platform) {
+    namespace fs = std::filesystem;
+    const auto store = root + "/radio-store", factory = root + "/factory";
+    const auto path = store + "/settings.bin";
+    auto state = BleLinkState::off;
+    bool reject = false, failStart = false;
+    unsigned checks = 0, applies = 0;
+    const auto values = [](Reader reader) {
+        Values result;
+        const auto count = reader.n(2);
+        for (unsigned i = 0; i < count; ++i) {
+            auto key = reader.text(80);
+            CHECK(result.emplace(key, reader.text(192)).second);
+        }
+        CHECK(reader.done());
+        return result;
+    };
+    platform.capabilities |= CapBlePolicy;
+    platform.ble_check = [&](bool enabled) {
+        ++checks;
+        return enabled && reject ? Error::resource_exhausted : Error::ok;
+    };
+    platform.ble_apply = [&](bool enabled) {
+        // The first boot uses the default. Every later intent must already be durable.
+        if (++applies > 1)
+            CHECK(values(Reader{file(path)}).at("ble_enabled") == (enabled ? "1" : "0"));
+        state = !enabled ? BleLinkState::off
+            : failStart  ? BleLinkState::error
+                         : BleLinkState::advertising;
+    };
+    platform.ble_link_state = [&] { return state; };
+    platform.diagnostics = [&] {
+        return Values{{"ble_state",
+            state == BleLinkState::error             ? "initialization_failed"
+                : state == BleLinkState::advertising ? "advertising"
+                                                     : "disabled"}};
+    };
+    const auto set = [](Core &core, Session &session, std::string_view value) {
+        Writer setting;
+        setting.text("ble_enabled");
+        setting.text(value);
+        const auto reply = core.handle({Method::settings_set, 1, false, setting.data}, session);
+        return Error(Reader{reply.payload}.n(2));
+    };
+    const auto verify = [&](Core &core, Session &session, const char *policy, const char *link,
+                            Error expected = Error::ok) {
+        const auto read = [&](Method method) {
+            const auto reply = core.handle({method, 2, false, {}}, session);
+            Reader reader{reply.payload};
+            CHECK(reader.n(2) == unsigned(Error::ok));
+            return values(reader);
+        };
+        CHECK(read(Method::settings_get).at("ble_enabled") == policy);
+        const auto diag = read(Method::diagnostics);
+        CHECK(diag.at("last_ble_policy_error") == std::to_string(unsigned(expected)));
+        CHECK(diag.at("ble_state") == link);
+    };
+    {
+        Core core(store, factory, platform);
+        Session session{true, true, 1001};
+        CHECK(core.begin() == Error::ok && checks == 1 && applies == 1);
+        CHECK(
+            set(core, session, "false") == Error::invalid_argument && checks == 1 && applies == 1);
+        CHECK(fs::create_directory(path + ".tmp"));
+        CHECK(set(core, session, "0") == Error::io_error && applies == 1);
+        verify(core, session, "1", "advertising");
+        CHECK(fs::remove(path + ".tmp"));
+        CHECK(set(core, session, "0") == Error::ok && applies == 2);
+        reject = true;
+        CHECK(set(core, session, "1") == Error::resource_exhausted && applies == 2);
+        verify(core, session, "0", "disabled", Error::resource_exhausted);
+    }
+    {
+        Core core(store, factory, platform);
+        Session session{true, true, 1002};
+        CHECK(core.begin() == Error::ok && applies == 3);
+        CHECK(core.runtime().manifest().id == "system.clock");
+        reject = false;
+        failStart = true;
+        const auto disabled = file(path);
+        const auto before = checks;
+        CHECK(fs::create_directory(path + ".tmp"));
+        CHECK(set(core, session, "1") == Error::io_error && applies == 3);
+        CHECK(checks == before + 1 && file(path) == disabled);
+        verify(core, session, "0", "disabled");
+        CHECK(fs::remove(path + ".tmp"));
+        // A void apply callback cannot revoke the accepted policy after a startup failure.
+        CHECK(set(core, session, "1") == Error::ok);
+        CHECK(checks == before + 2 && applies == 4);
+        verify(core, session, "1", "initialization_failed");
+    }
+    failStart = false;
+    state = BleLinkState::off;
+    const auto before = checks;
+    Core restarted(store, factory, platform);
+    Session session{true, true, 1003};
+    CHECK(restarted.begin() == Error::ok && checks == before + 1 && applies == 5);
+    verify(restarted, session, "1", "advertising");
+}
 static void checkFactoryLookup(const std::string &root, Platform platform) {
     namespace fs = std::filesystem;
     const auto factory = root + "/providers", store = root + "/provider-store";
@@ -1307,53 +1406,7 @@ int main(int argc, char **argv) {
     checkpoint.tick();
     CHECK(snapshot().at("epoch_durable_writes") == "3");
     CHECK(readText(epochPath) == std::to_string(1793740060));
-    // Radio policy is persistent, separate from Companion, and applied only after durable success.
-    Platform radioPlatform = platform;
-    radioPlatform.capabilities |= CapBlePolicy;
-    bool radioEnabled = false, rejectRadio = false;
-    unsigned radioChanges = 0;
-    radioPlatform.ble_check = [&](bool enabled) {
-        return enabled && rejectRadio ? Error::resource_exhausted : Error::ok;
-    };
-    radioPlatform.ble_apply = [&](bool enabled) {
-        radioEnabled = enabled;
-        ++radioChanges;
-    };
-    const auto radioRoot = root + "/radio-store";
-    Core radio(radioRoot, root + "/factory", radioPlatform);
-    CHECK(radio.begin() == Error::ok && radioEnabled && radioChanges == 1);
-    Session radioSession{true, true, 1001};
-    const auto setRadio = [&](std::string_view value) {
-        Writer setting;
-        setting.text("ble_enabled");
-        setting.text(value);
-        const auto reply =
-            radio.handle({Method::settings_set, 1, false, setting.data}, radioSession);
-        return Error(u16(reply.payload.data()));
-    };
-    CHECK(setRadio("false") == Error::invalid_argument && radioChanges == 1);
-    std::filesystem::create_directory(radioRoot + "/settings.bin.tmp");
-    CHECK(setRadio("0") == Error::io_error && radioEnabled && radioChanges == 1);
-    std::filesystem::remove(radioRoot + "/settings.bin.tmp");
-    CHECK(setRadio("0") == Error::ok && !radioEnabled && radioChanges == 2);
-    rejectRadio = true;
-    CHECK(setRadio("1") == Error::resource_exhausted && !radioEnabled && radioChanges == 2);
-    const auto radioDiagnostic = radio.handle({Method::diagnostics, 4, false, {}}, radioSession);
-    Reader radioFields{radioDiagnostic.payload};
-    CHECK(radioFields.n(2) == 0);
-    const auto radioCount = radioFields.n(2);
-    bool recordedRadioError = false;
-    for (unsigned i = 0; i < radioCount; ++i) {
-        const auto key = radioFields.text(80), value = radioFields.text(192);
-        if (key == "last_ble_policy_error")
-            recordedRadioError = value == "10";
-    }
-    CHECK(radioFields.done() && recordedRadioError);
-    Core radioRestart(radioRoot, root + "/factory", radioPlatform);
-    CHECK(radioRestart.begin() == Error::ok && !radioEnabled && radioChanges == 3);
-    CHECK(radioRestart.runtime().manifest().id == "system.clock");
-    rejectRadio = false;
-    CHECK(setRadio("1") == Error::ok && radioEnabled);
+    checkBlePolicy(root, platform);
     // Fixed numeric formatting preserves UTC offsets and calendar transitions.
     Core calendar(root + "/calendar-store", root + "/factory", platform);
     CHECK(calendar.begin() == Error::ok);
