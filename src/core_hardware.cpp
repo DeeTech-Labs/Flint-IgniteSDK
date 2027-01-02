@@ -119,7 +119,7 @@ void Core::brightnessTick(uint64_t at) {
     if (!platform_.brightness_apply)
         return;
     const bool automatic = brightnessAutomatic();
-    const bool hadLux = luxValid_, wasWaiting = awaitingLight_;
+    const bool hadLux = luxValid_, wasWaiting = lightGrace_;
     const auto oldError = brightnessError_;
     const auto oldLevel = brightness_;
     const auto mask = sensors::bit(sensors::Channel::ambient_light);
@@ -179,11 +179,13 @@ void Core::brightnessTick(uint64_t at) {
     }
     // Keep the pre-wake sample excluded even after the grace period. A sensor
     // may leave a valid but frozen cache behind. Only a new identity ends it.
+    lightGrace_ = false;
     if (automatic && awaitingLight_) {
         const auto deadline = lightWakeAt_ > UINT64_MAX - LightPeriodMs
             ? UINT64_MAX
             : lightWakeAt_ + LightPeriodMs;
-        if (displayOff_ || at < deadline) {
+        lightGrace_ = !displayOff_ && at < deadline;
+        if (displayOff_ || lightGrace_) {
             if (policyBrightness_ <= 100)
                 target = policyBrightness_;
             if (!displayOff_)
@@ -245,7 +247,7 @@ void Core::brightnessTick(uint64_t at) {
     if (light)
         lightState_ = LightState::active;
     if (runtime_.manifest().id == "system.settings" &&
-        (hadLux != luxValid_ || wasWaiting != awaitingLight_ || oldError != brightnessError_ ||
+        (hadLux != luxValid_ || wasWaiting != lightGrace_ || oldError != brightnessError_ ||
             oldLevel != brightness_)) {
         bindingsDirty_ = true;
         operationDirty_ = true;
@@ -293,7 +295,7 @@ std::string Core::brightnessHint(bool ru) const {
     const unsigned cap = powerPolicy().brightnessCap;
     const bool automatic = brightnessAutomatic();
     if (automatic && !luxValid_) {
-        std::string hint = awaitingLight_ && lightSource_ ? (ru ? "Ждём датчик" : "Waiting")
+        std::string hint = lightGrace_ && lightSource_ ? (ru ? "Ждём датчик" : "Waiting")
                                                           : (ru ? "Резерв" : "Fallback");
         if (cap < 100)
             hint += (ru ? " · до " : " · max ") + std::to_string(cap) + "%";

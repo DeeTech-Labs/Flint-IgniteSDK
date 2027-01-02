@@ -148,7 +148,8 @@ class Core {
     double filteredLux_{};
     static constexpr uint32_t LightPeriodMs = 1000;
     uint64_t lightSample_{}, lightGeneration_{}, lightWakeAt_{};
-    bool luxValid_{}, displayOff_{}, awaitingLight_{};
+    // A stale sample stays excluded after the wake grace period expires.
+    bool luxValid_{}, displayOff_{}, awaitingLight_{}, lightGrace_{};
     enum class LightState : uint8_t { idle, active, restoring, waiting };
     LightState lightState_{};
     unsigned brightness_{101}, policyBrightness_{101}, brightnessOverride_{};

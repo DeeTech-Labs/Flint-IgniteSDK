@@ -635,7 +635,24 @@ static void brightnessEditor(
     source.id = 1;
     source.channels = sensors::bit(sensors::Channel::ambient_light);
     CHECK(light.add(source) == Error::ok);
-    p.sensors = &light;
+    struct Gate final : sensors::Backend {
+        sensors::Simulation &source;
+        bool frozen{};
+        explicit Gate(sensors::Simulation &backend) : source(backend) {}
+        size_t catalog(std::span<sensors::Source> out) override {
+            return source.catalog(out);
+        }
+        void demand(std::span<const sensors::Demand> requests) override {
+            source.demand(requests);
+        }
+        size_t poll(uint64_t at, std::span<sensors::Sample> out) override {
+            return frozen ? 0 : source.poll(at, out);
+        }
+        uint64_t nextWake() const override {
+            return frozen ? UINT64_MAX : source.nextWake();
+        }
+    } gate(light);
+    p.sensors = &gate;
     Session owner{true, true, 7};
     const auto change = [&](Core &c, std::string_view key, std::string_view value) {
         Writer w;
@@ -743,6 +760,56 @@ static void brightnessEditor(
         now += 1000;
         c.tick();
         save(c, "automatic");
+        // Keep the last sample frozen across wake. The profile can make the
+        // fallback and the fresh level identical, so ink must refresh without PWM.
+        change(c, "power_profile", "night");
+        now += 1000;
+        c.tick();
+        CHECK(applied == 10);
+        for (const bool editor : {true, false}) {
+            if (!editor)
+                swipe(c, 60, 120, 130, 120);
+            c.notifyDisplayOff();
+            gate.frozen = true;
+            c.notifyDisplayWake();
+            const auto ack = writes;
+            now += 999;
+            c.tick();
+            CHECK(contains(ru ? "Ждём датчик" : "Waiting") && c.nextWake() == now + 1);
+            save(c, editor ? "waiting" : "waiting-list");
+            ++now;
+            CHECK(c.tick());
+            CHECK(contains(ru ? "Резерв" : "Fallback") && writes == ack);
+            save(c, editor ? "fallback" : "fallback-list");
+            gate.frozen = false;
+            now += 1000;
+            c.tick();
+            c.tick();
+            CHECK(contains(ru ? "Профиль до 10%" : "Profile max 10%") && writes == ack);
+            if (!editor)
+                tap(c, 100, 40);
+        }
+        // With headroom the same deadline also advances PWM by one step.
+        change(c, "power_profile", "economy");
+        c.tick();
+        c.notifyDisplayOff();
+        gate.frozen = true;
+        c.notifyDisplayWake();
+        now += 999;
+        c.tick();
+        CHECK(applied == 10 && contains(ru ? "Ждём датчик" : "Waiting"));
+        ++now;
+        CHECK(c.tick());
+        CHECK(applied == 15 && contains(ru ? "Резерв" : "Fallback"));
+        gate.frozen = false;
+        ++now;
+        c.tick();
+        c.tick();
+        CHECK(contains(ru ? "Профиль до 40%" : "Profile max 40%"));
+        CHECK(applied == 15); // Fresh hint before the next permitted PWM write.
+        now += 999;
+        c.tick();
+        CHECK(applied == 10);
         tap(c, 210, 195);
         CHECK(settings(c).at("brightness_manual") == "10");
         tap(c, 265, 125);
