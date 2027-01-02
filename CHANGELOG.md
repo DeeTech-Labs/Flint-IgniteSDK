@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Keep the complete event time inside Spark agenda rows and ellipsize wide titles to fit the card. The editor shows the full title.
 - Correct the Watch only exit instructions in both UI guides. Tapping Exit in Quick settings immediately selects Balanced.
 - Keep Companion settings readable when many packages have saved service autostart preferences. Core omits those internal records from `settings_get`.
 - Refresh the open Settings page after a successful change from Flare, without restarting the page or polling for changes.

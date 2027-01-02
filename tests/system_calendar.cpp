@@ -401,6 +401,60 @@ void weekLayout(Rig &r, bool ru, bool sunday) {
     r.frame(sunday ? "02/28/2026" : "2027-02-28");
 }
 
+void agendaWidths(Rig &r, bool ru) {
+    r.boot(Leap);
+    if (ru)
+        r.russian();
+    r.launch(App);
+    // Eight characters per event: a wide Cyrillic title, a wide Latin title, and a narrow one.
+    constexpr const char *names[] = {"ЩЩЩЩЩЩЩЩ", "WWWWWWWW", "IIIIIIII"};
+    constexpr const char *times[] = {"0000", "1200", "2359"};
+    for (int i = 0; i < 3; ++i) {
+        AppReply reply;
+        CHECK(privateStorage(r.root.string(), r.core->runtime().manifest(), AppService::storage_set,
+                  "event" + std::to_string(i + 1),
+                  std::string("20240229") + times[i] + " " + names[i], reply) == Error::ok);
+    }
+    for (bool twelve : {false, true}) {
+        r.setting("hour_format", twelve ? "12" : "24");
+        r.launch(App);
+        r.tap(140, 199);
+        r.frame("29.02.2024", std::string(ru ? "ru" : "en") + "-agenda-" + (twelve ? "12" : "24"));
+        FlintRender::Scene scene;
+        CHECK(r.core->scene(scene) == Error::ok);
+        std::vector<uint16_t> actual(280 * 240), expected(280 * 240);
+        FlintRender::Canvas displayed(actual.data(), 280, 240),
+            reference(expected.data(), 280, 240);
+        r.core->paint(scene, displayed);
+
+        // Render independent, explicit visible strings on the original card surfaces.
+        const char *visible12[] = {"12:00 AM   ЩЩЩЩЩ…", "12:00 PM   WWWWW…", "11:59 PM   IIIIIIII"};
+        const char *visible24[] = {"00:00   ЩЩЩЩЩЩЩ…", "12:00   WWWWWWWW", "23:59   IIIIIIII"};
+        const auto &visible = twelve ? visible12 : visible24;
+        uint16_t colors[3]{};
+        unsigned rows = 0;
+        for (unsigned i = 0; i < scene.count; ++i) {
+            auto &op = scene.ops[i];
+            const std::string_view value(
+                reinterpret_cast<const char *>(scene.data + op.offset), op.length);
+            if (op.kind == FlintRender::Text && rows < 3 && value.ends_with(names[rows])) {
+                colors[rows++] = op.color;
+                op.length = 0;
+            }
+        }
+        CHECK(rows == 3);
+        r.core->paint(scene, reference);
+        for (unsigned i = 0; i < rows; ++i) {
+            const std::string_view line(visible[i]);
+            reference.label(140, 81 + 41 * i, reinterpret_cast<const uint8_t *>(line.data()),
+                line.size(), colors[i], FlintRender::Body, true);
+        }
+        CHECK(actual == expected);
+        r.tap(140, 75);
+        r.frame(names[0]);
+    }
+}
+
 void civilDates(Rig &r) {
     // Exercise storage through the grid, including the year rollover and leap day.
     constexpr uint64_t December = 1703980800; // 2023-12-31 UTC.
@@ -492,6 +546,8 @@ int main(int argc, char **argv) {
         Rig r{root / (ru ? "ru" : "en"), argv[2], argv[3]};
         browse(r, ru);
         events(r, ru);
+        Rig agenda{root / (ru ? "wide-ru" : "wide-en"), argv[2], argv[3]};
+        agendaWidths(agenda, ru);
         for (bool sunday : {false, true}) {
             Rig month{root / ((ru ? std::string("ru") : "en") + (sunday ? "-sun" : "-mon")),
                 argv[2], argv[3]};
