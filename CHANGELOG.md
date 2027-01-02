@@ -6,6 +6,8 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Restore the previous app or watch face when a Companion clock selection fails after launch. Both Companion and the on-watch chooser check the first frame before saving the choice.
+- Prevent taps on the Spark Apps scroll indicator from opening a row. Show the package ID when the built-in font can display only replacement glyphs or spaces for an app name.
 - Reopen simulator storage after a package transfer was interrupted during replacement. Reject unrelated backup files before starting Core.
 - Keep live grants and running services when installation fails before publication. Restore the current grants on disk and report restoration failures in `install_grant_restore_error`. Power loss between writes can leave the previous version without grants after restart.
 - Preserve the received bytes and resume offset of a partial package upload when starting its replacement fails. After a restart, Core keeps the previous upload until the new metadata has been published.

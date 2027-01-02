@@ -431,6 +431,21 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
                     result = std::string_view(item.label) == "events" ? "События" : "Отсчёт";
             }
         }
+        // Body returns the '?' bitmap for missing glyphs. Preserve literal question
+        // marks and mixed names, but do not count spaces or an added ellipsis as ink.
+        const auto *missing = FlintRender::glyph(FlintRender::Body, '?').alpha;
+        const auto *bytes = reinterpret_cast<const uint8_t *>(result.data());
+        bool readable = false;
+        for (size_t cursor = 0; cursor < result.size();) {
+            const auto cp = FlintRender::nextCodepoint(bytes, result.size(), cursor);
+            const auto glyph = FlintRender::glyph(FlintRender::Body, cp);
+            if (cp == '?' || (glyph.height && glyph.alpha != missing)) {
+                readable = true;
+                break;
+            }
+        }
+        if (!readable)
+            result = item.target.substr(0, item.target.find('/'));
         result = uiText(std::move(result), 164);
         if (row) {
             const auto limit = MaxAppString - item.target.size() - 4;
@@ -973,6 +988,34 @@ Error Core::begin() {
 uint64_t Core::now() const {
     return epoch_ ? epoch_ + (platform_.monotonic() - base_) / 1000 : 0;
 }
+Error Core::selectClock(std::string_view selection) {
+    // The caller can be an app or a different face from the saved clock. Keep only
+    // its identity and reuse the foreground runtime for both launch and recovery.
+    const auto owner = runtime_.consumerGeneration();
+    const bool splash = startupGeneration_ && startupGeneration_ == runtime_.generation();
+    const auto previous = runtime_.manifest().id;
+    const auto component = runtime_.component().id;
+    const auto result = activateRole(Role::clock, selection);
+    if (result == Error::ok || runtime_.consumerGeneration() == owner)
+        return result;
+
+    // Release the rejected candidate before checking memory for the previous app.
+    runtime_.stop();
+    // Relaunching the splash would orphan its generation-bound handoff. Complete
+    // it now, but never displace an app that already replaced the splash.
+    if (splash) {
+        startupGeneration_ = 0;
+        startupUntil_ = UINT64_MAX;
+    }
+    Installed old;
+    if (splash || packages_.locate(previous, old) != Error::ok ||
+        runtime_.launchInstalled(old, component, platform_.memory, platform_.capabilities,
+            launcherStart(old)) != Error::ok)
+        activateRole(Role::clock);
+    // Failed Companion requests do not normally schedule a repaint.
+    events_.post({4, 0, runtime_.generation()});
+    return result;
+}
 Error Core::activateRole(Role role, std::string_view selection) {
     const auto key = "role" + std::to_string(unsigned(role));
     std::string selected(selection);
@@ -1036,8 +1079,8 @@ Error Core::activateRole(Role role, std::string_view selection) {
                     result = runtime_.launchInstalled(installed, component.id, platform_.memory,
                         platform_.capabilities, launcherStart(installed));
                 }
-                // Validate the first actual frame before committing a local clock change.
-                if (result == Error::ok && role == Role::clock && !selection.empty() && chooser_) {
+                // Validate the first foreground frame before persisting a clock choice.
+                if (result == Error::ok && role == Role::clock && !selection.empty()) {
                     std::unique_ptr<FlintRender::Scene> frame(
                         new (std::nothrow) FlintRender::Scene);
                     result =
@@ -2325,7 +2368,8 @@ Frame Core::handle(const Frame &request, Session &session) {
                 fail(Error::invalid_argument);
                 break;
             }
-            error = activateRole(role, selection);
+            error = role == Role::clock && !selection.empty() ? selectClock(selection)
+                                                              : activateRole(role, selection);
             break;
         }
         case Method::settings_get: {

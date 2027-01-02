@@ -47,6 +47,20 @@ int main(int argc, char **argv) {
         writer.text(target);
         return call(Method::role_set, writer);
     };
+    const auto savedClock = [&]() -> std::string {
+        const auto reply = core->handle({Method::settings_get, 1, false, {}}, session);
+        Reader reader{reply.payload};
+        if (reader.n(2) != 0)
+            return {};
+        const auto count = reader.n(2);
+        for (size_t i = 0; i < count; ++i) {
+            const auto key = reader.text(64);
+            const auto value = reader.text();
+            if (key == "role1")
+                return value;
+        }
+        return {};
+    };
     const auto sample = [&](InputKind kind, int x, int y, uint64_t when, uint8_t pointer = 0) {
         return core->postInput({kind, 0, core->runtime().generation(), int16_t(x), int16_t(y),
                    pointer, when}) == Error::ok;
@@ -237,7 +251,60 @@ int main(int argc, char **argv) {
     CHECK(fs::create_directory(blocked));
     CHECK(tap(205, 204) && target() == stock && text().find("Storage error") != std::string::npos);
     CHECK(!frame("write-error").empty() && fs::remove(blocked));
+    CHECK(tap(31, 28) && target() == stock);
     CHECK(boot() && target() == stock);
+
+    // Companion must restore the previous foreground and the persistent choice.
+    CHECK(select(Role::clock, targets[1]) == Error::ok && savedClock() == targets[1]);
+    const auto settingsFile = (store / "settings.bin").string();
+    const auto saved = readText(settingsFile, 8192);
+    CHECK(saved.find(targets[1]) != std::string::npos);
+    const auto before = frame("role-before", false);
+    CHECK(!before.empty());
+    const auto generation = core->runtime().generation();
+    CHECK(select(Role::clock, "test.missing/main") == Error::source_unavailable);
+    CHECK(core->runtime().generation() == generation && savedClock() == targets[1]);
+    CHECK(frame("role-missing", false) == before);
+    CHECK(fs::create_directory(blocked));
+    CHECK(select(Role::clock, targets[2]) == Error::io_error);
+    CHECK(savedClock() == targets[1] && readText(settingsFile, 8192) == saved);
+    CHECK(frame("role-failed", false) == before && target() == targets[1]);
+    CHECK(fs::remove(blocked));
+    CHECK(boot() && target() == targets[1] && savedClock() == targets[1]);
+    CHECK(frame("role-reboot", false) == before);
+    CHECK(select(Role::clock, targets[2]) == Error::ok && target() == targets[2]);
+    const auto retried = frame("role-retry", false);
+    CHECK(!retried.empty() && retried != before && savedClock() == targets[2]);
+    CHECK(boot() && target() == targets[2] && frame("role-saved", false) == retried);
+
+#ifdef FLINT_ENABLE_LUA
+    // A restarted splash would lose its generation-bound handoff to the saved clock.
+    platform.power_on = true;
+    CHECK(boot() && target() == "system.boot/main" && !frame("role-splash", false).empty());
+    at += 200;
+    CHECK(fs::create_directory(blocked));
+    CHECK(select(Role::clock, stock) == Error::io_error);
+    CHECK(fs::remove(blocked));
+    CHECK(target() == targets[2] && savedClock() == targets[2]);
+    at += 700;
+    core->tick();
+    CHECK(target() == targets[2] && core->lastLogicError() == Error::ok);
+    // Leave the old splash deadline pending until after another app launches.
+    CHECK(boot() && target() == "system.boot/main" && !text().empty());
+    platform.power_on = false;
+#endif
+    // The foreground can differ from the saved clock. Retry without a restart.
+    CHECK(core->launch("system.status", "main") == Error::ok);
+    const auto app = frame("role-app", false);
+    CHECK(!app.empty() && fs::create_directory(blocked));
+    CHECK(select(Role::clock, stock) == Error::io_error);
+    CHECK(target() == "system.status/main" && savedClock() == targets[2]);
+    CHECK(frame("role-app-restored", false) == app);
+    at += 700;
+    core->tick();
+    CHECK(target() == "system.status/main");
+    CHECK(fs::remove(blocked));
+    CHECK(select(Role::clock, stock) == Error::ok && target() == stock && savedClock() == stock);
     CHECK(select(Role::locale, "system.locale-ru/ru") == Error::ok);
     const auto stockPixels = frame("stock", false);
     CHECK(!stockPixels.empty());
@@ -310,6 +377,11 @@ int main(int argc, char **argv) {
     CHECK(setting("utc_offset", "0") == Error::ok);
     const std::string initial = " 22:13 14.11.2023 UTC 0 S 1";
     CHECK(select(Role::clock, "test.interactive/main") == Error::ok);
+    CHECK(fs::create_directory(blocked));
+    CHECK(select(Role::clock, stock) == Error::io_error);
+    CHECK(target() == "test.interactive/main" && savedClock() == target());
+    CHECK(core->runtime().scripted() && text() == "idle" + initial);
+    CHECK(fs::remove(blocked));
     // Lua faces reserve only the right edge for the chooser.
     CHECK(delayedSwipe(244, 608, 85) && text().find("Циферблаты") != std::string::npos);
     CHECK(tap(31, 28) && text() == "idle" + initial);
@@ -359,6 +431,11 @@ int main(int argc, char **argv) {
     CHECK(install(root / "starter.ignit"));
     CHECK(select(Role::clock, "demo.clock/main") == Error::ok);
     CHECK(target() == "demo.clock/main" && boot() && target() == "demo.clock/main");
+    CHECK(install(root / "overflow.ignit"));
+    const auto starter = text();
+    CHECK(!starter.empty());
+    CHECK(select(Role::clock, "test.overflow/face-0") == Error::quota_exceeded);
+    CHECK(target() == "demo.clock/main" && savedClock() == target() && text() == starter);
     std::cout << "Checked " << targets.size()
               << " clock faces, holds, previews, confirmation, persistence and recovery\n";
 }

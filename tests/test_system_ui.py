@@ -148,6 +148,24 @@ with tempfile.TemporaryDirectory() as directory:
         (empty / (source.stem + '.ignit')).write_bytes(compile_project(project, source.parent))
     subprocess.run([sys.argv[1], str(root / 'empty-store'), str(empty),
                     str(Path(sys.argv[2]) / 'empty')], check=True)
+    # An empty manifest name is invalid. Spaces, missing glyphs and literal '?' are valid.
+    labels = root / 'label-factory'
+    shutil.copytree(empty, labels)
+    project = {'id': 'blank', 'name': '', 'publisher': 'tests', 'version': 1,
+               'components': [dict(tool, id='c' * 64)]}
+    try:
+        compile_project(project, root)
+    except ValueError as error:
+        assert 'invalid name' in str(error)
+    else:
+        raise AssertionError('empty app name accepted')
+    for package, title in (('blank', '   '), ('clock.' + 'x' * 58, '時計🕐 ' * 8),
+                           ('mixed', '🕐Часы'), ('literal', '???')):
+        project.update(id=package, name=title)
+        (labels / f'{package}.ignit').write_bytes(compile_project(project, root))
+    subprocess.run([sys.argv[1], str(root / 'label-store'), str(labels),
+                    str(Path(sys.argv[2]) / 'labels')], check=True)
+
     # Keep all 120 app rows independent of the factory app set and hidden watchfaces.
     large = root / 'large-factory'
     shutil.copytree(empty, large)
@@ -163,6 +181,10 @@ with tempfile.TemporaryDirectory() as directory:
 
 # Settings and Services retain the shared Back button. Apps has no header.
 frames = Path(sys.argv[2])
+with Image.open(frames / "ru-apps-5.ppm") as idle:
+    with Image.open(frames / "ru-apps-5-track-down.ppm") as down:
+        assert idle.getpixel((270, 92)) != idle.getpixel((0, 0))
+        assert not ImageChops.difference(idle, down).getbbox()
 with Image.open(frames / "en-settings.ppm") as settings:
     back = settings.crop((0, 0, 58, 56))
     field = Image.new("RGB", back.size, back.getpixel((0, 0)))
