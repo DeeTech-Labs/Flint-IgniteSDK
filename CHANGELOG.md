@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Skip minute redraw deadlines for idle declarative watch faces such as Dusk when the adapter confirms the display is off. Lua schedules and time checkpoints are unchanged.
 - Show the complete package ID before removal, even when two IDs differ only in the middle. Keep both ends of long IDs visible in Apps details and results. Repeating a tap anywhere on the original removal button now cancels.
 - Consume the entire PWR click when dismissing a launcher card, confirmation or result so the selected app stays closed.
 - Cancel a queued app details request in the Spark launcher when focus is lost before the next Core tick, even if focus returns in the same batch.

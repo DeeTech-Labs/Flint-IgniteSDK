@@ -141,7 +141,8 @@ int main(int argc, char **argv) {
     core.tick();
     CHECK(capture(core, output / "before.ppm", "23:59", "29.02.2024") == 0);
     CHECK(core.nextWake() == now + (scripted ? 1000 : 2000));
-    CHECK(core.nextWake(DisplayState::off) == core.nextWake());
+    // Lua keeps its scheduled update. Without an RTC the independent epoch save remains due.
+    CHECK(core.nextWake(DisplayState::off) == (scripted ? core.nextWake() : now + 60000));
     if (scripted)
         CHECK(geometry(core, classic, 719, 58) == 0);
     now += 2000;
@@ -149,7 +150,13 @@ int main(int argc, char **argv) {
     CHECK(capture(core, output / "after.ppm", "00:00", "01.03.2024") == 0);
     if (scripted)
         CHECK(geometry(core, classic, 0, 0) == 0);
+    if (!scripted)
+        core.notifyDisplayOff();
     CHECK(setting("utc_offset", "-285") == Error::ok);
+    if (!scripted) {
+        core.notifyDisplayWake();
+        CHECK(capture(core, output / "offset-wake.ppm", "18:15", "29.02.2024") == 0);
+    }
     now += 1000;
     core.tick();
     if (scripted)
@@ -176,6 +183,42 @@ int main(int argc, char **argv) {
             core.tick();
         }
         CHECK(core.lastLogicError() == Error::ok);
+    }
+
+    if (id == "flint.face.dusk") {
+        // A working RTC removes the independent epoch checkpoint from the measurement.
+        platform.rtc_read = [](uint64_t &utc) {
+            utc = 1709247598 - 3600;
+            return Error::ok;
+        };
+        Core idle(argv[1], argv[2], platform);
+        CHECK(idle.begin() == Error::ok && idle.runtime().manifest().id == id);
+        idle.tick();
+        for (auto display : {DisplayState::active, DisplayState::off}) {
+            if (display == DisplayState::off) {
+                CHECK(capture(idle, output / "sleep.ppm", "23:59", "29.02.2024") == 0);
+                idle.notifyDisplayOff();
+            }
+            const auto end = now + 3600000;
+            unsigned wakes = 0;
+            for (auto due = idle.nextWake(display); due <= end; due = idle.nextWake(display)) {
+                CHECK(due > now);
+                now = due;
+                idle.tick();
+                ++wakes;
+            }
+            now = end;
+            std::cout << "Dusk deadlines/hour " << (display == DisplayState::off ? "off " : "on ")
+                      << wakes << std::endl;
+            CHECK(wakes == (display == DisplayState::off ? 0u : 60u));
+        }
+        idle.notifyDisplayWake();
+        CHECK(capture(idle, output / "wake.ppm", "00:59", "01.03.2024") == 0);
+        CHECK(idle.nextWake() == now + 2000);
+        now += 2000;
+        CHECK(idle.tick());
+        CHECK(capture(idle, output / "minute.ppm", "01:00", "01.03.2024") == 0);
+        CHECK(idle.nextWake() == now + 60000);
     }
 
     // A saved epoch cannot establish how long a powered-off watch spent without an RTC.
