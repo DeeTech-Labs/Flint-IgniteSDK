@@ -463,6 +463,41 @@ int main(int argc, char **argv) {
     CHECK(core.runtime().manifest().id == "system.launcher");
     CHECK(core.launch("system.clock", "main") == Error::ok);
 
+    // A preview forwards only the down and up, with bounds in launcher coordinates.
+    // The same bounding box can come from a path around the track or through it.
+    CHECK(rows.size() > 4);
+    int trackFailures = 0;
+    for (const int origin : {0, 4}) {
+        for (const int y : {42, 197}) {
+            const int inside = y == 42 ? 43 : 196;
+            const int row = (y - 8) / 56;
+            for (const bool entered : {false, true}) {
+                CHECK(nearLauncher(origin));
+                CHECK(touch(InputKind::touch_down, origin + 268, y));
+                if (entered) {
+                    CHECK(touch(InputKind::touch_move, origin + 270, inside));
+                } else {
+                    CHECK(touch(InputKind::touch_move, origin + 270, y));
+                    CHECK(touch(InputKind::touch_move, origin + 268, inside));
+                }
+                CHECK(touch(InputKind::touch_move, origin + 268, y));
+                CHECK(touch(InputKind::touch_up, origin + 268, y));
+                frames(20);
+                if (entered) {
+                    if (!inApps() || firstIconX() != aligned || listOffset() != 0) {
+                        std::cerr << "Preview track visit activated row " << row
+                                  << " at origin " << origin << '\n';
+                        ++trackFailures;
+                    }
+                } else {
+                    CHECK(checkRowAndDismissPicker(row));
+                }
+                CHECK(core.launch("system.clock", "main") == Error::ok);
+            }
+        }
+    }
+    CHECK(trackFailures == 0);
+
     // A batch may contain more than one complete contact before a tick.
     CHECK(nearLauncher(0));
     for (int16_t y : {36, 92})

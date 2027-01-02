@@ -278,6 +278,7 @@ class Core {
     struct PreviewTap {
         InputEvent down, up;
         MoveBounds bounds;
+        bool visitedTrack{};
     };
     struct LauncherPreview {
         FlintRender::Scene scene;
