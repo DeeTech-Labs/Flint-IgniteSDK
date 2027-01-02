@@ -226,6 +226,98 @@ static int checkMenu(Core &core, uint64_t &now, const std::filesystem::path &exa
     return 0;
 }
 
+// Exercise the package text compiler and event handlers with 1 KiB less VM
+// memory than the normal Spark ceiling. Core renders the same package below.
+static int settingsBudget(Core &core, std::string_view language) {
+    Installed installed;
+    File file;
+    Package package;
+    CHECK(core.packages().locate("system.settings", installed, file, package) == Error::ok);
+    const auto &component = installed.manifest.components.front();
+    const auto section = [&](uint32_t id, Bytes &data) {
+        Package::View view;
+        if (package.view(id, view) != Error::ok)
+            return false;
+        data.resize(view.info().size);
+        return view.read(0, data) == Error::ok;
+    };
+    Bytes source, ui;
+    CHECK(section(component.logicSection, source) && section(component.section, ui));
+    struct State {
+        std::string_view language;
+        std::string profile;
+    } state{language, "balanced"};
+    AppHost host;
+    host.enabled = true;
+    host.context = &state;
+    host.call = [](void *context, AppService service, std::string_view key, std::string_view value,
+                    AppReply &out) {
+        auto &state = *static_cast<State *>(context);
+        if (service == AppService::locale) {
+            if (key == "language_code")
+                return out.assign(state.language);
+            if (key == "on")
+                return out.assign(state.language == "ru" ? "Вкл" : "On");
+            if (key == "off")
+                return out.assign(state.language == "ru" ? "Выкл" : "Off");
+            if (key == "motion")
+                return out.assign(state.language == "ru" ? "Без анимаций" : "Reduce motion");
+            if (key == "bluetooth")
+                return out.assign("Bluetooth");
+            return Error::source_unavailable;
+        }
+        if (service == AppService::settings) {
+            if (key == "power_profile")
+                return out.assign(state.profile);
+            if (key == "ble_available" || key == "utc_offset_minutes") {
+                out.numeric = true;
+                out.number = key == "ble_available" ? 1 : 180;
+                return Error::ok;
+            }
+            if (key == "ble_enabled" || key == "reduce_motion" || key == "show_seconds")
+                return out.assign("1");
+            return Error::source_unavailable;
+        }
+        if (service == AppService::system_action && value.starts_with("power:")) {
+            state.profile = value.substr(6);
+            return Error::ok;
+        }
+        return service == AppService::timer ? Error::ok : Error::not_supported;
+    };
+    FlintRender::Scene scene;
+    CHECK(FlintRender::decode(ui.data(), ui.size(), scene));
+    LuaApp app;
+    const auto error = app.load({reinterpret_cast<const char *>(source.data()), source.size()},
+        31 * 1024, component.budget.instructions, scene, host);
+    if (error != Error::ok)
+        std::cerr << "Settings " << language << " load: " << app.diagnostic().message.data()
+                  << " peak " << app.diagnostic().peak << '\n';
+    CHECK(error == Error::ok);
+    uint64_t now = 1000;
+    const auto tap = [&](int16_t x, int16_t y) {
+        InputEvent touch{};
+        touch.x = x;
+        touch.y = y;
+        return app.event("touch_down", 0, &touch) == Error::ok &&
+            app.event("touch_up", 0, &touch) == Error::ok && app.tick(++now) == Error::ok;
+    };
+    CHECK(tap(112, 26));
+    constexpr std::string_view profiles[]{
+        "balanced", "performance", "economy", "watch_only", "night"};
+    for (int step = 0; step < 500; ++step) {
+        const int row = (step * 3 + 4) % 5;
+        CHECK(tap(120, 72 + 35 * row) && state.profile == profiles[row]);
+        const auto values = app.values();
+        const auto key = "row" + std::to_string(row + 1);
+        CHECK(std::any_of(values.begin(), values.end(), [&](const auto &entry) {
+            return entry.key == key &&
+                std::string_view(entry.text.data(), entry.length).starts_with("→ ");
+        }));
+    }
+    std::cout << "Settings " << language << " peak " << app.peak() << '\n';
+    return 0;
+}
+
 int main(int argc, char **argv) {
     CHECK(argc == 4 || argc == 5);
     Platform platform;
@@ -281,6 +373,8 @@ int main(int argc, char **argv) {
     if (fixture == "large")
         return checkMenu(core, now, fixtures, output.parent_path(), 120, 120);
     for (const auto locale : {"en", "ru"}) {
+        if (fixture == "system-ui-previews")
+            CHECK(settingsBudget(core, locale) == 0);
         Writer selection;
         selection.n(unsigned(Role::locale), 1);
         selection.text(std::string(locale) == "ru" ? "system.locale-ru/ru" : "system.locale/en");

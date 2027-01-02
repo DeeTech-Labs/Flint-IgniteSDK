@@ -1,7 +1,13 @@
 local set, publish = ignite.set, ignite.value
+-- A switch row stores its label, track, thumb and value immediately after its card.
+local radio, seconds, motion = ui.radio_card, ui.seconds_card, ui.motion_card
 -- Theme tokens are resolved by Core at paint time.
-local background, text, accent = 0xfffd, 0xfffc, 0xfffe
-local surface, pressed, muted = 0xfffb, 0xfffa, 0xfff9
+local background <const> = 0xfffd
+local text <const> = 0xfffc
+local accent <const> = 0xfffe
+local surface <const> = 0xfffb
+local pressed <const> = 0xfffa
+local muted <const> = 0xfff9
 
 local function read(key, fallback)
     local value, err = ignite.read('system.settings.read', key)
@@ -18,7 +24,7 @@ local russian = label('language_code') == 'ru'
 local power_page
 local profiles = {'balanced', 'performance', 'economy', 'watch_only', 'night'}
 -- Each row starts with a surface and its label. Reuse both on the profile page.
-local cards = {ui.radio_card, ui.utc_card, ui.timeout_card, ui.seconds_card, ui.motion_card}
+local cards = {radio, ui.utc_card, ui.timeout_card, seconds, motion}
 local names = russian and {'Сбалансированный', 'Производительный', 'Экономичный', 'Только часы', 'Ночной'}
     or {'Balanced', 'Performance', 'Economy', 'Watch only', 'Night'}
 local pointer, selected, start_x, start_y
@@ -52,10 +58,10 @@ local function paint()
         return
     end
     set(ui.title, 'color', selected == 'power' and text or accent)
-    card(ui.radio_card, 'ble_toggle')
+    card(radio, 'ble_toggle')
     card(ui.timeout_card, 'screen_timeout')
-    card(ui.seconds_card, 'seconds')
-    card(ui.motion_card, 'motion')
+    card(seconds, 'seconds')
+    card(motion, 'motion')
     local minus, plus = selected == 'offset_down', selected == 'offset_up'
     set(ui.minus, 'color', minus and accent or background)
     set(ui.plus, 'color', plus and accent or background)
@@ -75,14 +81,14 @@ local function refresh()
         return
     end
     ble = read('ble_available', 0) == 1
-    set(ui.radio_label, 'color', ble and text or muted)
-    for node = ui.radio_track, ui.radio_track + 2 do set(node, 'visible', ble and 1 or 0) end
-    set(ui.unavailable, 'visible', ble and 0 or 1)
+    set(radio + 1, 'color', ble and text or muted)
+    for node = radio + 2, radio + 4 do set(node, 'visible', ble and 1 or 0) end
+    set(radio + 5, 'visible', ble and 0 or 1)
     if ble then
-        toggle(ui.radio_track, 'radio', read('ble_enabled', '0') == '1')
+        toggle(radio + 2, 'radio', read('ble_enabled', '0') == '1')
     end
-    toggle(ui.seconds_track, 'seconds', read('show_seconds', '0') == '1')
-    toggle(ui.motion_track, 'motion', read('reduce_motion', '0') == '1')
+    toggle(seconds + 2, 'seconds', read('show_seconds', '0') == '1')
+    toggle(motion + 2, 'motion', read('reduce_motion', '0') == '1')
     offset = read('utc_offset_minutes', 0)
     local absolute = offset < 0 and -offset or offset
     local hours, minutes = absolute // 60, absolute % 60
@@ -115,13 +121,13 @@ end
 
 local function openPower()
     power_page = true
-    for node = ui.radio_label, ui.motion_track + 2 do set(node, 'visible', 0) end
+    for node = radio + 1, motion + 4 do set(node, 'visible', 0) end
     for i = 1, 5 do
         set(cards[i], 'visible', 1)
         set(cards[i] + 1, 'visible', 1)
     end
     publish('heading', russian and 'Питание' or 'Power')
-    set(ui.radio_label, 'color', text)
+    set(radio + 1, 'color', text)
     refresh()
 end
 
