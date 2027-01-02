@@ -1,3 +1,4 @@
+#include "spark_screen.h"
 #include <algorithm>
 #include <charconv>
 #include <chrono>
@@ -93,6 +94,99 @@ static int checkLauncherBudget(Core &core, const std::vector<std::string> &catal
     return 0;
 }
 
+// Render the widgets directly. They have no launch role or authority to remove a package.
+static int checkActionFrames(Core &core, const std::filesystem::path &output) {
+    Installed launcher, theme;
+    CHECK(core.packages().locate("system.launcher", launcher) == Error::ok);
+    CHECK(core.packages().locate("system.theme", theme) == Error::ok);
+    Values palette;
+    CHECK(loadValues(theme, theme.manifest.components.front(), palette) == Error::ok);
+    constexpr const char *colors[]{"muted", "pressed", "surface", "text", "background", "accent"};
+    std::filesystem::create_directories(output);
+    Platform platform;
+    Runtime widget;
+    for (const std::string id : {"removable", "remove-confirm", "remove-result"}) {
+        CHECK(widget.launch(launcher, id, platform.memory, platform.capabilities) == Error::ok);
+        CHECK(widget.component().type == Component::widget && !widget.scripted());
+        CHECK(!launcherApp(launcher, widget.component()));
+        for (const bool ru : {true, false}) {
+            const auto tr = [ru](const char *a, const char *b) { return ru ? a : b; };
+            for (const std::string suffix : {"", "-limit", "-success", "-error"}) {
+                if (id != "remove-result" && (suffix == "-success" || suffix == "-error"))
+                    continue;
+                const bool limit = suffix == "-limit";
+                const std::string name = limit ? std::string(96, ru ? 'i' : 'W') : "World Clock";
+                Values fields{{"details.name", name},
+                    {"details.id", limit ? std::string(64, 'w') : "flint.world-clock"},
+                    {"details.origin", tr("Пользовательское", "User installed")},
+                    {"details.component", limit ? "/" + std::string(64, 'm') : "/main"},
+                    {"details.publisherLabel", tr("Издатель", "Publisher")},
+                    {"details.publisher", limit ? std::string(64, 'w') : "deetech"},
+                    {"details.version",
+                        std::string(tr("Версия ", "Version ")) + (limit ? "4294967295" : "3")},
+                    {"details.request", tr("Удалить пакет", "Remove package")},
+                    {"details.question", tr("Удалить пакет?", "Remove package?")},
+                    {"details.warning", tr("Все компоненты", "All components and")},
+                    {"details.consequence",
+                        tr("и данные будут удалены.", "their data will be lost.")},
+                    {"details.remove", tr("Удалить", "Remove")},
+                    {"details.cancel", tr("Отмена", "Cancel")},
+                    {"details.result", tr("Пакет удалён", "Package removed")},
+                    {"details.message", tr("Очистка продолжится", "Cleanup will resume")},
+                    {"details.detail", tr("при перезапуске.", "on restart.")},
+                    {"details.close", tr("Закрыть", "Close")}};
+                if (suffix == "-success") {
+                    fields["details.message"] = tr("Данные удалены.", "Data deleted.");
+                    fields["details.detail"].clear();
+                } else if (suffix == "-error") {
+                    fields["details.result"] = tr("Ошибка удаления", "Removal failed");
+                    fields["details.message"] = tr("Ошибка записи.", "Storage error.");
+                    fields["details.detail"] =
+                        tr("Пакет остался на часах.", "Package still installed.");
+                }
+                FlintRender::Scene scene;
+                CHECK(widget.render(fields, scene) == Error::ok);
+                CHECK(scene.width == 280 && scene.height == 240 && scene.valid);
+                for (unsigned i = 0; i < scene.count; ++i) {
+                    auto &op = scene.ops[i];
+                    CHECK(op.color >= 0xfff9 && op.color <= 0xfffe);
+                    op.color =
+                        uint16_t(std::stoul(palette.at(colors[op.color - 0xfff9]), nullptr, 16));
+                    if (op.kind != FlintRender::Text)
+                        continue;
+                    const auto *bytes = scene.data + op.offset;
+                    std::string_view value(reinterpret_cast<const char *>(bytes), op.length);
+                    CHECK(value != "—");
+                    CHECK(!value.empty() || (suffix == "-success" && i == 5));
+                    if (FlintRender::textWidth(op.font, bytes, op.length) > op.w) {
+                        CHECK(limit && (op.extra & FlintRender::TextEllipsis));
+                        CHECK(value == name || value == fields.at("details.id") ||
+                            value == fields.at("details.component") ||
+                            value == fields.at("details.publisher"));
+                    }
+                }
+                std::vector<uint16_t> pixels(280 * 240);
+                FlintRender::Canvas canvas(pixels.data(), 280, 240);
+                FlintRender::render(scene, canvas);
+                CHECK(clearSparkCorners(canvas, scene.ops[0].color));
+                std::ofstream file(
+                    output / (id + tr("-ru", "-en") + suffix + ".ppm"), std::ios::binary);
+                file << "P6\n280 240\n255\n";
+                for (auto pixel : pixels) {
+                    file.put(char((pixel >> 11) * 255 / 31));
+                    file.put(char(((pixel >> 5) & 63) * 255 / 63));
+                    file.put(char((pixel & 31) * 255 / 31));
+                }
+                file.close();
+                CHECK(file);
+                std::cout << id << " ops " << unsigned(scene.count) << " bytes " << scene.used
+                          << " native peak " << widget.nativePeakEstimate() << '\n';
+            }
+        }
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
     CHECK(argc == 4);
     Platform platform;
@@ -101,6 +195,8 @@ int main(int argc, char **argv) {
     platform.monotonic = [&] { return now; };
     Core core(argv[1], argv[2], platform);
     CHECK(core.begin() == Error::ok);
+    CHECK(checkActionFrames(
+              core, std::filesystem::path(argv[3]).parent_path() / "actions-previews") == 0);
     const auto theme = [&](const char *name) {
         Session session{true, true, 1};
         Writer request;
