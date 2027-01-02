@@ -2,7 +2,7 @@
     "id": "demo.sensors",
     "name": "Sensor temperature",
     "publisher": "demo",
-    "version": 2,
+    "version": 3,
     "components": [
         {
             "id": "main",
