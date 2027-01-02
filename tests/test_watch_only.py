@@ -36,6 +36,16 @@ with tempfile.TemporaryDirectory(dir=ROOT / "temp") as temp:
         components[0].update(capabilities=65, logic={"language": "lua", "path": "face.lua"},
                              budget={"internal": 49152, "external": 0, "instructions": 4096})
     if "--safe-mode" in sys.argv:
+        # Valid clock package, but the second drawing operation exceeds the frame budget.
+        clock = dict(components[0], id="main", capabilities=1,
+                     budget=dict(internal=16384, external=0, instructions=1))
+        clock.pop("logic", None)
+        (root / "bad-frame.ignit").write_bytes(compile_project({
+            "id": "system.clock", "name": "Clock", "publisher": "deetech",
+            "version": 1, "components": [clock]}, root))
+        components[0]["permissions"].append("system.locale.read")
+        components[0]["ui"][0]["color"] = "theme.background"
+        components[0]["ui"][1]["text"] = "${locale:clock}"
         for name, values in (("locale", {"language_code": "ru", "clock": "CUSTOM"}),
                              ("theme", {"background": "ffff", "text": "0000"})):
             components.append(dict(id=name, type=name, role=name, values=values,

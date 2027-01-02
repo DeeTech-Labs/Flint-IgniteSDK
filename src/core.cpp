@@ -1212,6 +1212,61 @@ Error Core::begin() {
 uint64_t Core::now() const {
     return epoch_ ? epoch_ + (platform_.monotonic() - base_) / 1000 : 0;
 }
+Error Core::checkClockFrame() {
+    std::unique_ptr<FlintRender::Scene> frame(new (std::nothrow) FlintRender::Scene);
+    return frame ? runtime_.render(bindings(), *frame) : Error::resource_exhausted;
+}
+Error Core::recoverRoles() {
+    // Detach only the affected entries. Rollback needs no new settings nodes.
+    Values previous;
+    const auto *profile = power_;
+    if (profile->watchOnly)
+        previous.insert(settings_.extract("power_profile"));
+    for (auto role : {Role::clock, Role::launcher, Role::settings, Role::theme, Role::locale})
+        previous.insert(settings_.extract("role" + std::to_string(unsigned(role))));
+    PendingWrite write;
+    auto result = prepareSettings(write);
+    if (result != Error::ok) {
+        settings_.merge(previous);
+        return result;
+    }
+
+    // Use the foreground runtime and the normal role checks, including safe mode.
+    // Keep the old providers in memory so a missing package cannot prevent rollback.
+    const auto owner = runtime_.consumerGeneration();
+    const auto pending = runtime_.pendingChanges_;
+    const bool splash = startupGeneration_ && startupGeneration_ == runtime_.generation();
+    const auto id = runtime_.manifest().id;
+    const auto component = runtime_.component().id;
+    auto theme = std::move(theme_);
+    auto locale = std::move(locale_);
+    if (profile->watchOnly)
+        power_ = &PowerProfiles.front();
+    for (auto role : {Role::theme, Role::locale, Role::clock}) {
+        result = activateRole(role);
+        if (result != Error::ok)
+            break;
+    }
+    if (result == Error::ok)
+        result = checkClockFrame();
+    if (result == Error::ok)
+        result = write.publish();
+    if (result != Error::ok) {
+        settings_.merge(previous);
+        power_ = profile;
+        theme_ = std::move(theme);
+        locale_ = std::move(locale);
+        bindingsDirty_ = true;
+        if (runtime_.consumerGeneration() != owner)
+            restoreForeground(id, component, splash);
+        else
+            runtime_.pendingChanges_ = pending; // Discard speculative locale notifications.
+    } else if (profile->watchOnly) {
+        systemNext_ = 0;
+        closeQuick();
+    }
+    return result;
+}
 Error Core::selectClock(std::string_view selection) {
     // The caller can be an app or a different face from the saved clock. Keep only
     // its identity and reuse the foreground runtime for both launch and recovery.
@@ -1322,13 +1377,8 @@ Error Core::activateRole(Role role, std::string_view selection) {
                     result = runtime_.launchInstalled(installed, component.id, platform_.memory,
                         platform_.capabilities, launcherStart(installed));
                 }
-                // Validate the first foreground frame before persisting a clock choice.
-                if (result == Error::ok && role == Role::clock && !selection.empty()) {
-                    std::unique_ptr<FlintRender::Scene> frame(
-                        new (std::nothrow) FlintRender::Scene);
-                    result =
-                        frame ? runtime_.render(bindings(), *frame) : Error::resource_exhausted;
-                }
+                if (result == Error::ok && role == Role::clock && !selection.empty())
+                    result = checkClockFrame();
                 if (result == Error::ok) {
                     if (!selection.empty()) {
                         const auto previous = settings_;
@@ -3001,39 +3051,9 @@ Frame Core::handle(const Frame &request, Session &session) {
             out.raw(data);
             break;
         }
-        case Method::recover: {
-            if (!in.done()) {
-                fail(Error::invalid_argument);
-                break;
-            }
-            const auto previous = settings_;
-            if (powerPolicy().watchOnly)
-                settings_.erase("power_profile");
-            for (auto role :
-                {Role::clock, Role::launcher, Role::settings, Role::theme, Role::locale})
-                settings_.erase("role" + std::to_string(unsigned(role)));
-            error = persistSettings();
-            if (error != Error::ok) {
-                settings_ = previous;
-                break;
-            }
-            if (powerPolicy().watchOnly) {
-                power_ = &PowerProfiles.front();
-                runtime_.notifyChange(Runtime::PowerProfile);
-                systemNext_ = 0;
-                closeQuick();
-            }
-            for (auto role : {Role::theme, Role::locale, Role::clock}) {
-                const auto result = activateRole(role);
-                if (error == Error::ok)
-                    error = result;
-            }
-            if (error == Error::ok) {
-                FlintRender::Scene frame;
-                error = runtime_.render(bindings(), frame);
-            }
+        case Method::recover:
+            error = in.done() ? recoverRoles() : Error::invalid_argument;
             break;
-        }
         default:
             fail(Error::not_supported);
             break;
