@@ -266,6 +266,8 @@ if(FLINT_PLATFORM_TESTS AND FLINT_ENABLE_LUA)
 endif()
 
 if(FLINT_PLATFORM_TESTS AND FLINT_SDK_TOOLS AND FLINT_ENABLE_LUA)
+    add_test(NAME example_upgrades COMMAND ${Python3_EXECUTABLE} -B
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_example_upgrades.py $<TARGET_FILE:ignite-check>)
     add_executable(scenario_clock_tests tests/scenario_clock.cpp)
     target_link_libraries(scenario_clock_tests PRIVATE flint_platform)
     add_test(NAME scenario_clock COMMAND scenario_clock_tests)
