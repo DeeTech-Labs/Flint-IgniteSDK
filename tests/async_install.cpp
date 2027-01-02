@@ -60,6 +60,7 @@ static std::string digest(const Bytes &data) {
 }
 static std::string diagnostic(Core &core, Session &session, std::string_view key) {
     const auto frame = core.handle({Method::diagnostics, 91, false, {}}, session);
+    CHECK(frame.payload.size() <= MaxPayload);
     Reader reader{frame.payload};
     CHECK(reader.n(2) == uint16_t(Error::ok));
     const auto count = reader.n(2);
@@ -73,8 +74,132 @@ static std::string diagnostic(Core &core, Session &session, std::string_view key
     CHECK(reader.done());
     return found;
 }
+static void checkGrantPublication(char **argv) {
+    namespace fs = std::filesystem;
+    const auto store = fs::path(argv[1]).parent_path() / "grants";
+    const auto grants = store / "grants.bin";
+    const auto blockedRef = store / "demo.thermometer-service.ref.tmp";
+    const auto blockedGrants = store / "grants.bin.tmp";
+    uint64_t now = 1000;
+    Platform platform;
+    platform.monotonic = [&] { return now; };
+    platform.microseconds = [&] { return now * 1000; };
+    platform.background.maxServices = 2;
+    platform.background.memoryBytes = 512 * 1024;
+    platform.rename_open_files = false;
+    bool crowded = false;
+    platform.diagnostics = [&] {
+        Values values;
+        if (crowded)
+            for (int i = 0; i < 64; ++i)
+                values["adapter_" + std::to_string(i)] = std::string(192, 'x');
+        return values;
+    };
+    Core core(store.string(), argv[2], platform);
+    CHECK(core.begin() == Error::ok);
+    const auto install = [&](const char *file) {
+        CHECK(writeAtomic(core.packages().staging(), load(file)));
+        std::string id;
+        CHECK(core.packages().commit(core.packages().staging(), id) == Error::ok);
+        return id;
+    };
+    const auto id = install(argv[8]);
+    const auto other = install(argv[10]);
+    Session owner{true, true, 1}, control{true, true, 2};
+    const auto grant = [&](const std::string &package) {
+        Writer w;
+        w.text(package);
+        w.text("app.background.execute");
+        w.text("");
+        w.n(1, 1);
+        const auto frame = core.handle({Method::permission_set, 1, false, w.data}, control);
+        return Error(u16(frame.payload.data()));
+    };
+    CHECK(grant(id) == Error::ok && grant(other) == Error::ok);
+    CHECK(core.startService(id, "worker") == Error::ok);
+    const auto initial = load(grants);
+    const auto update = load(argv[9]);
+    const auto metadata = std::to_string(update.size()) + ":" + digest(update);
+    const auto start = [&] {
+        CHECK(writeAtomic(core.packages().staging(), update));
+        CHECK(writeAtomic(core.packages().staging() + ".meta",
+            {reinterpret_cast<const uint8_t *>(metadata.data()), metadata.size()}));
+        CHECK(!core.process({Method::install_commit, 2, false, {}}, owner));
+    };
+    const auto tick = [&] {
+        now += 10;
+        core.tick();
+    };
+    start();
+    tick();
+    CHECK(diagnostic(core, control, "install_publishing") == "0");
+    core.disconnect(owner);
+    CHECK(diagnostic(core, control, "install_active") == "0");
+    CHECK(core.startService(id, "worker") == Error::invalid_state && load(grants) == initial);
+    owner = {true, true, 3};
+
+    const auto failed = [&](const Bytes &expected) {
+        for (int i = 0; i < 1000 && !core.replyReady(owner); ++i)
+            tick();
+        Frame reply;
+        CHECK(core.takeReply(owner, reply) && u16(reply.payload.data()) == unsigned(Error::io_error));
+        // startService checks the grant before rejecting a duplicate running instance.
+        CHECK(core.startService(id, "worker") == Error::invalid_state);
+        CHECK(load(grants) == expected);
+    };
+    CHECK(fs::create_directory(blockedRef));
+    start();
+    failed(initial);
+    CHECK(fs::remove(blockedRef));
+    CHECK(fs::create_directory(blockedGrants));
+    start();
+    failed(initial);
+    CHECK(fs::remove(blockedGrants));
+
+    const auto excludeGrants = [&] {
+        start();
+        for (int i = 0; i < 1000 && load(grants) == initial; ++i)
+            tick();
+        const auto excluded = load(grants);
+        CHECK(excluded.size() > 2 && excluded.size() < initial.size() && u16(excluded.data()) == 1);
+        CHECK(diagnostic(core, control, "install_publishing") == "1");
+        return excluded;
+    };
+    const auto excluded = excludeGrants();
+    CHECK(fs::create_directory(blockedRef) && fs::create_directory(blockedGrants));
+    failed(excluded);
+    crowded = true;
+    CHECK(diagnostic(core, control, "diagnostics_truncated") == "1");
+    CHECK(diagnostic(core, control, "install_grant_restore_error") ==
+        std::to_string(unsigned(Error::io_error)));
+    crowded = false;
+    CHECK(fs::remove(blockedRef) && fs::remove(blockedGrants));
+    CHECK(grant(id) == Error::ok && load(grants) == initial);
+
+    CHECK(excludeGrants() == excluded);
+    CHECK(diagnostic(core, control, "install_grant_restore_error").empty());
+    CHECK(grant(id) == Error::invalid_state);
+    CHECK(core.startService(id, "worker") == Error::invalid_state);
+    // A service revocation can persist grants independently of permission_set.
+    Writer revoke;
+    revoke.n(6, 1);
+    revoke.text(other);
+    revoke.text("worker");
+    const auto frame = core.handle({Method::service_control, 3, false, revoke.data}, control);
+    CHECK(u16(frame.payload.data()) == unsigned(Error::ok));
+    CHECK(load(grants) == Bytes(2));
+    core.disconnect(owner);
+    for (int i = 0; i < 1000 && diagnostic(core, control, "install_active") == "1"; ++i)
+        tick();
+    Installed installed;
+    CHECK(core.packages().locate(id, installed) == Error::ok && installed.manifest.version == 2);
+    CHECK(core.startService(id, "worker") == Error::permission_denied);
+    CHECK(core.stopService(id) == Error::source_unavailable);
+    CHECK(load(grants) == Bytes(2));
+}
 int main(int argc, char **argv) {
-    CHECK(argc == 8);
+    CHECK(argc == 11);
+    checkGrantPublication(argv);
     const auto bulk = load(argv[4]);
     CHECK(bulk.size() > 700000);
     Package package;

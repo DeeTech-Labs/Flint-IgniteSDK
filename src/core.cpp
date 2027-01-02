@@ -638,6 +638,10 @@ static Bytes grantsBytes(const std::vector<PermissionRecord> &grants, std::strin
     return std::move(w.data);
 }
 Error Core::persistGrants(std::string_view exclude) {
+    // A service can revoke its own grant while installation is publishing.
+    // Never write the retiring package's live grants back during that window.
+    if (installGrantsExcluded_)
+        exclude = install_->manifest().id;
     const auto bytes = grantsBytes(grants_, exclude);
     if (bytes.size() > 16384)
         return Error::quota_exceeded;
@@ -645,19 +649,6 @@ Error Core::persistGrants(std::string_view exclude) {
         return Error::io_error;
     std::erase_if(grants_, [](const auto &g) { return !g.enabled; });
     return Error::ok;
-}
-Error Core::revokePackage(std::string_view id) {
-    bool changed = false;
-    for (auto &grant : grants_) {
-        if (grant.package == id) {
-            grant.enabled = false;
-            changed = true;
-        }
-    }
-    const auto result = changed ? persistGrants() : Error::ok;
-    if (result == Error::ok)
-        retirePackage(id);
-    return result;
 }
 void Core::retirePackage(std::string_view id) {
     std::erase_if(grants_, [&](const auto &grant) { return grant.package == id; });
@@ -1758,7 +1749,7 @@ Error Core::beginInstall(const Frame &request, const Session &session) {
     discardInvalidTransfer(error);
     if (error != Error::ok)
         return error;
-    installPermissionsRevoked_ = false;
+    installGrantRestoreError_ = Error::ok;
     installOwner_ = session.id;
     installRequest_ = {request.method, request.id, false, {}};
     operationRemoving_ = false;
@@ -1779,10 +1770,14 @@ void Core::advanceInstall() {
     std::string installedId;
     if (error == Error::ok) {
         const auto candidateId = install_->manifest().id;
-        if (!installPermissionsRevoked_) {
-            error = revokePackage(candidateId);
+        // The first publication step checks the proof. Until it succeeds a
+        // disconnect can still abandon the install without any grant changes.
+        if (install_->publishing() && !installGrantsExcluded_ &&
+            std::any_of(grants_.begin(), grants_.end(),
+                [&](const auto &grant) { return grant.enabled && grant.package == candidateId; })) {
+            error = persistGrants(candidateId);
             if (error == Error::ok) {
-                installPermissionsRevoked_ = true;
+                installGrantsExcluded_ = true;
                 return;
             }
         }
@@ -1796,7 +1791,16 @@ void Core::advanceInstall() {
             }
             if (error == Error::ok && !completed)
                 return;
+            if (installGrantsExcluded_) {
+                installGrantsExcluded_ = false;
+                if (error != Error::ok) {
+                    installGrantRestoreError_ = persistGrants();
+                    if (installGrantRestoreError_ != Error::ok)
+                        error = installGrantRestoreError_;
+                }
+            }
             if (error == Error::ok) {
+                retirePackage(installedId);
                 unlink((packages_.staging() + ".meta").c_str());
                 refreshProviders(installedId, install_.get());
             }
@@ -1918,7 +1922,7 @@ Frame Core::handle(const Frame &request, Session &session) {
         (request.method == Method::install_begin || request.method == Method::install_chunk ||
             request.method == Method::install_commit || request.method == Method::remove ||
             request.method == Method::rollback || request.method == Method::recover ||
-            (installPermissionsRevoked_ && request.method == Method::permission_set)))
+            (install_->publishing() && request.method == Method::permission_set)))
         fail(Error::invalid_state);
     else
         switch (request.method) {
@@ -1967,6 +1971,9 @@ Frame Core::handle(const Frame &request, Session &session) {
             values["install_steps"] = std::to_string(installSteps_);
             values["install_active"] = install_ ? "1" : "0";
             values["install_publishing"] = install_ && install_->publishing() ? "1" : "0";
+            if (installGrantRestoreError_ != Error::ok)
+                values["install_grant_restore_error"] =
+                    std::to_string(unsigned(installGrantRestoreError_));
             values["alarm_storage_error"] = std::to_string(unsigned(alarmStorage_));
             values["alarm_audio_error"] = std::to_string(unsigned(alarmAudio_));
             values["epoch_durable_writes"] = std::to_string(epochWrites_);
@@ -2020,7 +2027,8 @@ Frame Core::handle(const Frame &request, Session &session) {
             bool truncated = false;
             for (int pass = 0; pass < 2; ++pass)
                 for (const auto &[key, value] : values) {
-                    const bool fault = key.starts_with("logic_") || key == "last_logic_error";
+                    const bool fault = key.starts_with("logic_") || key == "last_logic_error" ||
+                        key == "install_grant_restore_error";
                     if (fault != (pass == 0) || key == truncatedKey)
                         continue;
                     const auto size = key.size() + value.size() + 4;
