@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Cancel a queued app details request in the Spark launcher when focus is lost before the next Core tick, even if focus returns in the same batch.
 - Keep the original one-second sensor wait after wake when switching brightness modes. Returning to automatic brightness no longer reuses the light reading cached at wake.
 - Avoid redrawing the brightness editor on minute changes and repeated driver failures. Changing sound no longer clears a brightness save error.
 - Restore the previous screen and keep saved assignments when Companion cannot launch, render or save a selected launcher or settings component. Successful selections leave the new component open.

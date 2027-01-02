@@ -78,7 +78,8 @@ Two apps in one package share the publisher and version. The line starting with
 
 Swipe right or tap the back arrow to return to the same rows. Swipe up from the
 bottom edge to go Home. Scrolling, leaving the row or losing focus cancels the
-hold. A catalog change dismisses the card so a replacement package cannot inherit it.
+hold. Focus loss before the next Core tick also cancels a queued release.
+After focus returns, hold the row again. A catalog change dismisses the card so a replacement package cannot inherit it.
 
 For an installed user app, tap **Remove package** and review the package ID.
 **Remove** deletes every component, including other apps, faces, services and
