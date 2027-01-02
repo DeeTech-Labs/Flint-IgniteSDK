@@ -94,13 +94,13 @@ for formats and selection rules.
 
 ### Spark power profiles
 
-Open Settings and tap **Power →**. The arrow beside a name marks the active
+Open Settings and tap **Power**. The arrow beside a name marks the active
 profile. Tap and release on a row to select it. The top-left arrow returns
 to the other settings.
 
 To leave **Watch only**, swipe down from the top of the watch face to open
 Quick settings and tap **Exit**. The watch immediately switches to
-**Balanced**. To use a different profile, open Settings, tap **Power →**
+**Balanced**. To use a different profile, open Settings, tap **Power**
 and select the profile.
 
 ![Settings and the selected Watch only profile](power-profiles.png)
@@ -115,6 +115,23 @@ and select the profile.
 
 Profiles preserve personal settings. For example, if you set brightness to
 25%, Economy keeps it at 25% and Night limits it to 10%.
+
+### Time and date formats
+
+In Settings, tap **Formats**. Tap and release a row to cycle to its next value.
+Settings saves the selection immediately. The top-left arrow returns to the
+other settings.
+
+| Row | Choices in order |
+| --- | --- |
+| Clock format | 24-hour (default), 12-hour |
+| Date | 31.12.2026 (default), 12/31/2026, 2026-12-31 |
+| Start of week | Monday (default), Sunday |
+
+The date is an example showing the order of day, month and year. Adjust the UTC
+offset and seconds display on the main Settings screen.
+
+![The Formats screen with a 12-hour clock and a Sunday week start](formats.png)
 
 ### Navigation
 
@@ -145,8 +162,7 @@ Profiles preserve personal settings. For example, if you set brightness to
   app catalog returns the list to the top. Open Watch faces to browse
   installed faces. A package containing both a face and an app keeps an
   independent row for its app.
-- **Settings.** Tap the globe and language code to switch between English and
-  Russian. Seconds enables a seconds display on the built-in clock. Bluetooth
+- **Settings.** Open Formats and tap the language code at the top right to switch between English and Russian. Seconds enables a seconds display on the built-in clock. Bluetooth
   can be toggled when available. The − and + buttons adjust the UTC offset
   in 15-minute steps from −12:00 to +14:00. Each button becomes inactive at
   its limit. Lifting your finger over the other button cancels the change.

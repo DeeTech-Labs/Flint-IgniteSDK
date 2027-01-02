@@ -2,7 +2,7 @@
     "id": "system.settings",
     "name": "Settings",
     "publisher": "deetech",
-    "version": 7,
+    "version": 8,
     "components": [
         {
             "id": "main",
@@ -34,37 +34,41 @@
                     "color": "theme.accent"
                 },
                 {
-                    "kind": "text",
-                    "id": "title",
-                    "x": 63,
-                    "y": 35,
-                    "text": "${app.heading}",
-                    "color": "theme.accent",
-                    "center": false
-                },
-                {
                     "kind": "rounded",
-                    "id": "language_card",
-                    "x": 194,
+                    "x": 60,
                     "y": 10,
-                    "w": 70,
+                    "w": 97,
                     "h": 38,
                     "extra": 19,
                     "color": "theme.surface"
                 },
                 {
-                    "kind": "bitmap",
-                    "x": 205,
-                    "y": 21,
-                    "bits": "07e01db8324c66664422c4238421ffffffff8421c42344226666324c1db807e0",
-                    "scale": 1,
-                    "color": "theme.accent"
+                    "kind": "text",
+                    "id": "title",
+                    "x": 60,
+                    "y": 17,
+                    "text": "${app.heading}",
+                    "color": "theme.text",
+                    "center": true,
+                    "w": 97,
+                    "h": 21,
+                    "overflow": "ellipsis"
+                },
+                {
+                    "kind": "rounded",
+                    "id": "language_card",
+                    "x": 164,
+                    "y": 10,
+                    "w": 100,
+                    "h": 38,
+                    "extra": 19,
+                    "color": "theme.surface"
                 },
                 {
                     "kind": "text",
-                    "x": 225,
+                    "x": 166,
                     "y": 17,
-                    "w": 32,
+                    "w": 96,
                     "h": 21,
                     "overflow": "ellipsis",
                     "text": "${app.language}",
@@ -152,7 +156,6 @@
                 },
                 {
                     "kind": "rounded",
-                    "id": "minus",
                     "x": 157,
                     "y": 94,
                     "w": 42,
@@ -162,7 +165,6 @@
                 },
                 {
                     "kind": "rect",
-                    "id": "minus_mark",
                     "x": 171,
                     "y": 106,
                     "w": 14,
@@ -171,7 +173,6 @@
                 },
                 {
                     "kind": "rounded",
-                    "id": "plus",
                     "x": 207,
                     "y": 94,
                     "w": 42,
@@ -181,7 +182,6 @@
                 },
                 {
                     "kind": "bitmap",
-                    "id": "plus_mark",
                     "x": 220,
                     "y": 99,
                     "bits": "00000180018001800180018001807ffe7ffe0180018001800180018001800000",
@@ -202,7 +202,7 @@
                     "kind": "text",
                     "x": 26,
                     "y": 130,
-                    "w": 220,
+                    "w": 236,
                     "h": 21,
                     "overflow": "ellipsis",
                     "text": "${app.row3}",

@@ -208,11 +208,18 @@ for lang in ("en", "ru"):
                 for phase in ("down", "up"):
                     with Image.open(frames / f"{name}-{phase}.ppm") as contact:
                         assert not ImageChops.difference(idle, contact).getbbox(), (name, phase)
+    for folder in (frames, frames / "probe"):
+        with Image.open(folder / f"{lang}-formats-default.ppm") as idle, Image.open(folder / f"{lang}-formats-pressed.ppm") as held:
+            assert ImageChops.difference(idle, held).getbbox() == (12, 110, 268, 159)
+    for row in range(3):
+        y = 56 + row * 54
+        check_ink(frames, f"{lang}-formats-default", (24, y, 264, y + 49), "text", "surface")
+    check_ink(frames, f"{lang}-formats-pressed", (24, 110, 264, 159), "text", "pressed")
     for row in range(5):
         y = 56 + row * 35
         check_ink(frames, f"{lang}-power-{row}", (24, y, 248, y + 32), "text", "surface")
     check_ink(frames, lang + "-power-down", (24, 196, 248, 228), "text", "pressed")
-    check_ink(frames, lang + "-settings", (63, 10, 180, 46), "accent", "background")
+    check_ink(frames, lang + "-settings", (60, 10, 157, 48), "text", "surface")
     check_ink(frames, lang + "-settings-west", (157, 94, 199, 120), "muted", "background")
     check_ink(frames, lang + "-services", (14, 10, 52, 48), "accent", "surface")
 
