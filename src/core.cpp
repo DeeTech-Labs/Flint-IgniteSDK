@@ -553,6 +553,8 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
         if (const auto *preference = timePreference(key))
             return reply.assign(preference->choices.front());
     }
+    if (service == AppService::settings && key == "time_source")
+        return reply.assign(timeSource());
     if (service == AppService::settings && key == "power_profile")
         return reply.assign(powerPolicy().name);
     if (service == AppService::settings && key == "motion_reduced") {
