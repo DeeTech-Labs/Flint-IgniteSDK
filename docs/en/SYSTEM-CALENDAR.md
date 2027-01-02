@@ -16,7 +16,7 @@ In Settings, choose Monday (the default) or Sunday as the first day of the week.
 
 ![Events for the selected day](calendar-agenda.png)
 
-The agenda and editor use the date and hour formats selected in Settings. For example, 31 March 2025 can appear as **31.03.2025**, **03/31/2025** or **2025-03-31**. In 12-hour mode, midnight is **12:00 AM** and noon is **12:00 PM**. Changing the format preserves the dates and times of saved events.
+The agenda and editor use the date and hour formats selected in Settings. For example, 31 March 2025 can appear as **31.03.2025**, **03/31/2025** or **2025-03-31**. In 12-hour mode, midnight is **12:00 AM** and noon is **12:00 PM**. Changing these settings in Flare updates the open agenda or editor immediately. The selected day, saved events and any text or time you are editing stay intact. Changing the first weekday rearranges the month you are viewing.
 
 1. Tap **+ Add event**. A new event starts at **09:00**. Use the left “+” and “–” for hours and the right pair for minutes. Hold to repeat.
 2. Tap the title to replace it. Enter up to eight characters. The watch language selects the alphabet. **→** cycles through letters, digits and a hyphen. **←** erases the last character. Tap **Done** to return to the editor.

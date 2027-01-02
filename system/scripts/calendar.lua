@@ -14,8 +14,7 @@ local months = ru and {'Янв','Фев','Мар','Апр','Май','Июн','И
 local headers = ru and ui.week_ru or ui.label
 
 local year, month, first, count, pitch, today, failed
-local function weekStart() return setting('week_start') == 'sunday' and 1 or 0 end
-local sunday = weekStart()
+local sunday, initial
 local marked = {}
 -- March starts the arithmetic year so February's leap day comes last.
 local function monthStart(y,m)
@@ -84,7 +83,17 @@ local function release()
     held = nil
 end
 local function event(kind,amount,x,y,id)
-    if kind == 'touch_cancel' or kind == 'suspend' or kind == 'focus_lost' then
+    if kind == 'timer' then
+        if pointer then return end
+        local date = read('today')
+        if date ~= today then
+            local follow = not year or today and year*100+month == today//100
+            today = date
+            grid(follow and today)
+        end
+    elseif kind == 'resume' and not failed then
+        ignite.timer(1,1000,true)
+    elseif kind == 'touch_cancel' or kind == 'suspend' or kind == 'focus_lost' then
         release()
         pointer = nil
     elseif kind == 'touch_down' and not pointer then
@@ -114,17 +123,14 @@ local function event(kind,amount,x,y,id)
 end
 
 local function update()
-    if pointer or failed then return end
-    local date = read('today')
-    local start = weekStart()
-    if date ~= today or start ~= sunday then
-        sunday = start
-        local follow = not year or today and year*100+month == today//100
-        today = date
-        grid(follow and today)
+    local start = setting('week_start') == 'sunday' and 1 or 0
+    if sunday ~= start then
+        if pointer then release() end
+        pointer,sunday = nil,start
+        grid(initial)
+        initial = nil
     end
 end
-local initial
 for i=1,16 do
     local t,err = read('when.' .. i)
     if t then
@@ -133,12 +139,10 @@ for i=1,16 do
         initial = initial or date
     elseif err ~= 7 then failed = true break end
 end
-if failed then
-    grid()
-    ignite.schedule(0)
-else
+if not failed then
     today = read('today')
-    grid(read('selection') or today or initial)
-    ignite.schedule(1000)
+    initial = read('selection') or today or initial
+    ignite.timer(1,1000,true)
 end
+ignite.schedule(0)
 return {event=event,update=update}

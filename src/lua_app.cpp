@@ -1348,7 +1348,9 @@ void LuaApp::resumeClock(uint64_t now) {
     if (!impl_)
         return;
     impl_->clock = impl_->lastUpdate = now;
-    impl_->nextUpdate = impl_->interval ? Impl::after(now, impl_->interval) : UINT64_MAX;
+    // requestUpdate() uses zero for an explicit refresh, independent of the periodic clock.
+    if (impl_->nextUpdate != 0)
+        impl_->nextUpdate = impl_->interval ? Impl::after(now, impl_->interval) : UINT64_MAX;
     impl_->timers = {};
 }
 } // namespace flint

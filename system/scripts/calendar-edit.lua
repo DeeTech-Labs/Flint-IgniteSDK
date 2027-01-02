@@ -1,5 +1,5 @@
 local confirm = false
-local name, minute, repeated
+local name, minute, repeated, writeFailed
 local slot = read('slot')
 local stamp,err = read('when.' .. (slot or 0))
 if slot and selected and (err == 7 or stamp and stamp//10000 == selected) then
@@ -8,17 +8,24 @@ if slot and selected and (err == 7 or stamp and stamp//10000 == selected) then
     minute = read('minute') or (stamp and (stamp//100%100*60+stamp%100) or 540)
 end
 
+local function refresh()
+    if not name then return end
+    twelve = setting('hour_format') == '12'
+    set(ui.time,'visible',not confirm and not twelve and 1 or 0)
+    set(ui.time12,'visible',not confirm and twelve and 1 or 0)
+    if not writeFailed then value('title',heading()) end
+    value('clock',clock(minute))
+end
+
 -- The scene supplies fixed bounds for each control. Only the wide Save button changes.
 local function view(deleting)
-    confirm = deleting
+    confirm,writeFailed = deleting,false
     for i=ui.box,ui.last do
         set(i,'visible',name and ((i>=ui.cancel)==confirm) and 1 or 0)
     end
-    set(twelve and ui.time or ui.time12,'visible',0)
     if not name then value('title',ru and 'Ошибка чтения' or 'Read failed') return end
-    value('title',heading())
+    refresh()
     value('name',name)
-    value('clock',clock(minute))
     value('delete',ru and 'Удалить' or 'Delete')
     value('cancel',ru and 'Отмена' or 'Cancel')
     value('save',ru and 'Сохранить' or 'Save')
@@ -65,6 +72,7 @@ local function save(deleting)
     if err == 0 then
         ignite.action('launch','system.calendar/day')
     else
+        writeFailed = true
         value('title',err == 9 and (ru and 'Подождите 1 с' or 'Wait 1 second') or (ru and 'Ошибка записи' or 'Save failed'))
     end
 end
@@ -87,17 +95,23 @@ end
 local function release()
     if held then paint(held,false) end
     held = nil
-    if not confirm then ignite.schedule(0) end
+    ignite.timer(1,0,false)
 end
 local function event(kind,amount,x,y,id)
-    if kind == 'touch_cancel' or kind == 'suspend' or kind == 'focus_lost' then
+    if kind == 'timer' then
+        if not confirm and held and held >= 2 and held <= 5 then
+            tap(held)
+            repeated = true
+            ignite.timer(1,120,false)
+        end
+    elseif kind == 'touch_cancel' or kind == 'suspend' or kind == 'focus_lost' then
         release()
         pointer = nil
     elseif kind == 'touch_down' and not pointer then
         pointer,held,x0,y0,repeated = id,hit(x,y),x,y,false
         if held then
             paint(held,true)
-            if not confirm and held >= 2 and held <= 5 then ignite.schedule(450) end
+            if not confirm and held >= 2 and held <= 5 then ignite.timer(1,450,false) end
         end
     elseif id == pointer and (kind == 'touch_move' or kind == 'touch_up') then
         -- Core reports -1 past the tap radius. Both corners of the accumulated
@@ -115,14 +129,6 @@ local function event(kind,amount,x,y,id)
         end
     end
 end
-local function update()
-    if not confirm and held and held >= 2 and held <= 5 then
-        tap(held)
-        repeated = true
-        ignite.schedule(120)
-    end
-end
-
 view(false)
 ignite.schedule(0)
-return {event=event,update=update}
+return {event=event,update=refresh}

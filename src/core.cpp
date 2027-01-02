@@ -2616,6 +2616,8 @@ Frame Core::handle(const Frame &request, Session &session) {
                     break;
                 }
                 auto [entry, inserted] = settings_.try_emplace(key);
+                const bool formatChanged = preference &&
+                    (inserted ? value != preference->choices.front() : value != entry->second);
                 entry->second.swap(value);
                 error = persistSettings();
                 if (error != Error::ok) {
@@ -2623,6 +2625,13 @@ Frame Core::handle(const Frame &request, Session &session) {
                         settings_.erase(entry);
                     else
                         entry->second.swap(value);
+                } else if (formatChanged && session.id &&
+                    runtime_.manifest().id == "system.calendar") {
+                    const auto &page = runtime_.component().id;
+                    const bool showsPreference =
+                        key == "week_start" ? page == "main" : page == "day" || page == "edit";
+                    if (showsPreference && caller(foregroundBinding_).system)
+                        runtime_.requestUpdate();
                 }
                 break;
             }
@@ -2879,8 +2888,10 @@ Frame Core::handle(const Frame &request, Session &session) {
         request.method != Method::install_begin && request.method != Method::session_close) {
         // Session zero is the factory UI, which schedules its own updates.
         // Coalesce Companion writes without resetting the page or its contact.
-        if (request.method == Method::settings_set && session.id)
-            runtime_.settingsChanged();
+        if (request.method == Method::settings_set && session.id &&
+            runtime_.manifest().id == "system.settings" &&
+            runtime_.component().role == Role::settings)
+            runtime_.requestUpdate();
         bindingsDirty_ = true;
         events_.post({4, 0, runtime_.generation()});
     }
