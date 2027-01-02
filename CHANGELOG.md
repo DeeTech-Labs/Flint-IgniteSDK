@@ -76,6 +76,7 @@ The format follows Keep a Changelog.
 
 ### Added
 - Foreground Lua apps can refresh the power profile and language without polling. After a successful read, Core sends one `preferences_changed` event per tick when a requested value changes.
+- Add [Device Info](docs/en/DEVICE-INFO.md) as an installable Spark app showing the device profile, canvas size, build ID and active power mode. Device Info identifies Ignite and Flare simulators and refreshes on language and power changes without polling.
 - Lua screens that read `time_source` receive one `time_changed` event for pending changes to UTC, offset or time preferences. Refresh on resume to subscribe again. Rebuild C++ consumers with the updated Runtime.
 - Lua apps and watch faces declaring `system.settings.read` can read `time_source` to distinguish approximate time after a restart from RTC or Companion time and detect an unset clock.
 - Add World Clock as an installable Ignite app with three saved UTC offsets, local day differences, 12/24-hour display and a warning for restored time.

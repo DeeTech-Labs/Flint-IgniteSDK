@@ -1,0 +1,66 @@
+{
+    "id": "flint.device-info",
+    "name": "Device Info",
+    "publisher": "deetech",
+    "version": 1,
+    "components": [
+        {
+            "id": "main",
+            "type": "app",
+            "app_api": 1,
+            "capabilities": 6339,
+            "budget": {
+                "internal": 49152,
+                "external": 0,
+                "instructions": 4096
+            },
+            "permissions": [
+                "ui.render",
+                "ui.navigation",
+                "input.focused",
+                "time.timer.create",
+                "system.info",
+                "system.locale.read",
+                "system.settings.read"
+            ],
+            "logic": {
+                "language": "lua",
+                "path": "main.lua"
+            },
+            "ui": [
+                {"kind": "rect", "w": 280, "h": 240, "color": "theme.background"},
+                {"kind": "rounded", "x": 14, "y": 10, "w": 38, "h": 38, "extra": 19, "color": "theme.surface", "id": "back"},
+                {"kind": "bitmap", "x": 25, "y": 21, "bits": "00000038007000e001c0038007000e000e000700038001c000e0007000380000", "scale": 1, "color": "theme.accent"},
+                {"kind": "text", "x": 63, "y": 18, "w": 202, "h": 21, "text": "${app.title}", "color": "theme.text", "center": false, "font": 0, "overflow": "ellipsis"},
+                {"kind": "rounded", "x": 12, "y": 55, "w": 256, "h": 70, "extra": 18, "color": "theme.surface"},
+                {"kind": "bitmap", "x": 25, "y": 66, "bits": "07e007e01ff83ffc300c318c318e31ce30ec306c300c300c3ffc1ff807e007e0", "scale": 3, "color": "theme.accent"},
+                {"kind": "text", "x": 88, "y": 65, "w": 166, "h": 21, "text": "${app.model}", "color": "theme.text", "center": false, "font": 0, "overflow": "ellipsis"},
+                {"kind": "text", "x": 88, "y": 93, "w": 166, "h": 21, "text": "280 x 240 px", "color": "theme.muted", "center": false, "font": 0, "overflow": "ellipsis"},
+                {"kind": "text", "x": 20, "y": 130, "w": 240, "h": 21, "text": "${app.label}", "color": "theme.muted", "center": true, "font": 0, "overflow": "ellipsis"},
+                {"kind": "text", "x": 17, "y": 153, "w": 246, "h": 21, "text": "${app.build}", "color": "theme.accent", "center": true, "font": 0, "overflow": "ellipsis"},
+                {"kind": "rect", "x": 24, "y": 178, "w": 232, "h": 1, "color": "theme.surface"},
+                {"kind": "text", "x": 20, "y": 182, "w": 240, "h": 21, "text": "${app.mode}", "color": "theme.muted", "center": true, "font": 0, "overflow": "ellipsis"},
+                {"kind": "text", "x": 17, "y": 205, "w": 246, "h": 21, "text": "${app.power}", "color": "theme.text", "center": true, "font": 0, "overflow": "ellipsis"}
+            ]
+        }
+    ],
+    "icons": {
+        "main": 100,
+        "mask": 101
+    },
+    "resources": [
+        {
+            "id": 100,
+            "path": "icon.png",
+            "format": "image",
+            "representation": "INDEX8"
+        },
+        {
+            "id": 101,
+            "path": "mask.png",
+            "format": "image",
+            "representation": "A4",
+            "mask": "alpha"
+        }
+    ]
+}
