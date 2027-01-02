@@ -400,6 +400,58 @@ void weekdayCorrection(Rig &r) {
     CHECK(r.core->alarmRinging());
 }
 
+void offsetRollback(Rig &r) {
+    // At 06:44:59 a +15 min change would move the 07:00 alarm from 901 s to 1 s away.
+    constexpr auto start = Monday - 1801;
+    r.boot(start);
+    r.setting("utc_offset", "195");
+    addMorning(r, false);
+    const auto original = r.at + 901000;
+    // A visible clock would mask the alarm deadline with its next redraw.
+    CHECK(r.core->nextWake(DisplayState::off) == original);
+    const auto settings = (r.root / "settings.bin").string();
+    const auto saved = readText(settings, 8192);
+    CHECK(!saved.empty() && fs::create_directory(settings + ".tmp"));
+    Writer change;
+    change.text("utc_offset");
+    change.text("210");
+    Session owner{true, true, 1};
+    const auto reply = r.core->handle({Method::settings_set, 1, false, change.data}, owner);
+    CHECK(Reader{reply.payload}.n(2) == unsigned(Error::io_error));
+    CHECK(r.core->nextWake(DisplayState::off) == original);
+
+    const auto openDate = [&] {
+        r.launch("system.settings");
+        r.tap(100, 75);
+    };
+    openDate();
+    r.frame("+03:15");
+    r.tap(234, 31);
+    r.frame("Storage error");
+    r.tap(140, 198);
+    r.tick(1);
+    r.frame("+03:15");
+    CHECK(readText(settings, 8192) == saved);
+    r.launch("system.clock");
+    CHECK(r.core->nextWake(DisplayState::off) == original);
+    CHECK(fs::remove(settings + ".tmp"));
+
+    openDate();
+    r.tap(234, 31);
+    r.tick(1);
+    r.frame("+03:30");
+    r.launch("system.clock");
+    CHECK(r.core->nextWake(DisplayState::off) == original - 900000);
+    r.boot(start);
+    CHECK(r.core->nextWake(DisplayState::off) == r.at + 1000);
+    openDate();
+    r.frame("+03:30");
+    r.tick(999);
+    CHECK(!r.core->alarmRinging() && !r.beeps && r.core->nextWake() == r.at + 1);
+    r.tick(1);
+    CHECK(r.core->alarmRinging() && r.beeps == 1);
+}
+
 void offset(Rig &r) {
     r.boot(Monday - 3600, true, false);
     r.launch();
@@ -457,6 +509,8 @@ int main(int argc, char **argv) {
     weekdayCorrection(weekday);
     Rig bad{root / "faults", argv[2], argv[3]};
     faults(bad);
+    Rig rollback{root / "offset-rollback", argv[2], argv[3]};
+    offsetRollback(rollback);
     Rig shifted{root / "offset", argv[2], argv[3]};
     offset(shifted);
     Rig copy{root / "copy", root / "limited", argv[3]};
