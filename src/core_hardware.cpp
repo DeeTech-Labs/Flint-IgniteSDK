@@ -158,8 +158,7 @@ void Core::brightnessTick(uint64_t at) {
     unsigned target = settingNumber(settings_, "brightness_manual", 100);
     if (automatic)
         target = settingNumber(settings_, "brightness_fallback", 50);
-    else if (!displayOff_)
-        awaitingLight_ = false;
+    // Manual mode pauses demand without making the pre-wake sample fresh.
     if (automatic && !displayOff_) {
         const auto reading = sensors_.inspect(lightSource_, mask, false, at);
         const bool fresh = reading.sample.sampleId != lightSample_ ||

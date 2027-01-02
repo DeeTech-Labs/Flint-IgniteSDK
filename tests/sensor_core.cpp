@@ -197,6 +197,41 @@ static void panelSleep(const fs::path &root, const char *factory) {
         advance(1000);
         CHECK(level == 30);
     }
+
+    // The cached dark sample is still within its 5 s lifetime. Switching modes
+    // must neither accept it after wake nor restart the 1 s grace period.
+    set("brightness_manual", "30");
+    core.notifyDisplayOff();
+    gate.frozen = true;
+    const auto count = backend.sampleCount();
+    const auto wake = now;
+    core.notifyDisplayWake();
+    advance(250);
+    set("brightness_mode", "manual");
+    CHECK(level == 30 && backend.nextWake() == UINT64_MAX);
+    advance(500);
+    set("brightness_mode", "automatic");
+    advance(249);
+    CHECK(level == 30);
+    const auto deadline = core.nextWake();
+    advance(1);
+    std::cout << "Frozen ALS after mode switch at +1 s: " << level << "%\n";
+    CHECK(level == 35); // Fallback, not a step toward the cached 10%.
+    CHECK(deadline == wake + 1000);
+
+    // Manual output still works after the deadline. Back in automatic mode
+    // only a fresh reading can move the level toward the dark target.
+    set("brightness_manual", "20");
+    set("brightness_mode", "manual");
+    advance(1000);
+    CHECK(level == 20 && backend.nextWake() == UINT64_MAX);
+    set("brightness_mode", "automatic");
+    advance(1000);
+    CHECK(level == 25 && backend.sampleCount() == count);
+    gate.frozen = false;
+    advance(100);
+    advance(900);
+    CHECK(level == 20 && backend.sampleCount() > count);
 }
 
 static void fallbackRestart(const fs::path &root, const char *factory) {
