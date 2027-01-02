@@ -95,6 +95,8 @@ The format follows Keep a Changelog.
 ### Added
 - Set local date and time directly on Spark. Review the date, UTC offset and time before applying them. A separate message identifies an RTC write failure. Rebuild Core, Settings v12 and Status v11 together.
 - Report `manual` in [`time_source`](docs/en/LUA-API.md) when Core accepts a manual clock adjustment. Manual changes notify subscribed apps and leave the last confirmed Companion sync intact, including after RTC confirmation.
+- Install [Notes](docs/en/NOTES.md) to keep four local notes, enter Russian and English text and digits, and review the full text before confirming deletion on the watch. Editing works across host locales. Unreadable notes are protected from changes and deletion.
+- Read one Unicode scalar at a time with [`ignite.utf8_next`](docs/en/LUA-API.md#reading-utf-8) in Lua apps and watch faces that request `CapUtf8Cursor` (262144) and App API.
 - Start with [Hello World](docs/en/HELLO-WORLD.md), a static Spark app included in SDK installations with or without Lua.
 - Add [Ignite Steps](docs/en/MULTI-SCREEN.md), a bilingual Lua example with list and detail screens, touch cancellation and a runnable navigation scenario.
 - Open Brightness under [Settings → Display](docs/en/UI-LAYOUT.md) on Spark. Settings v11 and Status v10 show the applied brightness, saved level and profile limit separately. In automatic mode the buttons adjust the fallback for missing sensor readings without changing manual brightness. Adjust by five percentage points or use automatic brightness with a light sensor. After wake, Settings shows Fallback if no fresh reading arrives within one second.

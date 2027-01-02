@@ -71,6 +71,12 @@ Error loadManifest(Package &package, Manifest &out) {
                 !localDeclarations.contains({"input.focused", ""}))
                 return Error::invalid_package;
         }
+        if (c.capabilities & CapUtf8Cursor) {
+            constexpr auto required = CapLua | CapAppApi;
+            if ((c.type != Component::app && c.type != Component::watchface) ||
+                (c.capabilities & required) != required || !c.logicSection)
+                return Error::invalid_package;
+        }
         if (c.capabilities & CapPreferenceEvents) {
             constexpr auto required = CapLua | CapAppApi;
             if (c.type == Component::service || (c.capabilities & required) != required ||

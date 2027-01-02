@@ -11,6 +11,7 @@ inline constexpr uint64_t CapTouchEvents = 2048, CapInteractiveUi = 4096;
 // Rectangular and diagonal bounds for a group of touch samples, including a deferred release.
 inline constexpr uint64_t CapTouchBounds = 65536;
 inline constexpr uint64_t CapPreferenceEvents = 131072;
+inline constexpr uint64_t CapUtf8Cursor = 262144;
 inline constexpr size_t MaxAppString = 192;
 inline bool appKey(std::string_view key) {
     if (key.empty() || key.size() > 32)
@@ -20,41 +21,49 @@ inline bool appKey(std::string_view key) {
             return false;
     return true;
 }
+// Decode exactly one Unicode scalar, including U+0000. Zero means invalid or empty.
+inline size_t utf8ScalarBytes(std::string_view text) {
+    if (text.empty())
+        return 0;
+    size_t i = 0;
+    const auto c = static_cast<uint8_t>(text[i++]);
+    if (c < 128)
+        return 1;
+    unsigned count;
+    uint32_t value, minimum;
+    if (c >= 0xc2 && c <= 0xdf) {
+        count = 1;
+        value = c & 31;
+        minimum = 0x80;
+    } else if (c >= 0xe0 && c <= 0xef) {
+        count = 2;
+        value = c & 15;
+        minimum = 0x800;
+    } else if (c >= 0xf0 && c <= 0xf4) {
+        count = 3;
+        value = c & 7;
+        minimum = 0x10000;
+    } else
+        return 0;
+    if (count > text.size() - i)
+        return 0;
+    while (count--) {
+        const auto b = static_cast<uint8_t>(text[i++]);
+        if ((b & 0xc0) != 0x80)
+            return 0;
+        value = (value << 6) | (b & 63);
+    }
+    if (value < minimum || value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff))
+        return 0;
+    return i;
+}
 // Strict UTF-8, excluding embedded NUL; bounded by the caller.
 inline bool appText(std::string_view text) {
-    size_t i = 0;
-    while (i < text.size()) {
-        const auto c = static_cast<uint8_t>(text[i++]);
-        if (!c)
+    while (!text.empty()) {
+        const auto length = utf8ScalarBytes(text);
+        if (!length || !text.front())
             return false;
-        if (c < 128)
-            continue;
-        unsigned count;
-        uint32_t value, minimum;
-        if (c >= 0xc2 && c <= 0xdf) {
-            count = 1;
-            value = c & 31;
-            minimum = 0x80;
-        } else if (c >= 0xe0 && c <= 0xef) {
-            count = 2;
-            value = c & 15;
-            minimum = 0x800;
-        } else if (c >= 0xf0 && c <= 0xf4) {
-            count = 3;
-            value = c & 7;
-            minimum = 0x10000;
-        } else
-            return false;
-        if (count > text.size() - i)
-            return false;
-        while (count--) {
-            const auto b = static_cast<uint8_t>(text[i++]);
-            if ((b & 0xc0) != 0x80)
-                return false;
-            value = (value << 6) | (b & 63);
-        }
-        if (value < minimum || value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff))
-            return false;
+        text.remove_prefix(length);
     }
     return true;
 }
@@ -189,6 +198,7 @@ struct AppHost {
     void (*cancelInstance)(void *){};
     uint8_t outputs{}; // Declared narrow outputs: bit 0 beep, bit 1 temporary brightness.
     ExecutionKind kind{ExecutionKind::foreground};
+    bool utf8Cursor{};
     uint64_t (*microseconds)(void *){};
     uint32_t minTimerMs{1};
     Error (*ipc)(void *, const IpcRequest &, IpcReply &){};

@@ -9,7 +9,7 @@ inline constexpr uint64_t CapDeclarative = 1, CapResources = 2, CapPackages = 4,
                           CapUsb = 16, CapBle = 32;
 #ifdef FLINT_ENABLE_LUA
 inline constexpr uint64_t HostLogicCapabilities = CapLua | CapAppApi | CapTouchEvents |
-    CapInteractiveUi | CapTouchBounds | CapPreferenceEvents | sensors::Capability;
+    CapInteractiveUi | CapTouchBounds | CapPreferenceEvents | CapUtf8Cursor | sensors::Capability;
 #else
 inline constexpr uint64_t HostLogicCapabilities = 0;
 #endif
