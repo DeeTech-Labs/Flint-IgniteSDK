@@ -119,6 +119,9 @@ if(FLINT_PLATFORM_TESTS)
     add_test(NAME watch_only COMMAND ${Python3_EXECUTABLE} -B
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_watch_only.py $<TARGET_FILE:watch_only_tests>
         $<BOOL:${FLINT_ENABLE_LUA}>)
+    add_test(NAME safe_mode COMMAND ${Python3_EXECUTABLE} -B
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_watch_only.py $<TARGET_FILE:watch_only_tests>
+        $<BOOL:${FLINT_ENABLE_LUA}> --safe-mode)
     add_executable(flim_tests tests/flim.cpp)
     target_link_libraries(flim_tests PRIVATE flint_platform)
     add_test(NAME flim_decoder COMMAND flim_tests)

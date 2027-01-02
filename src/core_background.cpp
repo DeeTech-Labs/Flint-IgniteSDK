@@ -246,8 +246,8 @@ bool Core::autostartConfigured() const {
     });
 }
 void Core::backgroundBegin() {
-    if (!(platform_.capabilities & CapBackground) || !platform_.background.maxServices ||
-        background_)
+    if (platform_.safe_mode || !(platform_.capabilities & CapBackground) ||
+        !platform_.background.maxServices || background_)
         return;
     if (platform_.background.memoryBytes < sizeof(BackgroundState) ||
         platform_.background.maxServices > MaxBackgroundServices ||
@@ -264,6 +264,8 @@ void Core::backgroundBegin() {
         background_->slots[i].host = {this, {}, i, true, false};
 }
 Error Core::startService(std::string_view package, std::string_view component) {
+    if (platform_.safe_mode)
+        return Error::permission_denied;
     if (!(platform_.capabilities & CapBackground))
         return Error::not_supported;
     backgroundBegin();
@@ -975,10 +977,11 @@ Error Core::serviceControl(HostBinding &host, const ServiceRequest &request, Ser
 Error Core::handleBackground(Method method, Reader &input, Writer &output, const Session &) {
     if (!(platform_.capabilities & CapBackground))
         return Error::not_supported;
+    if (platform_.safe_mode && method != Method::services)
+        return Error::permission_denied;
     backgroundBegin();
-    if (!background_)
+    if (!background_ && !platform_.safe_mode)
         return Error::resource_exhausted;
-    auto &b = *background_;
     if (method == Method::services) {
         const auto offset = input.n(2), limit = input.n(1);
         if (!input.done() || !limit || limit > 8 || offset + limit > 65536)
@@ -1026,6 +1029,7 @@ Error Core::handleBackground(Method method, Reader &input, Writer &output, const
         output.data[pageHeader + 1] = uint8_t(more);
         return Error::ok;
     }
+    auto &b = *background_;
     const auto action = input.n(1);
     const auto package = input.text(64), component = input.text(64);
     if (!input.done() || action > 6 || !identifier(package) || !identifier(component))

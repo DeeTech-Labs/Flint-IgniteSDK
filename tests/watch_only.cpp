@@ -3,7 +3,7 @@
 using namespace clock_tests;
 
 int main(int argc, char **argv) {
-    CHECK(argc == 3);
+    CHECK(argc == 3 || (argc == 4 && std::string_view(argv[3]) == "--safe-mode"));
     const fs::path root = argv[1];
     const auto store = root / "store";
     const auto blocked = store / "settings.bin.tmp";
@@ -93,6 +93,128 @@ int main(int argc, char **argv) {
 #ifdef FLINT_ENABLE_LUA
     CHECK(core->runtime().scripted());
 #endif
+    if (argc == 4) {
+        CHECK(settings().at("safe_mode") == "0");
+        CHECK(role(Role::locale, "test.roles/locale") == Error::ok);
+        CHECK(role(Role::theme, "test.roles/theme") == Error::ok);
+        const auto stored = [&] { return readText((store / "settings.bin").string(), 8192); };
+        const auto saved = stored();
+        CHECK(!saved.empty());
+        CHECK(std::ofstream(store / "epoch") << Monday);
+        platform.safe_mode = platform.power_on = platform.read_only_factory = true;
+        boot();
+        const auto fits = [](std::string_view label, unsigned width) {
+            CHECK(FlintRender::textWidth(
+                      0, reinterpret_cast<const uint8_t *>(label.data()), label.size()) <= width);
+        };
+        const auto clock = [&](bool ru) {
+            CHECK(core->runtime().manifest().id == "system.clock");
+            const auto label = ru ? "Безопасный режим" : "Safe mode";
+            CHECK(screen().find(label) != std::string::npos);
+            CHECK(screen().find(ru ? "Время неточное" : "Time approximate") != std::string::npos);
+            fits(label, 238);
+            fits(ru ? "Баланс" : "Balance", 82);
+            FlintRender::Scene scene;
+            CHECK(core->scene(scene) == Error::ok && scene.ops[0].color == 0x1082);
+            std::vector<uint16_t> pixels(280 * 240);
+            FlintRender::Canvas canvas(pixels.data(), 280, 240);
+            core->paint(scene, canvas);
+            CHECK(clearSparkCorners(canvas, scene.ops[0].color));
+        };
+        clock(false);
+        CHECK(settings().at("safe_mode") == "1" && settings().at("role5") == "test.roles/locale");
+        Writer policy;
+        policy.text("safe_mode");
+        policy.text("0");
+        CHECK(request(Method::settings_set, policy) == Error::invalid_argument);
+        CHECK(role(Role::clock, "test.roles/face") == Error::permission_denied);
+        CHECK(role(Role::settings, "test.roles/prefs") == Error::permission_denied);
+        CHECK(role(Role::launcher, "") == Error::permission_denied);
+        CHECK(role(Role::theme, "test.roles/theme") == Error::permission_denied);
+        CHECK(role(Role::locale, "test.roles/locale") == Error::permission_denied);
+        CHECK(core->launch("system.watchfaces", "main") == Error::permission_denied);
+        CHECK(core->launch("system.launcher", "main") == Error::permission_denied);
+        Writer launch;
+        launch.text("test.roles");
+        launch.text("app");
+        CHECK(request(Method::launch, launch) == Error::permission_denied);
+        input(InputKind::touch_down, 150, 130);
+        now += 650;
+        core->tick();
+        input(InputKind::touch_up, 150, 130);
+        input(InputKind::touch_down, 275, 130);
+        input(InputKind::touch_up, 12, 130);
+        core->tick();
+        CHECK(!core->prewarmLauncherPreview() && !core->prewarmLauncherIcon());
+        clock(false);
+        CHECK(stored() == saved);
+        platform.safe_mode = platform.power_on = false;
+        boot();
+        CHECK(core->runtime().manifest().id == "test.roles" && settings().at("safe_mode") == "0");
+        CHECK(stored() == saved);
+
+        CHECK(profile("watch_only") == Error::ok);
+        const auto limited = stored();
+        platform.safe_mode = true;
+        boot();
+        clock(false);
+        input(InputKind::touch_down, 130, 10);
+        input(InputKind::touch_up, 130, 120);
+        core->tick();
+        CHECK(screen().find("Balance") != std::string::npos);
+#ifdef FLINT_ENABLE_LUA
+        tap(205, 195);
+        CHECK(core->runtime().manifest().id == "system.settings");
+        tap(30, 25);
+#else
+        tap(30, 25);
+#endif
+        clock(false);
+        CHECK(stored() == limited);
+        CHECK(role(Role::locale, "system.locale-ru/ru") == Error::ok);
+        clock(true);
+        input(InputKind::touch_down, 130, 10);
+        input(InputKind::touch_up, 130, 120);
+        core->tick();
+        CHECK(screen().find("Баланс") != std::string::npos);
+        tap(74, 78);
+        CHECK(settings().at("power_profile") == "balanced");
+        tap(30, 25);
+        clock(true);
+        Writer remove;
+        remove.text("test.roles");
+        session.authenticated = false;
+        CHECK(request(Method::remove, remove) == Error::permission_denied);
+        session.authenticated = true;
+        session.compatible = false;
+        CHECK(request(Method::remove, remove) == Error::incompatible_contract);
+        session.compatible = true;
+        CHECK(request(Method::remove, remove) == Error::ok);
+        CHECK(!settings().contains("role1") && settings().at("role5") == "system.locale-ru/ru");
+        platform.safe_mode = false;
+        boot();
+        CHECK(core->runtime().manifest().id == "system.clock");
+        CHECK(screen().find("Безопасный режим") == std::string::npos);
+        platform.safe_mode = true;
+        core.reset();
+        CHECK(fs::remove(store / "epoch"));
+        boot();
+        CHECK(screen().find("Безопасный режим") != std::string::npos);
+        CHECK(screen().find("Сверьте с Flare") != std::string::npos);
+        fits("Сверьте с Flare", 200);
+        CHECK(role(Role::locale, "system.locale/en") == Error::ok);
+        CHECK(screen().find("Sync time in Flare") != std::string::npos);
+        fits("Sync time in Flare", 200);
+        core.reset();
+        const auto blockedRoot = root / "file";
+        CHECK(std::ofstream(blockedRoot) << "busy");
+        Core unavailable(blockedRoot.string(), argv[2], platform);
+        CHECK(unavailable.begin() == Error::io_error);
+        CHECK(fs::remove(fs::path(argv[2]) / "clock.ignit"));
+        Core missing(store.string(), argv[2], platform);
+        CHECK(missing.begin() != Error::ok);
+        return 0;
+    }
     const auto saved = settings();
     CHECK(core->launch("test.roles", "app") == Error::ok);
     const auto active = core->runtime().generation();

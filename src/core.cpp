@@ -642,7 +642,7 @@ Error Core::showWatchOnlyClock(bool keepSettings) {
                     component.role == Role::clock && !component.logicSection;
             }))
         return Error::permission_denied;
-    if (keepSettings && platform_.system_ui) {
+    if ((keepSettings || platform_.safe_mode) && platform_.system_ui) {
         Installed status;
         const auto result = packages_.locate("system.status", status);
         if (result != Error::ok)
@@ -919,6 +919,8 @@ Error Core::removePackage(std::string_view id, bool recovering) {
 }
 void Core::refreshProviders(std::string_view id, PreparedInstall *prepared) {
     bindingsDirty_ = true;
+    if (platform_.safe_mode)
+        return; // A published update must not re-enable a saved user provider.
     for (const auto role : {Role::theme, Role::locale}) {
         const auto key = "role" + std::to_string(unsigned(role));
         const auto selected = settings_.find(key);
@@ -1161,6 +1163,15 @@ Error Core::begin() {
     if (std::any_of(
             alarms_.begin(), alarms_.end(), [](const auto &a) { return a.day || a.snoozeUtc; }))
         alarmNext_ = 0;
+    if (platform_.safe_mode) {
+        // Keep the persistent selections intact and avoid even a speculative launcher VM.
+        for (auto role : {Role::theme, Role::locale, Role::clock}) {
+            error = activateRole(role);
+            if (error != Error::ok)
+                return error;
+        }
+        return Error::ok;
+    }
     backgroundBegin();
     // Use the launcher's full pass to index factory providers before choosing the
     // initial roles. Configured services still share the first tick's catalog pass.
@@ -1226,7 +1237,8 @@ void Core::restoreForeground(const std::string &previous, const std::string &com
     events_.post({4, 0, runtime_.generation()});
 }
 Error Core::activateRole(Role role, std::string_view selection) {
-    if (powerPolicy().watchOnly && role != Role::theme && role != Role::locale) {
+    if ((platform_.safe_mode || powerPolicy().watchOnly) && role != Role::theme &&
+        role != Role::locale) {
         if (!selection.empty() || role == Role::launcher)
             return Error::permission_denied;
         if (role == Role::clock)
@@ -1239,6 +1251,15 @@ Error Core::activateRole(Role role, std::string_view selection) {
         auto i = settings_.find(key);
         if (i != settings_.end())
             selected = i->second;
+    }
+    if (platform_.safe_mode) {
+        // Only an explicit factory locale selection may replace a saved role.
+        const bool builtin = role == Role::locale &&
+            (selected == "system.locale-ru/ru" || selected == "system.locale/en");
+        if (!selection.empty() && !builtin)
+            return Error::permission_denied;
+        if (!builtin)
+            selected.clear();
     }
     auto *providerValues = role == Role::theme ? &theme_
         : role == Role::locale                 ? &locale_
@@ -1282,7 +1303,7 @@ Error Core::activateRole(Role role, std::string_view selection) {
                 const auto full = installed.manifest.id + "/" + component.id;
                 const bool choose = pass == 0 ? !selected.empty() && full == selected
                                               : installed.factory && component.role == role;
-                if (!choose ||
+                if (!choose || (platform_.safe_mode && !installed.factory) ||
                     (role == Role::clock &&
                         (component.role != role || component.type != Component::watchface)) ||
                     (installed.path == triedPath && component.id == triedComponent)) {
@@ -1327,7 +1348,7 @@ Error Core::activateRole(Role role, std::string_view selection) {
 }
 
 Error Core::launch(std::string_view id, std::string_view component) {
-    if (powerPolicy().watchOnly) {
+    if (platform_.safe_mode || powerPolicy().watchOnly) {
         if (id == "system.clock" && component == "main")
             return showWatchOnlyClock();
         if (id != "system.settings" || component != "main")
@@ -1343,7 +1364,7 @@ Error Core::launch(std::string_view id, std::string_view component) {
     auto error = packages_.locate(id, p, file, package);
     if (error != Error::ok)
         return error;
-    if (powerPolicy().watchOnly && !p.factory)
+    if ((platform_.safe_mode || powerPolicy().watchOnly) && !p.factory)
         return Error::permission_denied;
     if (id != "system.calendar" || runtime_.manifest().id != id)
         calendar_ = {};
@@ -1359,7 +1380,7 @@ Error Core::launch(std::string_view id, std::string_view component) {
         if (runtime_.state() == State::empty) {
             const auto failed = std::string(id) + "/" + std::string(component);
             const auto selected = settings_.find("role1");
-            if (selected != settings_.end() && selected->second == failed) {
+            if (!platform_.safe_mode && selected != settings_.end() && selected->second == failed) {
                 settings_.erase(selected);
                 persistSettings();
             }
@@ -1670,7 +1691,7 @@ bool Core::tick() {
             lastLogicPackage_ = packageId.data();
             lastLogicComponent_ = componentId.data();
             runtime_.stop();
-            if (selectedActive) {
+            if (!platform_.safe_mode && selectedActive) {
                 settings_.erase(selected);
                 persistSettings();
             }
@@ -1787,13 +1808,19 @@ void Core::fillBindings(Values &values, const Runtime &source, uint64_t epoch, b
             if (seconds)
                 std::snprintf(full, sizeof(full), "%.5s:%02u", time.c_str(), unsigned(epoch % 60));
             values.emplace("clock.seconds", seconds && !epoch ? "--:--:--" : full);
-            values.emplace(
-                "clock.date", epoch ? formattedDate(tm, settings_) : values.at("time.date"));
             const auto language = locale_.find("language_code");
             const bool ru = language != locale_.end() && language->second == "ru";
+            if (platform_.safe_mode)
+                values.emplace("clock.date", ru ? "Безопасный режим" : "Safe mode");
+            else
+                values.emplace(
+                    "clock.date", epoch ? formattedDate(tm, settings_) : values.at("time.date"));
             const bool approximate = epoch && !trustedTimeSet_ && !rtcBootAccepted_;
-            values.emplace(
-                "clock.warning", approximate ? (ru ? "Время неточное" : "Time approximate") : "");
+            if (platform_.safe_mode && !epoch)
+                values.emplace("clock.warning", ru ? "Сверьте с Flare" : "Sync time in Flare");
+            else
+                values.emplace("clock.warning",
+                    approximate ? (ru ? "Время неточное" : "Time approximate") : "");
         }
     }
     if (declares("system.info"))
@@ -1838,7 +1865,7 @@ static IconStyle iconStyle(const Values &theme) {
         appearance != theme.end() && appearance->second == "dark"};
 }
 bool Core::launcherIdle() const {
-    if (powerPolicy().watchOnly)
+    if (platform_.safe_mode || powerPolicy().watchOnly)
         return false;
     // Speculative work must not walk the catalog to fetch the restored page.
     const auto first = uint32_t(launcherPosition_.first);
@@ -1928,7 +1955,7 @@ Error Core::scene(FlintRender::Scene &scene) {
         const auto failure = error;
         runtime_.stop();
         const auto selected = settings_.find("role1");
-        if (selected != settings_.end() && selected->second == failed) {
+        if (!platform_.safe_mode && selected != settings_.end() && selected->second == failed) {
             settings_.erase(selected);
             persistSettings();
         }
@@ -2146,7 +2173,7 @@ void Core::advanceInstall() {
                 unlink((packages_.staging() + ".meta").c_str());
                 refreshProviders(installedId, install_.get());
             }
-            if (active && error == Error::ok && !powerPolicy().watchOnly) {
+            if (active && error == Error::ok && !platform_.safe_mode && !powerPolicy().watchOnly) {
                 const auto launchError = runtime_.launchPrepared(
                     *install_, component, platform_.memory, platform_.capabilities);
                 if (launchError != Error::ok) {
@@ -2688,6 +2715,7 @@ Frame Core::handle(const Frame &request, Session &session) {
                 for (const auto &preference : TimePreferences)
                     values.try_emplace(std::string(preference.key), preference.choices.front());
                 values["power_profile"] = powerPolicy().name;
+                values["safe_mode"] = platform_.safe_mode ? "1" : "0";
                 values["last_sync_utc"] = std::to_string(lastSyncUtc_);
                 values["time_source"] = timeSource();
                 values["brightness_supported"] = platform_.brightness_apply ? "1" : "0";
