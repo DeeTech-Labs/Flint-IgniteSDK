@@ -4,6 +4,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from PIL import Image, ImageChops
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from compile_ignite import compile_project
@@ -25,4 +27,21 @@ with tempfile.TemporaryDirectory(dir=ROOT / "temp") as directory:
     for version in (1, 2):
         project["version"] = version
         (root / f"{version}.ignit").write_bytes(compile_project(project, root))
+    for variant in ("stable", "beta", "wide", "short"):
+        package = "org.example.productivity.notebook." + variant
+        if variant == "wide":
+            package = "w" * 57 + ".stable"
+        if variant == "short":
+            package = "org." + "i" * 24
+        fixture = dict(project, id=package, components=[dict(app, id="lists")])
+        (root / f"{variant}.ignit").write_bytes(compile_project(fixture, root))
     subprocess.run([runner, directory, factory, previews], check=True, timeout=30)
+
+# Both apps have the same name, component, publisher and version.
+for locale in ("ru", "en"):
+    for page, top in (("card", 76), ("confirm", 57), ("result", 84)):
+        def rendered_id(variant):
+            with Image.open(Path(previews) / f"{locale}-{variant}-{page}.ppm") as image:
+                return image.crop((20, top, 260, top + 22))
+        assert ImageChops.difference(rendered_id("stable"), rendered_id("beta")).getbbox(), (
+            locale, page)

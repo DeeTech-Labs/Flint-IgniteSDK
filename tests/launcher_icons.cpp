@@ -421,7 +421,31 @@ int main(int argc, char **argv) {
         return std::string(reinterpret_cast<const char *>(after.data), after.used);
     };
     CHECK(text().find("Publisher") != std::string::npos);
-    CHECK(text().find(catalog[87]) != std::string::npos);
+    const auto showsTarget = [&](std::string_view target) {
+        const auto slash = target.find('/');
+        const auto id = target.substr(0, slash);
+        for (unsigned i = 0; i < after.count; ++i) {
+            const auto &op = after.ops[i];
+            if (op.kind != FlintRender::Text || op.y != 86)
+                continue;
+            const auto *data = after.data + op.offset;
+            const std::string_view shown(reinterpret_cast<const char *>(data), op.length);
+            if (FlintRender::textWidth(op.font, data, op.length) > op.w)
+                return false;
+            if (shown != id) {
+                // The 120 long fixture IDs differ in the first eight characters.
+                const auto marker = shown.find("…");
+                if (marker == std::string_view::npos || marker < 8 ||
+                    !id.starts_with(shown.substr(0, marker)) ||
+                    !id.ends_with(shown.substr(marker + std::string_view("…").size())))
+                    return false;
+            }
+            return text().find(std::string(shown) + std::string(target.substr(slash))) !=
+                std::string::npos;
+        }
+        return false;
+    };
+    CHECK(showsTarget(catalog[87]));
     CHECK(input(InputKind::touch_down, 0, 26, 105) && input(InputKind::touch_up, 0, 180, 105));
     CHECK(core.scene(after) == Error::ok && rows(after, 87) == 0);
     CHECK(hold(36) == 0);
@@ -472,7 +496,7 @@ int main(int argc, char **argv) {
     now += 600;
     CHECK(queue(InputKind::touch_up, 92));
     core.tick();
-    CHECK(core.scene(after) == Error::ok && text().find(catalog[1]) != std::string::npos);
+    CHECK(core.scene(after) == Error::ok && showsTarget(catalog[1]));
     CHECK(input(InputKind::touch_down, 0, 30, 26) && input(InputKind::touch_up, 0, 30, 26));
     // Moving across a row boundary and back by just one pixel cancels a hold.
     for (bool grouped : {false, true}) {

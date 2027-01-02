@@ -40,12 +40,12 @@ int main(int argc, char **argv) {
         post(InputKind::touch_down, y);
         post(InputKind::touch_up, y);
     };
-    const auto confirm = [&] {
+    const auto openCard = [&](std::string_view target) {
         r.launch("system.launcher");
         int index = 0;
         r.core->packages().visit([&](const Installed &p) {
             for (const auto &c : p.manifest.components) {
-                if (p.manifest.id == "demo.notes" && c.id == "lists")
+                if (p.manifest.id == target && c.id == "lists")
                     return false;
                 if (launcherApp(p, c))
                     ++index;
@@ -61,6 +61,9 @@ int main(int argc, char **argv) {
         r.input(InputKind::touch_down, 120, y);
         r.tick(600);
         r.input(InputKind::touch_up, 120, y);
+    };
+    const auto confirm = [&] {
+        openCard("demo.notes");
         present("/lists", "card");
         click(202);
         click(150); // Both taps in one batch must only open the question.
@@ -157,4 +160,56 @@ int main(int argc, char **argv) {
     r.boot(Monday, true, true, p);
     CHECK(!fs::exists(marker) && !fs::exists(ref));
     CHECK(r.core->runtime().manifest().id == "system.clock");
+
+    for (const bool ru : {false, true}) {
+        if (ru)
+            r.russian();
+        for (const std::string variant : {"stable", "beta", "wide", "short"}) {
+            auto &packages = r.core->packages();
+            fs::copy_file(root / (variant + ".ignit"), packages.staging());
+            std::string id;
+            CHECK(packages.commit(packages.staging(), id) == Error::ok);
+            const auto path = r.root / (id + ".ref");
+            const auto checkPage = [&](const char *page, int y) {
+                const auto name = (ru ? "ru-" : "en-") + variant + "-" + page;
+                present("Notebook", name.c_str());
+                FlintRender::Scene scene;
+                CHECK(r.core->scene(scene) == Error::ok);
+                for (unsigned i = 0; i < scene.count; ++i) {
+                    const auto &op = scene.ops[i];
+                    if (op.kind != FlintRender::Text || op.y != y)
+                        continue;
+                    const auto *data = scene.data + op.offset;
+                    const std::string_view shown(reinterpret_cast<const char *>(data), op.length);
+                    CHECK(FlintRender::textWidth(op.font, data, op.length) <= op.w);
+                    if (variant == "short")
+                        CHECK(shown == id);
+                    else {
+                        const auto marker = shown.find("…");
+                        CHECK(marker != std::string_view::npos && marker > 0);
+                        CHECK(id.starts_with(shown.substr(0, marker)));
+                        CHECK(id.ends_with(shown.substr(marker + std::string_view("…").size())));
+                        CHECK(shown.ends_with(variant == "beta" ? ".beta" : ".stable"));
+                    }
+                    return;
+                }
+                CHECK(false);
+            };
+            openCard(id);
+            checkPage("card", 76);
+            for (int y : {180, 181}) {
+                r.tap(120, y);
+                checkPage("confirm", 57);
+                r.tap(120, y);
+                checkPage("card", 76);
+                CHECK(fs::exists(path));
+            }
+            r.tap(120, 202);
+            checkPage("confirm", 57);
+            r.tap(120, 150);
+            checkPage("result", 84);
+            CHECK(!fs::exists(path));
+            r.tap(120, 200);
+        }
+    }
 }

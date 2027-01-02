@@ -76,6 +76,11 @@ If the name contains only spaces or unsupported characters, the label uses the p
 Two apps in one package share the publisher and version. The line starting with
 `/` identifies the selected component. Long labels end in an ellipsis.
 
+The card, confirmation and result show the full package ID when it fits.
+Long IDs use a middle ellipsis to keep the beginning and a suffix such as
+`.stable` or `.beta` visible. Cancel removal if those parts do not identify
+the package clearly. Core checks the full ID for each removal action.
+
 Swipe right or tap the back arrow to return to the same rows. Swipe up from the
 bottom edge to go Home. Scrolling, leaving the row or losing focus cancels the
 hold. Focus loss before the next Core tick also cancels a queued release.

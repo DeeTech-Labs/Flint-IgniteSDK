@@ -8,6 +8,32 @@ constexpr uint64_t QuickHoldMs = 2000;
 bool presentationButton(int x, int y) {
     return x >= 16 && x < 264 && y >= 180 && y < 234;
 }
+// Package IDs are validated ASCII. Keep the immutable target intact and only
+// abbreviate the displayed copy, reserving at least half the space for the suffix.
+std::string packageLabel(std::string_view id, int width) {
+    using namespace FlintRender;
+    if (textWidth(Body, reinterpret_cast<const uint8_t *>(id.data()), id.size()) <= width)
+        return std::string(id);
+
+    const int available = width - metrics(Body, U'…').advance;
+    int remaining = available;
+    size_t first = 0, last = id.size();
+    while (first < last) {
+        const int advance = metrics(Body, id[first]).advance;
+        if (remaining - advance < available / 2)
+            break;
+        remaining -= advance;
+        ++first;
+    }
+    while (last > first) {
+        const int advance = metrics(Body, id[last - 1]).advance;
+        if (advance > remaining)
+            break;
+        remaining -= advance;
+        --last;
+    }
+    return std::string(id.substr(0, first)).append("…").append(id.substr(last));
+}
 } // namespace
 Error Core::postInput(InputEvent event) {
     // A launch can precede input without an intervening tick or frame. Retire the old
@@ -322,7 +348,7 @@ Core::DetailAction Core::detailsHit(int x, int y) const {
     if (page == "remove-confirm") {
         if (y >= 132 && y < 176)
             return DetailAction::confirm;
-        if (y >= 182 && y < 228)
+        if (y >= 180 && y < 228)
             return DetailAction::cancel;
     }
     if (page == "remove-result" && y >= 176 && y < 226)
@@ -563,7 +589,8 @@ Error Core::detailsRender(FlintRender::Scene &scene) {
     const auto slash = d.row.target.find('/');
     const bool card = page == "details" || page == "removable";
     Values fields{{"details.name", launcherLabel(d.row, card ? 194 : 240)},
-        {"details.id", d.row.target.substr(0, slash)}};
+        {"details.id",
+            packageLabel(std::string_view(d.row.target).substr(0, slash), card ? 234 : 240)}};
     if (card) {
         fields["details.origin"] = d.factory ? (ru ? "Системное" : "System")
                                              : (ru ? "Пользовательское" : "User installed");
