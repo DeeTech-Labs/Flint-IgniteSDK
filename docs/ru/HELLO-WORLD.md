@@ -1,6 +1,8 @@
 # Hello World
 
-[Оглавление](README.md) · [English](../en/HELLO-WORLD.md) · [Исходник](../../examples/hello-world/project.json) · [Пакет](../../examples/hello-world/sample.ignit)
+[Оглавление](README.md) · [English](../en/HELLO-WORLD.md) · [Исходник](../../examples/hello-world/project.json)
+
+После сборки SDK пакет находится в `<build>/generated/examples/hello-world/sample.ignit`. При установке он копируется в `<prefix>/share/FlintIgniteSDK/examples/hello-world/sample.ignit`.
 
 Из каталога данных SDK соберите приложение и получите первый кадр через установленный CLI.
 
