@@ -212,7 +212,7 @@ bool Core::presentation(std::string_view id, std::string_view component) {
         return true;
     presentationPointer_ = -1;
     if (!presentation_ && runtime_.scripted())
-        runtime_.postInput({InputKind::touch_cancel, 0, runtime_.generation()});
+        runtime_.cancelTouches();
     Installed package;
     if (packages_.locate(id, package) != Error::ok || !package.factory)
         return false;

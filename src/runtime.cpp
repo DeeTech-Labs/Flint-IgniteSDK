@@ -1,3 +1,4 @@
+#include <bit>
 #include <charconv>
 #include <flint/registry.h>
 #include <flint/runtime.h>
@@ -261,6 +262,7 @@ Error Runtime::stop() {
     lua_.stop();
     nativeHeap_ = nativePeak_ = 0;
     inputHead_ = inputSize_ = 0;
+    heldPointers_ = pendingCancels_ = 0;
     watched_ = pendingChanges_ = 0;
     tickChanged_ = pendingVisual_ = false;
     loading_ = factoryLauncher_ = false;
@@ -298,6 +300,7 @@ Error Runtime::suspend() {
         }
     }
     inputHead_ = inputSize_ = 0;
+    heldPointers_ = pendingCancels_ = 0;
     watched_ = pendingChanges_ = 0;
     if (host_.cancelInstance)
         host_.cancelInstance(host_.context);
@@ -554,6 +557,22 @@ Error Runtime::queueInput(InputEvent event, MoveBounds moves) {
     ++inputSize_;
     return Error::ok;
 }
+void Runtime::cancelTouches() {
+    // Only cancel contacts already delivered to Lua. Drop queued gestures, including
+    // releases that could otherwise activate a control behind the modal screen.
+    pendingCancels_ |= heldPointers_;
+    heldPointers_ = 0;
+    size_t kept = 0;
+    for (size_t i = 0; i < inputSize_; ++i) {
+        const auto &entry = inputs_[(inputHead_ + i) % inputs_.size()];
+        if (entry.event.kind >= InputKind::touch_down && entry.event.kind <= InputKind::touch_cancel)
+            continue;
+        if (i != kept)
+            inputs_[(inputHead_ + kept) % inputs_.size()] = entry;
+        ++kept;
+    }
+    inputSize_ = kept;
+}
 Error Runtime::tick(uint64_t now) {
     tickChanged_ = false;
     if (state() != State::active || !scripted())
@@ -563,6 +582,18 @@ Error Runtime::tick(uint64_t now) {
         return started;
     bool changed = pendingVisual_;
     pendingVisual_ = false;
+    // Cancellations do not compete for queue slots or grant touch_up privileges.
+    while (pendingCancels_) {
+        const auto pointer = static_cast<uint8_t>(std::countr_zero(pendingCancels_));
+        pendingCancels_ &= pendingCancels_ - 1;
+        const InputEvent cancel{InputKind::touch_cancel, 0, generation_, 0, 0, pointer, now};
+        const auto error = lua_.event("touch_cancel", 0, &cancel);
+        if (error != Error::ok) {
+            stop();
+            return error;
+        }
+        changed |= lua_.visualChanged();
+    }
     while (inputSize_) {
         const auto [input, moves] = inputs_[inputHead_];
         inputHead_ = (inputHead_ + 1) % inputs_.size();
@@ -577,6 +608,12 @@ Error Runtime::tick(uint64_t now) {
             continue;
         Error error;
         if (component_.capabilities & CapAppApi) {
+            if (input.kind == InputKind::touch_down)
+                heldPointers_ |= 1u << input.pointer;
+            else if (input.kind == InputKind::touch_up || input.kind == InputKind::touch_cancel)
+                heldPointers_ &= ~(1u << input.pointer);
+            else if (input.kind == InputKind::focus_lost)
+                heldPointers_ = 0;
             inputDispatch_ = input.kind == InputKind::touch_up || input.kind == InputKind::release;
             error = lua_.event(inputName(input.kind), input.value, &input, &moves);
             inputDispatch_ = false;

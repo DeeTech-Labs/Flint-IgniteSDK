@@ -78,6 +78,8 @@ class Runtime {
     void notifyTimeChanged() {
         notifyChange(TimeSource);
     }
+    uint16_t heldPointers_{}, pendingCancels_{};
+    void cancelTouches();
     struct QueuedInput {
         InputEvent event;
         MoveBounds moves;
@@ -126,7 +128,8 @@ public:
     uint64_t nextWake() const {
         if (state() != State::active)
             return UINT64_MAX;
-        return inputSize_ || pendingVisual_ || pendingChanges_ ? 0 : lua_.nextWake();
+        return inputSize_ || pendingCancels_ || pendingVisual_ || pendingChanges_ ? 0
+                                                                                  : lua_.nextWake();
     }
     const LuaDiagnostic &diagnostic() const {
         return lua_.diagnostic();
