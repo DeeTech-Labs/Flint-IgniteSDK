@@ -67,8 +67,8 @@ static Bytes indexedPackage(const std::vector<std::pair<Section, Bytes>> &sectio
     std::copy(digest.begin(), digest.end(), package.data.begin() + 32);
     return package.data;
 }
-static Bytes componentPackage(
-    bool duplicateLogic = false, bool orphan = false, bool legacy = false) {
+static Bytes componentPackage(bool duplicateLogic = false, bool orphan = false, bool legacy = false,
+    uint64_t appCaps = 1 | CapLua | CapAppApi, uint64_t extraServiceCaps = 0) {
     Writer manifest;
     manifest.n(legacy ? 0x324d4c46 : 0x334d4c46);
     manifest.text("test.components");
@@ -94,10 +94,10 @@ static Bytes componentPackage(
             manifest.text("");
         }
     };
-    component("main", Component::app, 2, 3, {49152, 1024, 4096}, 1 | CapLua | CapAppApi,
+    component("main", Component::app, 2, 3, {49152, 1024, 4096}, appCaps,
         {"ui.render", "storage.private"});
     component("worker", Component::service, 0, duplicateLogic ? 3 : 4, {98304, 0, 12000},
-        CapBackground | CapLua | CapAppApi | sensors::Capability,
+        CapBackground | CapLua | CapAppApi | sensors::Capability | extraServiceCaps,
         {"app.background.execute", "sensors.temperature", "storage.private"});
     for (int i = 0; i < 4; ++i)
         manifest.n(0);
@@ -133,6 +133,18 @@ static void componentManifestContracts() {
     CHECK(validateApplication(package, manifest, {98304, 1024, 12000}, UINT64_MAX) ==
         Error::invalid_package);
 #endif
+    constexpr auto cursor = 1 | CapLua | CapAppApi | CapUtf8Cursor;
+    bytes = componentPackage(false, false, false, cursor);
+    CHECK(package.open({&bytes, uint32_t(bytes.size()), read}) == Error::ok);
+    CHECK(loadManifest(package, manifest) == Error::ok);
+    CHECK(validateApplication(package, manifest, {98304, 1024, 12000}, ~CapUtf8Cursor) ==
+        Error::not_supported);
+    for (auto invalid : {componentPackage(false, false, false, cursor & ~CapLua),
+             componentPackage(false, false, false, cursor & ~CapAppApi),
+             componentPackage(false, false, false, cursor, CapUtf8Cursor)}) {
+        CHECK(package.open({&invalid, uint32_t(invalid.size()), read}) == Error::ok);
+        CHECK(loadManifest(package, manifest) == Error::invalid_package);
+    }
     bytes = componentPackage(true);
     CHECK(package.open({&bytes, uint32_t(bytes.size()), read}) == Error::ok);
     CHECK(loadManifest(package, manifest) == Error::invalid_package);

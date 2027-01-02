@@ -1,5 +1,4 @@
 import json
-import struct
 import subprocess
 import sys
 import tempfile
@@ -9,7 +8,6 @@ ROOT = Path(__file__).resolve().parents[1]
 CHECK, RUN = sys.argv[1:]
 sys.path.insert(0, str(ROOT / "tools"))
 from compile_ignite import compile_project
-from build_package import HEADER, package_digest
 
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
@@ -52,23 +50,12 @@ with tempfile.TemporaryDirectory() as directory:
     """, encoding="utf-8")
     component.update(app_api=1, capabilities=65 | cursor)
     check(True)
-    valid = package.read_bytes()
     for lang in ("ru", "en"):
         subprocess.run([RUN, package, "1", "0", image, "--locale", lang],
                        check=True, timeout=5)
     component["type"] = "watchface"
     check(True)
     component["type"] = "app"
-    # Recompute the digest of the envelope so the manifest reader itself must reject missing bits.
-    mask = struct.pack("<Q", cursor | 193)
-    assert valid.count(mask) == 1
-    for bit in (64, 128):
-        data = bytearray(valid.replace(mask, struct.pack("<Q", (cursor | 193) ^ bit)))
-        data[HEADER.size - 32:HEADER.size] = package_digest(data)
-        package.write_bytes(data)
-        result = subprocess.run([CHECK, package], capture_output=True, text=True, timeout=5)
-        assert result.returncode == 1 and "invalid_package" in result.stderr, result
-
     service = dict(component, type="service", permissions=["app.background.execute"])
     del service["ui"]
     for bad in (dict(component, app_api=0), dict(component, capabilities=cursor | 1),
