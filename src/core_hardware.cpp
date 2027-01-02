@@ -187,8 +187,8 @@ Error Core::quickRender(FlintRender::Scene &scene) {
         settings_.contains("brightness_mode") && settings_.at("brightness_mode") == "automatic";
     const bool muted = settings_.contains("audio_muted") && settings_.at("audio_muted") == "1";
     const bool dragging = quick_.pressed == QuickAction::level;
-    const unsigned level =
-        dragging ? std::min<unsigned>(quick_.level, powerPolicy().brightnessCap) : brightness_;
+    const unsigned level = dragging ? quick_.level : brightness_;
+    const unsigned cap = powerPolicy().brightnessCap;
     const bool valid = platform_.brightness_apply && level >= 5 && level <= 100 &&
         (dragging || brightnessError_ == Error::ok);
     const bool ru = locale_.contains("language_code") && locale_.at("language_code") == "ru";
@@ -196,7 +196,8 @@ Error Core::quickRender(FlintRender::Scene &scene) {
     values["quick.title"] = quick_.error == Error::ok && brightnessError_ == Error::ok
         ? local("quick_title", ru ? "Быстрый доступ" : "Quick settings")
         : local("action_error", "Action failed");
-    values["quick.brightness"] = local("brightness", ru ? "Яркость" : "Brightness");
+    values["quick.brightness"] = cap < 100 ? (ru ? "До " : "Max ") + std::to_string(cap) + "%"
+                                           : local("brightness", ru ? "Яркость" : "Brightness");
     values["quick.level"] = valid ? std::to_string(level) + "%" : "—";
     values["quick.auto"] = quick_.automaticAvailable ? local("auto", ru ? "Авто" : "Auto") : "";
     values["quick.sound"] = !platform_.mute_apply ? local("no_audio", ru ? "Нет звука" : "No audio")
