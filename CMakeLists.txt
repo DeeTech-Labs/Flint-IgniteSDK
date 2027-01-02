@@ -434,6 +434,11 @@ if(FLINT_PLATFORM_TESTS AND FLINT_SDK_TOOLS AND FLINT_ENABLE_LUA)
 endif()
 
 if(FLINT_PLATFORM_TESTS AND FLINT_ENABLE_LUA)
+    add_executable(manual_clock_tests tests/manual_clock.cpp)
+    target_link_libraries(manual_clock_tests PRIVATE flint_platform)
+    add_test(NAME manual_clock COMMAND ${Python3_EXECUTABLE} -B
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_manual_clock.py $<TARGET_FILE:manual_clock_tests>
+        "${FLINT_FACTORY_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/manual-clock-previews")
     add_executable(launcher_remove_tests tests/launcher_remove.cpp)
     target_link_libraries(launcher_remove_tests PRIVATE flint_platform)
     add_test(NAME launcher_remove COMMAND ${Python3_EXECUTABLE} -B

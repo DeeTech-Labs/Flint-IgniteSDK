@@ -245,12 +245,118 @@ Error Core::utcOffset(int &offset) const {
     return Error::ok;
 }
 
-static bool calendarDay(uint32_t date) {
+static unsigned monthLength(unsigned year, unsigned month) {
     constexpr unsigned lengths[]{31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-    const auto year = date / 10000, month = date / 100 % 100, day = date % 100;
     const bool leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    return lengths[month - 1] + (month == 2 && leap);
+}
+void Core::beginManual() {
+    int offset{};
+    const auto epoch = now();
+    if (rtcState_ == 1 || utcOffset(offset) != Error::ok || epoch > LastUtc + 364 * 86400) {
+        closeQuick();
+        notice("action_error", "", "error_13");
+        return;
+    }
+    auto &c = quick_.clock;
+    c.offset = int16_t(offset);
+    c.initial = !epoch;
+    const auto hour = settings_.find("hour_format"), date = settings_.find("date_format");
+    c.twelve = hour != settings_.end() && hour->second == "12";
+    if (date != settings_.end())
+        c.format = date->second == "ymd" ? 2 : date->second == "mdy" ? 1 : 0;
+
+    // An unset clock starts from a labelled local draft, independent of the PC's time zone.
+    // Let a clock ticking past the final UTC minute be corrected, never silently clamp it.
+    // Use bounded arithmetic even with a 32-bit time_t. The draft is 2026-01-01 if unset.
+    const auto local = epoch ? int64_t(epoch) + offset * 60 : 1767225600;
+    unsigned minutes = uint32_t(local) / 60;
+    unsigned days = minutes / 1440;
+    auto &[year, month, day, hours, minute] = c.value;
+    year = 1970;
+    while (days >= 337 + monthLength(year, 2)) {
+        days -= 337 + monthLength(year, 2);
+        ++year;
+    }
+    month = 1;
+    while (days >= monthLength(year, month)) {
+        days -= monthLength(year, month);
+        ++month;
+    }
+    day = days + 1;
+    hours = minutes / 60 % 24;
+    minute = minutes % 60;
+}
+
+uint64_t Core::ManualClock::utc() const {
+    const auto &[year, month, day, hours, minute] = value;
+    // Only Gregorian years 2023..2100. Accumulate complete years and months before this day.
+    int days = day - 1;
+    for (unsigned y = 1970; y < year; ++y)
+        days += 337 + monthLength(y, 2);
+    for (unsigned m = 1; m < month; ++m)
+        days += monthLength(year, m);
+    const int64_t seconds = (int64_t(days) * 1440 + hours * 60 + minute - offset) * 60;
+    return uint64_t(seconds);
+}
+
+bool Core::ManualClock::canStep(bool plus) const {
+    if (field == QuickAction::period)
+        return true;
+    const auto i = unsigned(field) - unsigned(QuickAction::year);
+    constexpr unsigned minimum[]{2023, 1, 1, 0, 0};
+    const unsigned maximum[]{2100, 12, monthLength(value[0], value[1]), 23, 59};
+    return plus ? value[i] < maximum[i] : value[i] > minimum[i];
+}
+
+void Core::manualTick(QuickAction action) {
+    using Page = ManualClock::Page;
+    using A = QuickAction;
+    auto &c = quick_.clock;
+    if (action != A::none)
+        c.initial = false;
+    if (action >= A::year && action <= A::period)
+        c.field = action;
+    else if (action == A::minus || action == A::plus) {
+        auto &[year, month, day, hour, minute] = c.value;
+        if (c.field == A::period)
+            hour = (hour + 12) % 24;
+        else if (c.canStep(action == A::plus)) {
+            c.value[unsigned(c.field) - unsigned(A::year)] += action == A::plus ? 1 : -1;
+            day = std::min<unsigned>(day, monthLength(year, month));
+        }
+    } else if (action == A::review) {
+        c.page = c.page != Page::edit ? Page::edit
+            : validUtc(c.utc())       ? Page::confirm
+                                      : Page::range;
+    } else if (action == A::apply && c.confirming() && presentedAt_ != UINT64_MAX) {
+        // Caller identity was checked at entry. Recheck before the only durable action.
+        if (!runtime_.focused_ || !caller(foregroundBinding_).system || displayOff_) {
+            closeQuick();
+            return;
+        }
+        c.page = setUtc(c.utc(), TimeOrigin::manual) == Error::ok ? Page::waiting : Page::retry;
+    } else if (c.page != Page::waiting || rtcState_ == 1)
+        return;
+
+    if (c.page == Page::waiting && rtcState_ != 1) {
+        if (rtcState_ != 3) {
+            closeQuick();
+            return;
+        }
+        c.page = Page::partial;
+    }
+    if (c.confirming()) {
+        ++modalFrame_;
+        presentedAt_ = UINT64_MAX;
+    }
+    operationDirty_ = true;
+}
+
+static bool calendarDay(uint32_t date) {
+    const auto year = date / 10000, month = date / 100 % 100, day = date % 100;
     return year >= 1970 && year <= 2100 && month >= 1 && month <= 12 && day >= 1 &&
-        day <= lengths[month - 1] + (month == 2 && leap);
+        day <= monthLength(year, month);
 }
 
 static bool calendarTitle(std::string_view name) {
@@ -399,16 +505,18 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
             return Error::permission_denied;
         return calendarCall(read, request.substr(9), reply);
     }
-    if ((read && key == "brightness_supported") ||
+    const bool manual = service == AppService::system_action && value == "manual_time";
+    if (manual || (read && key == "brightness_supported") ||
         (service == AppService::system_action && value == "brightness")) {
         if (&host != &foregroundBinding_ || manifest.id != "system.settings" ||
             runtime_.component().id != "main" || runtime_.component().role != Role::settings ||
             !caller(host).system)
             return Error::permission_denied;
-        const bool available = platform_.system_ui && platform_.brightness_apply;
+        const bool available = platform_.system_ui && (manual || platform_.brightness_apply);
         if (read)
             return reply.assign(available ? "1" : "0");
-        if (!available || !caller(host).active || presentation_ || install_ || ringing_)
+        if (!available || !caller(host).active || presentation_ || install_ || ringing_ ||
+            (manual && displayOff_))
             return Error::invalid_state;
     }
     const bool timer = request.starts_with("timer.");
@@ -522,7 +630,8 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
                     return Error::invalid_argument;
             } else if (value != "ble_toggle" && value != "offset_up" && value != "offset_down" &&
                 value != "language" && value != "motion" && value != "seconds" &&
-                value != "screen_timeout" && value != "brightness" && !timePreference(value))
+                value != "screen_timeout" && value != "brightness" && !manual &&
+                !timePreference(value))
                 return Error::invalid_argument;
         } else if (key == "role") {
             if (value != "clock" && value != "launcher" && value != "settings")
@@ -531,14 +640,6 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
             if (key == "about") {
                 if (&host != &foregroundBinding_ || !runtime_.factoryLauncher_)
                     return Error::permission_denied;
-                // A later focus loss cancels this release even if focus returns in the
-                // same batch. A new release after focus returns sees only the remaining queue.
-                for (size_t i = 0; i < runtime_.inputSize_; ++i) {
-                    const auto &input =
-                        runtime_.inputs_[(runtime_.inputHead_ + i) % runtime_.inputs_.size()].event;
-                    if (input.kind == InputKind::focus_lost)
-                        return Error::ok;
-                }
                 details_.revision = packages_.revision();
             }
             const auto slash = value.find('/');
@@ -547,6 +648,14 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
                 return Error::invalid_argument;
         } else
             return Error::invalid_argument;
+        // A later focus loss cancels this release even if focus returns in the same batch.
+        if (manual || key == "about")
+            for (size_t i = 0; i < runtime_.inputSize_; ++i) {
+                const auto &input =
+                    runtime_.inputs_[(runtime_.inputHead_ + i) % runtime_.inputs_.size()].event;
+                if (input.kind == InputKind::focus_lost)
+                    return Error::ok;
+            }
         pendingUiAction_ = key;
         pendingUiValue_ = value;
         pendingUiGeneration_ = runtime_.generation();
@@ -793,7 +902,7 @@ bool Core::clockShowsSeconds() const {
     return it != settings_.end() && it->second == "1";
 }
 uint64_t Core::clockRedrawDeadline(uint64_t at, DisplayState display) const {
-    if (!epoch_ || at < base_ || brightnessEditorVisible())
+    if (!epoch_ || at < base_ || brightnessEditorVisible() || quick_.page == QuickAction::manual)
         return UINT64_MAX;
     if (display == DisplayState::off && !presentation_ && !chooser_ && !edge_ &&
         !navigationContact_ && !quick_.owner && runtime_.state() == State::active &&
@@ -835,6 +944,7 @@ uint64_t Core::nextWake(DisplayState display) const {
     return next;
 }
 void Core::publishProvider(Values &target, Values &&candidate) {
+    discardManual();
     if (quick_.page == QuickAction::brightness)
         cancelQuickContact();
     if (&target == &locale_) {
@@ -1447,8 +1557,9 @@ Error Core::activateRole(Role role, std::string_view selection) {
 }
 
 Error Core::launch(std::string_view id, std::string_view component) {
-    // Only the factory presentation supplies the selected component and its revision.
-    if (id == "system.launcher" && component != "main")
+    // Internal presentations require an active factory owner and a matching frame.
+    if ((id == "system.launcher" && component != "main") ||
+        (id == "system.status" && component == "manual_time"))
         return Error::permission_denied;
     if (platform_.safe_mode || powerPolicy().watchOnly) {
         if (id == "system.clock" && component == "main")
@@ -1677,6 +1788,8 @@ Error Core::setUtc(uint64_t epoch, TimeOrigin origin) {
     epoch_ = epoch;
     base_ = lastSave_ = at;
     timeOrigin_ = origin;
+    if (origin == TimeOrigin::companion)
+        discardManual();
     runtime_.notifyTimeChanged();
     alarmNext_ = 0;
     bindingsDirty_ = true;
@@ -1848,7 +1961,7 @@ bool Core::tick() {
     if (time != renderedTime_) {
         renderedTime_ = time;
         // The editor has no clock binding. Closing it already requests a fresh frame.
-        if (!brightnessEditorVisible())
+        if (!brightnessEditorVisible() && quick_.page != QuickAction::manual)
             events_.post({1, time, runtime_.generation()});
     }
     if (companion_.valid &&
@@ -2885,6 +2998,8 @@ Frame Core::handle(const Frame &request, Session &session) {
                 }
                 if (!formatChanged)
                     break;
+                if (key != "week_start")
+                    discardManual();
                 runtime_.notifyTimeChanged();
                 if (session.id && runtime_.manifest().id == "system.calendar") {
                     const auto &page = runtime_.component().id;
@@ -2938,8 +3053,10 @@ Frame Core::handle(const Frame &request, Session &session) {
             if (error != Error::ok)
                 settings_ = std::move(old);
             else {
-                if (offsetChanged)
+                if (offsetChanged) {
+                    discardManual();
                     runtime_.notifyTimeChanged();
+                }
                 alarmNext_ = 0;
                 bindingsDirty_ = true;
             }
