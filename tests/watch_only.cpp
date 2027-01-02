@@ -194,9 +194,19 @@ int main(int argc, char **argv) {
         core->tick();
         CHECK(screen().find("Balance") != std::string::npos);
 #ifdef FLINT_ENABLE_LUA
-        tap(205, 195);
-        CHECK(core->runtime().manifest().id == "system.settings");
-        back();
+        const auto safeSettings = [&](bool ru) {
+            const auto before = stored();
+            tap(205, 195);
+            CHECK(core->runtime().manifest().id == "system.settings");
+            CHECK(screen().find(ru ? "Экран" : "Display") != std::string::npos);
+            tap(120, ru ? 75 : 24);
+            CHECK(screen().find(ru ? "Формат" : "Screen timeout") != std::string::npos);
+            back();
+            CHECK(screen().find(ru ? "Экран" : "Display") != std::string::npos);
+            back();
+            CHECK(stored() == before);
+        };
+        safeSettings(false);
 #else
         tap(30, 25);
 #endif
@@ -238,6 +248,13 @@ int main(int argc, char **argv) {
         input(InputKind::touch_up, 130, 120);
         core->tick();
         CHECK(screen().find("Баланс") != std::string::npos);
+#ifdef FLINT_ENABLE_LUA
+        safeSettings(true);
+        clock(true);
+        input(InputKind::touch_down, 130, 10);
+        input(InputKind::touch_up, 130, 120);
+        core->tick();
+#endif
         tap(74, 78);
         CHECK(settings().at("power_profile") == "balanced");
         tap(30, 25);
