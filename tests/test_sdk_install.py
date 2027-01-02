@@ -6,6 +6,9 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+from PIL import Image, ImageChops
+
 from generated_paths import EXAMPLES_DIR, FACTORY_DIR, ROOT
 
 build = Path(sys.argv[1]).resolve()
@@ -125,6 +128,12 @@ with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
             assert result["lua_peak_bytes"] == 0
             assert result["pixel_hash"] == 100830582
             assert image.read_bytes().startswith(b"P6\n280 240\n255\n")
+            # Both guides use this installed PNG. Close the PPM before the next CLI run on Windows.
+            with Image.open(image) as frame, Image.open(data / "docs/en/hello-world.png") as guide:
+                assert guide.format == "PNG" and guide.size == frame.size == (280, 240)
+                assert guide.convert("RGBA").getchannel("A").getextrema() == (255, 255)
+                changed = ImageChops.difference(frame, guide.convert("RGB")).getbbox()
+                assert changed is None, f"Installed Hello World PNG differs from the CLI frame at {changed}"
         if name not in apps:
             continue
         scenario = source.parent / "scenario.json"
