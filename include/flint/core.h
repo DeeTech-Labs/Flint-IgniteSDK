@@ -278,6 +278,7 @@ class Core {
     struct PreviewTap {
         InputEvent down, up;
         MoveBounds bounds;
+        bool visitedTrack{};
     };
     struct LauncherPreview {
         FlintRender::Scene scene;
@@ -570,7 +571,7 @@ public:
     bool alarmRinging() const {
         return ringing_ != 0;
     }
-    // Owner thread. Consume an active-screen PWR click only for touch guard.
+    // Owner thread. Consume an active-screen PWR click to dismiss app details or unlock touch.
     // An off-screen click belongs to the display adapter and must wake the panel.
     bool consumePowerButton(DisplayState display);
     // Owner thread, after successful display shutdown only. Does not change app focus or lock.

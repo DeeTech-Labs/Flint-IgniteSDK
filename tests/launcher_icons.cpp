@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <flint/core.h>
 #include <fstream>
+#include <initializer_list>
 #include <iostream>
 #include <string_view>
 #include <vector>
@@ -192,73 +193,196 @@ static int checkActionFrames(Core &core, const std::filesystem::path &output) {
     return 0;
 }
 
-int main(int argc, char **argv) {
-    CHECK(argc == 4);
-    Platform platform;
-    platform.system_ui = true;
+struct LauncherChecks {
+    std::string store, factory, output;
     Platform::PairingPrompt prompt;
-    platform.pairing_prompt = [&] { return prompt; };
     uint64_t now = 1000;
-    platform.monotonic = [&] { return now; };
     bool reject = false;
     unsigned writes = 0, applied = 0;
-    platform.brightness_apply = [&](unsigned percent) {
+    Core core{store, factory, makePlatform()};
+    FlintRender::Scene before, after;
+    std::vector<std::string> catalog;
+    std::vector<uint16_t> full = std::vector<uint16_t>(280 * 240);
+    FlintRender::Canvas canvas{full.data(), 280, 240};
+
+    Platform makePlatform();
+    Error theme(const char *name);
+    bool input(InputKind kind, int value, int16_t x = 0, int16_t y = 0);
+    int hold(int16_t y);
+    std::string text() const;
+    int run(std::string_view scenario);
+    int indicator(bool visible);
+    int icons();
+    int details();
+};
+
+Platform LauncherChecks::makePlatform() {
+    Platform platform;
+    platform.system_ui = true;
+    platform.pairing_prompt = [this] { return prompt; };
+    platform.monotonic = [this] { return now; };
+    platform.brightness_apply = [this](unsigned percent) {
         ++writes;
         if (reject)
             return Error::io_error;
         applied = percent;
         return Error::ok;
     };
-    Core core(argv[1], argv[2], platform);
+    return platform;
+}
+
+static int rows(const FlintRender::Scene &scene, unsigned first) {
+    unsigned icons = 0, labels = 0;
+    for (unsigned i = 0; i < scene.count; ++i) {
+        const auto &op = scene.ops[i];
+        if (op.kind == FlintRender::CatalogIcon) {
+            CHECK(op.extra == first + icons + 1);
+            CHECK(op.x == 24 && op.y == 12 + int(icons) * 56 && op.w == 48 && op.h == 48);
+            ++icons;
+        } else if (op.kind == FlintRender::Text && op.length) {
+            CHECK(appText({reinterpret_cast<const char *>(scene.data + op.offset), op.length}));
+            const auto bounds = FlintRender::bounds(scene, op);
+            const int y = 8 + int(labels) * 56;
+            CHECK(bounds.x == 84 && bounds.w == 164 && !(op.extra & FlintRender::TextCentered));
+            CHECK(bounds.y >= y && bounds.y + bounds.h <= y + 56);
+            ++labels;
+        }
+    }
+    CHECK(icons == 4 && labels == 4);
+    return 0;
+}
+
+Error LauncherChecks::theme(const char *name) {
+    Session session{true, true, 1};
+    Writer request;
+    request.n(unsigned(Role::theme), 1);
+    request.text(std::string("test.theme-") + name + "/main");
+    const auto reply = core.handle({Method::role_set, 1, false, request.data}, session);
+    Reader reader{reply.payload};
+    return Error(reader.n(2));
+}
+
+bool LauncherChecks::input(InputKind kind, int value, int16_t x, int16_t y) {
+    now += 33;
+    const auto error = core.postInput({kind, value, core.runtime().generation(), x, y, 0, now});
+    core.tick();
+    return error == Error::ok && core.lastLogicError() == Error::ok;
+}
+
+int LauncherChecks::hold(int16_t y) {
+    CHECK(input(InputKind::touch_down, 0, 100, y));
+    CHECK(core.runtime().nextWake() == UINT64_MAX);
+    now += 567;
+    CHECK(input(InputKind::touch_up, 0, 100, y));
+    CHECK(core.scene(after) == Error::ok);
+    return 0;
+}
+
+std::string LauncherChecks::text() const {
+    return std::string(reinterpret_cast<const char *>(after.data), after.used);
+}
+
+int LauncherChecks::run(std::string_view scenario) {
     CHECK(core.begin() == Error::ok);
-    CHECK(checkActionFrames(
-              core, std::filesystem::path(argv[3]).parent_path() / "actions-previews") == 0);
-    const auto theme = [&](const char *name) {
-        Session session{true, true, 1};
-        Writer request;
-        request.n(unsigned(Role::theme), 1);
-        request.text(std::string("test.theme-") + name + "/main");
-        const auto reply = core.handle({Method::role_set, 1, false, request.data}, session);
-        Reader reader{reply.payload};
-        return Error(reader.n(2));
-    };
     CHECK(theme("dark") == Error::ok);
     CHECK(core.launch("system.launcher", "main") == Error::ok);
     core.tick();
-    FlintRender::Scene before;
     CHECK(core.scene(before) == Error::ok);
-    std::vector<std::string> catalog;
     core.packages().visit([&](const Installed &entry) {
         for (const auto &component : entry.manifest.components)
             if (launcherApp(entry, component))
                 catalog.push_back(entry.manifest.id + "/" + component.id);
         return true;
     });
+    CHECK(rows(before, 0) == 0);
+    if (scenario == "indicator-4" || scenario == "indicator-5")
+        return indicator(scenario == "indicator-5");
     CHECK(catalog.size() >= 120);
-    CHECK(checkLauncherBudget(core, catalog) == 0);
-    const auto rows = [](const FlintRender::Scene &scene, unsigned first) {
-        unsigned icons = 0, labels = 0;
-        for (unsigned i = 0; i < scene.count; ++i) {
-            const auto &op = scene.ops[i];
-            if (op.kind == FlintRender::CatalogIcon) {
-                CHECK(op.extra == first + icons + 1);
-                CHECK(op.x == 24 && op.y == 12 + int(icons) * 56 && op.w == 48 && op.h == 48);
-                ++icons;
-            } else if (op.kind == FlintRender::Text && op.length) {
-                CHECK(appText({reinterpret_cast<const char *>(scene.data + op.offset), op.length}));
-                const auto bounds = FlintRender::bounds(scene, op);
-                const int y = 8 + int(labels) * 56;
-                CHECK(bounds.x == 84 && bounds.w == 164 && !(op.extra & FlintRender::TextCentered));
-                CHECK(bounds.y >= y && bounds.y + bounds.h <= y + 56);
-                ++labels;
-            }
+    CHECK(scenario == "icons" || scenario == "details");
+    return scenario == "details" ? details() : icons();
+}
+
+int LauncherChecks::indicator(bool visible) {
+    CHECK(catalog.size() == (visible ? 5 : 4));
+    bool track = false;
+    for (unsigned i = 0; i < before.count; ++i) {
+        const auto &op = before.ops[i];
+        if (op.kind == FlintRender::Rounded && op.x == 269 && op.y == 43 && op.w == 3 &&
+            op.h == 154)
+            track = true;
+    }
+    CHECK(track == visible);
+    struct Point {
+        int16_t x, y;
+    };
+    const auto contact = [&](bool grouped, bool held, Point start,
+                             std::initializer_list<Point> moves, int expected) {
+        const auto generation = core.runtime().generation();
+        const auto send = [&](InputKind kind, Point point) {
+            if (core.postInput({kind, 0, generation, point.x, point.y, 0, now}) != Error::ok)
+                return false;
+            if (!grouped || kind == InputKind::touch_up)
+                core.tick();
+            return core.lastLogicError() == Error::ok;
+        };
+        now += 33;
+        const auto down = now;
+        CHECK(send(InputKind::touch_down, start));
+        for (const auto point : moves) {
+            now += 16;
+            CHECK(send(InputKind::touch_move, point));
         }
-        CHECK(icons == 4 && labels == 4);
+        now = down + (held ? 700 : 100);
+        CHECK(send(InputKind::touch_up, start));
+        CHECK(core.scene(after) == Error::ok);
+        if (expected < 0) {
+            CHECK(core.runtime().generation() == generation && rows(after, 0) == 0);
+        } else if (held) {
+            CHECK(text().find("Publisher") != std::string::npos);
+            CHECK(text().find(catalog[expected]) != std::string::npos);
+            CHECK(input(InputKind::touch_down, 0, 30, 26) && input(InputKind::touch_up, 0, 30, 26));
+        } else {
+            CHECK(core.runtime().manifest().id + "/" + core.runtime().component().id ==
+                catalog[expected]);
+            CHECK(core.launch("system.launcher", "main") == Error::ok);
+            core.tick();
+        }
+        CHECK(core.scene(after) == Error::ok && rows(after, 0) == 0);
         return 0;
     };
-    CHECK(rows(before, 0) == 0);
-    std::vector<uint16_t> full(280 * 240), partial(280 * 240);
-    FlintRender::Canvas canvas(full.data(), 280, 240);
+    int failures = 0;
+    for (bool grouped : {false, true}) {
+        for (bool held : {true, false}) {
+            std::cout << catalog.size() << " rows, " << (grouped ? "batch" : "individual")
+                      << (held ? " hold" : " tap") << '\n';
+            CHECK(contact(grouped, held, {268, 63}, {{268, 64}, {268, 63}}, -1) == 0);
+            CHECK(contact(grouped, held, {268, 42}, {{270, 43}, {268, 42}}, visible ? -1 : 0) == 0);
+            CHECK(contact(grouped, held, {268, 197}, {{270, 196}, {268, 197}}, visible ? -1 : 3) ==
+                0);
+            // The bounding box touches the track, but no sample actually does (#94).
+            failures +=
+                contact(grouped, held, {268, 42}, {{270, 42}, {268, 42}, {268, 44}, {268, 42}}, 0);
+            failures += contact(
+                grouped, held, {268, 197}, {{270, 197}, {268, 197}, {268, 196}, {268, 197}}, 3);
+        }
+    }
+    CHECK(input(InputKind::touch_down, 0, 270, 168));
+    CHECK(input(InputKind::touch_move, 0, 270, 112));
+    now += 100;
+    CHECK(input(InputKind::touch_up, 0, 270, 112));
+    for (int i = 0; i < 40; ++i) {
+        now += 24;
+        core.tick();
+    }
+    CHECK(core.lastLogicError() == Error::ok);
+    CHECK(core.scene(after) == Error::ok && rows(after, visible ? 1 : 0) == 0);
+    CHECK(failures == 0);
+    return 0;
+}
+
+int LauncherChecks::icons() {
+    CHECK(checkLauncherBudget(core, catalog) == 0);
+    std::vector<uint16_t> partial(280 * 240);
     core.paint(before, canvas);
     // Repainting a clip over real prior pixels must match the complete scene.
     partial = full;
@@ -318,14 +442,7 @@ int main(int argc, char **argv) {
         core.paint(next, canvas);
         before = next;
     }
-    const auto input = [&](InputKind kind, int value, int16_t x = 0, int16_t y = 0) {
-        now += 33;
-        const auto error = core.postInput({kind, value, core.runtime().generation(), x, y, 0, now});
-        core.tick();
-        return error == Error::ok && core.lastLogicError() == Error::ok;
-    };
     CHECK(input(InputKind::rotate, 90));
-    FlintRender::Scene after;
     CHECK(core.scene(after) == Error::ok && FlintRender::dirty(before, after).h > 0);
     // Keep the focused item visible with the smallest possible scroll.
     CHECK(rows(after, 87) == 0);
@@ -336,7 +453,7 @@ int main(int argc, char **argv) {
     CHECK(input(InputKind::rotate, 4));
     CHECK(core.scene(after) == Error::ok && rows(after, 87) == 0);
     core.paint(after, canvas);
-    std::ofstream image(argv[3], std::ios::binary);
+    std::ofstream image(output, std::ios::binary);
     image << "P6\n280 240\n255\n";
     for (auto c : full) {
         const char rgb[]{char((c >> 11) * 255 / 31), char(((c >> 5) & 63) * 255 / 63),
@@ -397,7 +514,7 @@ int main(int argc, char **argv) {
     CHECK(input(InputKind::rotate, -1) && activate(89, 87) == 0);
 
     // A new Core over the same storage must start at the beginning.
-    Core restarted(argv[1], argv[2], platform);
+    Core restarted(store, factory, core.platform());
     CHECK(restarted.begin() == Error::ok);
     CHECK(restarted.launch("system.launcher", "main") == Error::ok);
     CHECK(restarted.scene(after) == Error::ok && rows(after, 0) == 0);
@@ -412,19 +529,8 @@ int main(int argc, char **argv) {
     CHECK(core.runtime().manifest().id == "system.launcher");
     CHECK(core.scene(after) == Error::ok && rows(after, 0) == 0);
 
-    const auto hold = [&](int16_t y) {
-        CHECK(input(InputKind::touch_down, 0, 100, y));
-        CHECK(core.runtime().nextWake() == UINT64_MAX);
-        now += 567;
-        CHECK(input(InputKind::touch_up, 0, 100, y));
-        CHECK(core.scene(after) == Error::ok);
-        return 0;
-    };
     CHECK(input(InputKind::rotate, 90));
     CHECK(hold(36) == 0);
-    const auto text = [&] {
-        return std::string(reinterpret_cast<const char *>(after.data), after.used);
-    };
     CHECK(text().find("Publisher") != std::string::npos);
     const auto showsTarget = [&](std::string_view target) {
         const auto slash = target.find('/');
@@ -520,9 +626,17 @@ int main(int argc, char **argv) {
     const unsigned other = chooserIndex == 90 ? 91 : chooserIndex;
     CHECK(input(InputKind::rotate, int(other)));
     CHECK(activate(other, other > 3 ? other - 3 : 0) == 0);
+    std::cout << "120-app launcher: bounded cells, UTF-8 names, focus, return, preview and partial "
+                 "repaint passed\n";
+    return 0;
+}
+
+int LauncherChecks::details() {
+    CHECK(checkActionFrames(
+              core, std::filesystem::path(output).parent_path() / "actions-previews") == 0);
     // A temporary user package contains two list rows and a separate clock role.
     const auto installMixed = [&] {
-        std::filesystem::copy_file(std::filesystem::path(argv[1]).parent_path() / "mixed.ignit",
+        std::filesystem::copy_file(std::filesystem::path(store).parent_path() / "mixed.ignit",
             core.packages().staging(), std::filesystem::copy_options::overwrite_existing);
         std::string id;
         CHECK(core.packages().commit(core.packages().staging(), id) == Error::ok);
@@ -556,7 +670,7 @@ int main(int argc, char **argv) {
     const auto capture = [&](const char *suffix) {
         core.paint(after, canvas);
         core.notifyFramePresented(after);
-        std::ofstream file(std::string(argv[3]) + suffix, std::ios::binary);
+        std::ofstream file(output + suffix, std::ios::binary);
         file << "P6\n280 240\n255\n";
         for (int i = 0; i < 280 * 240; ++i) {
             const auto c = full[i];
@@ -603,8 +717,7 @@ int main(int argc, char **argv) {
         return input(InputKind::touch_down, 0, 120, atY) &&
             input(InputKind::touch_up, 0, 120, atY);
     };
-    const auto store = std::filesystem::path(argv[1]);
-    const auto ref = store / "sample.notes.ref";
+    const auto ref = std::filesystem::path(store) / "sample.notes.ref";
     CHECK(core.frameAcknowledgementPending());
     core.notifyFrameFailed();
     CHECK(!core.frameAcknowledgementPending() && core.nextWake() == now);
@@ -627,7 +740,7 @@ int main(int argc, char **argv) {
     CHECK(core.frameAcknowledgementPending());
     CHECK(tap(150) && std::filesystem::exists(ref));
     const auto oldConfirmation = after;
-    CHECK(capture("-confirm.ppm") == 0);
+    CHECK(capture("-confirm-first.ppm") == 0);
     CHECK(!core.frameAcknowledgementPending());
     CHECK(tap(202)); // Repeating the original tap cancels.
     CHECK(core.scene(after) == Error::ok && text().find("Издатель") != std::string::npos);
@@ -698,6 +811,12 @@ int main(int argc, char **argv) {
     CHECK(text().find("Системное") != std::string::npos);
     CHECK(input(InputKind::touch_down, 0, 120, 233) && input(InputKind::touch_up, 0, 120, 145));
     CHECK(core.runtime().component().role == Role::clock);
-    std::cout << "120-app launcher: bounded cells, UTF-8 names, focus, return, preview and partial "
-                 "repaint passed\n";
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    CHECK(argc == 5);
+    const std::string_view scenario = argv[4];
+    LauncherChecks checks{argv[1], argv[2], argv[3]};
+    return checks.run(scenario);
 }

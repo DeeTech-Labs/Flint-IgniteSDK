@@ -4,6 +4,10 @@
 namespace flint {
 namespace {
 constexpr int TapSlop = 8; // Same Manhattan distance as the built-in list controls.
+// Logical coordinates of the track in the factory launcher's four-row list.
+constexpr bool onLauncherTrack(int x, int y) {
+    return x >= 269 && x < 272 && y >= 43 && y < 197;
+}
 enum class FaceAction { none, back, previous, next, preview, stock, apply };
 FaceAction faceAction(int x, int y) {
     if (x < 0 || x >= 280 || y < 0 || y >= 240)
@@ -570,7 +574,9 @@ Error Core::edgeInput(InputEvent event) {
         else {
             event.at = at;
             // Replay the full excursion, including smaller moves across row edges.
-            edge.tap->bounds.include({int16_t(event.x - edge.origin), event.y});
+            const auto x = int16_t(event.x - edge.origin);
+            edge.tap->bounds.include({x, event.y});
+            edge.tap->visitedTrack |= onLauncherTrack(x, event.y);
             if (event.kind == InputKind::touch_move)
                 return Error::ok;
             edge.tap->up = event;
@@ -659,7 +665,8 @@ void Core::finishEdge(uint64_t at) {
     }
     // Only a complete tap on this preview may become a new launcher action.
     // Never forward an old release or leave a half contact in the input queue.
-    if (!tap || tap->up.kind != InputKind::touch_up)
+    if (!tap || tap->up.kind != InputKind::touch_up ||
+        (tap->visitedTrack && runtime_.factoryLauncher_ && launcherCount_ > 4))
         return;
     const auto post = [&](InputEvent event) {
         event.x -= origin;
@@ -854,8 +861,13 @@ Error Core::homeInput(InputEvent event) {
             if (runtime_.manifest().id == "system.launcher") {
                 const bool outside =
                     std::abs(event.x - contact.x) + std::abs(event.y - contact.y) > TapSlop;
-                if (event.kind == InputKind::touch_move)
-                    contact.moved |= outside;
+                if (event.kind == InputKind::touch_move) {
+                    // A row minus the visible track is not rectangular. Remember actual
+                    // track visits before the runtime combines moves into bounds.
+                    const bool onTrack = runtime_.factoryLauncher_ && launcherCount_ > 4 &&
+                        onLauncherTrack(event.x, event.y);
+                    contact.moved |= outside || onTrack;
+                }
                 if (event.kind == InputKind::touch_up && contact.moved && !outside)
                     event.kind = InputKind::touch_cancel;
             }

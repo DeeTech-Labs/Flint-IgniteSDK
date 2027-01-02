@@ -212,6 +212,12 @@ def main(argv=None):
     ignite_inspect.add_arguments(commands.add_parser(
         "inspect", help="show package contents and check declared budgets",
         description="Validate a package, list its sections and fail if any inclusive limit is exceeded."))
+    storage = commands.add_parser("storage", help="count logical file bytes in offline SDK storage")
+    storage.add_argument("--factory", type=Path, help="flat directory of factory packages")
+    storage.add_argument("--storage-root", type=Path, help="offline directory containing .ref files")
+    storage.add_argument("--validator", type=Path, default=cli.with_name(
+        "ignite-check.exe" if os.name == "nt" else "ignite-check"))
+    storage.add_argument("--json", action="store_true", help="print a machine-readable report")
     run = commands.add_parser("run", help="preview a declarative or Lua app or watchface as PPM")
     simulation_options(run, cli)
     run.add_argument("--image", type=Path, required=True)
@@ -228,6 +234,11 @@ def main(argv=None):
         command.add_argument("--output", type=Path, help="create a new JSON file instead of stdout")
     args = parser.parse_args(argv)
     try:
+        if args.command == "storage":
+            if not args.factory and not args.storage_root:
+                storage.error("provide --factory or --storage-root or both")
+            from ignite_storage import run as report_storage
+            return report_storage(args)
         if args.command == "inspect":
             return ignite_inspect.run(args)
         if args.command == "doctor":
