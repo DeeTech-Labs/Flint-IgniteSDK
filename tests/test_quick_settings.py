@@ -76,6 +76,18 @@ for folder in (output, output / "probe"):
     with Image.open(folder / "white.ppm") as white:
         assert white.getcolors() == [(280 * 240, (255, 255, 255))]
 for language in ("ru", "en"):
+    for state in ("Starting", "Advertising", "Connected", "Stopping", "Error", "Unavailable", "Off"):
+        frame = f"ble-{language}-{state}"
+        check_ink(output, frame, (155, 17, 267, 38), "muted", "background")
+        for folder in (output, output / "probe"):
+            with Image.open(folder / f"{frame}.ppm") as image:
+                # Include antialiasing when measuring the gap between Bluetooth and its value.
+                background = image.getpixel((0, 0))
+                columns = [x for x in range(58, 268)
+                           if any(image.getpixel((x, y)) != background for y in range(17, 38))]
+                title_end = max(x for x in columns if x < 155)
+                status_start = min(x for x in columns if x >= 155)
+                assert status_start - title_end - 1 >= 8, (frame, title_end, status_start)
     check_ink(output, "tools-" + language, (155, 17, 267, 38), "muted", "background")
     check_ink(output, "tools-" + language, (12, 56, 136, 216), "text", "surface")
     check_ink(output, "tools-" + language, (144, 56, 268, 216), "text", "surface")

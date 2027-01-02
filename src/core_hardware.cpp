@@ -190,6 +190,26 @@ void Core::systemTick(uint64_t at) {
             systemNext_ = std::min(systemNext_, at > UINT64_MAX - 1000 ? UINT64_MAX : at + 1000);
     }
 }
+static const char *bleLabel(BleLinkState state, bool ru) {
+    switch (state) {
+    case BleLinkState::unavailable:
+        return ru ? "Недоступен" : "Unavailable";
+    case BleLinkState::off:
+        return ru ? "Выкл." : "Off";
+    case BleLinkState::starting:
+        return ru ? "Запуск" : "Starting";
+    case BleLinkState::advertising:
+        return ru ? "В эфире" : "Advertising";
+    case BleLinkState::connected:
+        return ru ? "Есть связь" : "Connected";
+    case BleLinkState::stopping:
+        return ru ? "Остановка" : "Stopping";
+    case BleLinkState::error:
+        return ru ? "Ошибка" : "Error";
+    }
+    return ru ? "Недоступен" : "Unavailable";
+}
+
 Error Core::quickRender(FlintRender::Scene &scene) {
     const auto local = [&](const char *key, const char *fallback) {
         const auto it = locale_.find(key);
@@ -219,14 +239,21 @@ Error Core::quickRender(FlintRender::Scene &scene) {
         return Error::ok;
     }
     if (quick_.page == QuickAction::tools) {
-        const bool available =
-            (platform_.capabilities & CapBlePolicy) && platform_.ble_check && platform_.ble_apply;
         const bool enabled =
             settings_.contains("ble_enabled") && settings_.at("ble_enabled") == "1";
-        values["quick.ble"] = !available       ? (ru ? "Недоступен" : "Unavailable")
-            : lastBlePolicyError_ != Error::ok ? (ru ? "Ошибка" : "Error")
-            : enabled                          ? (ru ? "Вкл." : "On")
-                                               : (ru ? "Выкл." : "Off");
+        if (platform_.ble_link_state) {
+            // A failed startup check leaves the adapter off. Keep any live GAP state visible.
+            const bool failedStart = quick_.bleState == BleLinkState::off && enabled &&
+                lastBlePolicyError_ != Error::ok;
+            values["quick.ble"] = bleLabel(failedStart ? BleLinkState::error : quick_.bleState, ru);
+        } else {
+            const bool available = (platform_.capabilities & CapBlePolicy) && platform_.ble_check &&
+                platform_.ble_apply;
+            values["quick.ble"] = !available       ? (ru ? "Недоступен" : "Unavailable")
+                : lastBlePolicyError_ != Error::ok ? (ru ? "Ошибка" : "Error")
+                : enabled                          ? (ru ? "Вкл." : "On")
+                                                   : (ru ? "Выкл." : "Off");
+        }
         values["quick.light"] = ru ? "Фонарик" : "Flashlight";
         values["quick.lock"] = ru ? "Блокировка" : "Lock";
         values["quick.touch"] = ru ? "касаний" : "touch input";
