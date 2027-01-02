@@ -195,6 +195,15 @@ int main(int argc, char **argv) {
     platform.pairing_prompt = [&] { return prompt; };
     uint64_t now = 1000;
     platform.monotonic = [&] { return now; };
+    bool reject = false;
+    unsigned writes = 0, applied = 0;
+    platform.brightness_apply = [&](unsigned percent) {
+        ++writes;
+        if (reject)
+            return Error::io_error;
+        applied = percent;
+        return Error::ok;
+    };
     Core core(argv[1], argv[2], platform);
     CHECK(core.begin() == Error::ok);
     CHECK(checkActionFrames(
@@ -573,6 +582,41 @@ int main(int argc, char **argv) {
     CHECK(input(InputKind::touch_move, 0, 120, 176));
     CHECK(input(InputKind::touch_up, 0, 120, 175));
     CHECK(std::filesystem::exists(ref));
+    // A brightness change is harmless until the driver actually rejects it.
+    const auto level = [&](const char *value) {
+        Writer setting;
+        setting.text("brightness_manual");
+        setting.text(value);
+        const auto saved = core.handle({Method::settings_set, 1, false, setting.data}, session);
+        return Error(Reader{saved.payload}.n(2));
+    };
+    CHECK(level("80") == Error::ok);
+    core.tick();
+    CHECK(applied == 80 && core.scene(after) == Error::ok &&
+        text().find("Удалить пакет?") != std::string::npos);
+    now += 1000;
+    CHECK(input(InputKind::touch_down, 0, 120, 150));
+    CHECK(level("60") == Error::ok);
+    const auto attempts = writes;
+    reject = true;
+    CHECK(input(InputKind::touch_up, 0, 120, 150));
+    CHECK(writes == attempts + 1 && applied == 80);
+    CHECK(std::filesystem::exists(ref));
+    CHECK(!core.frameAcknowledgementPending() && core.scene(after) == Error::ok);
+    CHECK(text().find("Удалить пакет?") == std::string::npos);
+    CHECK(core.nextWake() == now + 1000);
+    now += 999;
+    CHECK(!core.tick() && writes == attempts + 1);
+    ++now;
+    CHECK(!core.tick() && writes == attempts + 2 && core.nextWake() == now + 1000);
+    reject = false;
+    now += 1000;
+    core.tick();
+    CHECK(applied == 60 && writes == attempts + 3 && std::filesystem::exists(ref));
+    CHECK(hold(y) == 0 && core.frameAcknowledgementPending());
+    core.notifyFramePresented(after);
+    CHECK(tap(202) && core.scene(after) == Error::ok && core.frameAcknowledgementPending());
+    core.notifyFramePresented(after);
     CHECK(tap(150) && !std::filesystem::exists(ref));
     CHECK(core.scene(after) == Error::ok && text().find("Пакет удалён") != std::string::npos);
     CHECK(capture("-removed.ppm") == 0);
