@@ -1388,7 +1388,9 @@ Error Core::activateRole(Role role, std::string_view selection) {
                 const auto full = installed.manifest.id + "/" + component.id;
                 const bool choose = pass == 0 ? !selected.empty() && full == selected
                                               : installed.factory && component.role == role;
-                if (!choose || full == "system.launcher/details" ||
+                if (!choose ||
+                    (installed.manifest.id == "system.launcher" &&
+                        component.type == Component::widget) ||
                     (platform_.safe_mode && !installed.factory) ||
                     (role == Role::clock &&
                         (component.role != role || component.type != Component::watchface)) ||
@@ -1430,7 +1432,7 @@ Error Core::activateRole(Role role, std::string_view selection) {
 
 Error Core::launch(std::string_view id, std::string_view component) {
     // Only the factory presentation supplies the selected component and its revision.
-    if (id == "system.launcher" && component == "details")
+    if (id == "system.launcher" && component != "main")
         return Error::permission_denied;
     if (platform_.safe_mode || powerPolicy().watchOnly) {
         if (id == "system.clock" && component == "main")
