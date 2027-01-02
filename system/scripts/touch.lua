@@ -6,7 +6,7 @@ local function clamp(x,a,b) return x<a and a or x>b and b or x end
 local p,v,target,limit=0,0,0,0
 local count=0
 local finger,x0,y0,origin,last_y,last_at,motion_at,axis
-local pressed,reduced,settling=-1,false,false
+local pressed,interval,settling=-1,0,false
 local draw,activate
 
 local function snap(value)
@@ -41,7 +41,10 @@ local function touch(kind,x,y,id,at)
         axis=0
         -- Catching a moving list stops it without opening the row under the finger.
         pressed=settling and -1 or hit(x,y)
-        reduced=ignite.read('system.settings.read','reduce_motion')=='1'
+        interval=0
+        if ignite.read('system.settings.read','motion_reduced')~=1 then
+            interval=ignite.read('system.settings.read','power_profile')=='performance' and 16 or 24
+        end
         settling=false
         v=0
         ignite.schedule(0)
@@ -54,7 +57,7 @@ local function touch(kind,x,y,id,at)
         end
         if axis==2 and limit>0 then
             p=origin-dy*1000
-            if reduced then p=clamp(p,0,limit)
+            if interval==0 then p=clamp(p,0,limit)
             elseif p<0 then p=p//5 elseif p>limit then p=limit+(p-limit)//5 end
             if at>last_at and y~=last_y then
                 v=(v+clamp((last_y-y)*1000000//(at-last_at),-1800000,1800000))//2
@@ -76,13 +79,13 @@ local function touch(kind,x,y,id,at)
         elseif axis==0 and index>=0 and index==hit(x,y) then
             draw()
             activate(index)
-        elseif reduced or limit==0 or axis~=2 then
+        elseif interval==0 or limit==0 or axis~=2 then
             seek(p)
         else
             if at-motion_at>80 then v=0 end
             target=snap(p+v*110//1000)
             settling=true
-            ignite.schedule(24)
+            ignite.schedule(interval)
             draw()
         end
     end

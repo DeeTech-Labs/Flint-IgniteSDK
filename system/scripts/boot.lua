@@ -1,5 +1,6 @@
 local elapsed=0
-local reduced=ignite.read('system.settings.read','reduce_motion')=='1'
+local reduced=ignite.read('system.settings.read','motion_reduced')==1
+local interval=ignite.read('system.settings.read','power_profile')=='performance' and 20 or 33
 -- Exact ease-out cubic Bezier (0.23,1,0.32,1), solved in fixed point.
 local function ease(t)
     local lo,hi=0,1000
@@ -21,7 +22,7 @@ return {
     ignite.set(ui.top,'x',126+shift)
     ignite.set(ui.middle,'y',72+shift)
     ignite.set(ui.brand,'y',171+shift//2)
-    ignite.schedule(t<1000 and 33 or 0)
+    ignite.schedule(t<1000 and interval or 0)
  end,
  event=function(kind) if kind=='touch_up' then ignite.action('role','clock') end end
 }

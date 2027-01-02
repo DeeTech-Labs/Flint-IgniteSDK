@@ -2,7 +2,7 @@
     "id": "system.boot",
     "name": "FlinT Startup",
     "publisher": "deetech",
-    "version": 3,
+    "version": 4,
     "components": [
         {
             "id": "main",
