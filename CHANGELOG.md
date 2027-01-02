@@ -72,6 +72,7 @@ The format follows Keep a Changelog.
 - Keep revocation denied in RAM if durable persistence fails, suppress pending readings after revoke, and distinguish saved output policy from failed hardware acknowledgement.
 
 ### Added
+- Foreground Lua apps can refresh the power profile and language without polling. After a successful read, Core sends one `preferences_changed` event per tick when a requested value changes.
 - Lua screens that read `time_source` receive one `time_changed` event for pending changes to UTC, offset or time preferences. Refresh on resume to subscribe again. Rebuild C++ consumers with the updated Runtime.
 - Lua apps and watch faces declaring `system.settings.read` can read `time_source` to distinguish approximate time after a restart from RTC or Companion time and detect an unset clock.
 - Add World Clock as an installable Ignite app with three saved UTC offsets, local day differences, 12/24-hour display and a warning for restored time.

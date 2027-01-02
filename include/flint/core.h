@@ -280,6 +280,7 @@ class Core {
     std::unique_ptr<PreparedLauncher> launcherPreview_;
     uint64_t previewAttempt_{UINT64_MAX};
     bool launcherIdle() const;
+    void publishProvider(Values &target, Values &&candidate);
     void invalidateLauncherPreview();
     void launchPreview(Installed &launcher, File &file, Package &package,
         Runtime::LauncherCode *prepare = nullptr);

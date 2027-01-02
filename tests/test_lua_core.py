@@ -62,6 +62,32 @@ end, update=function(dt)
 end}
 """, encoding="utf-8")
 
+    (root / "prefs.lua").write_text("""
+local trace = ''
+local function append(mark)
+    trace = trace .. mark
+    ignite.value('result', trace)
+end
+local function read()
+    local profile = ignite.read('system.settings.read','power_profile')
+    local code = ignite.read('system.locale.read','language_code')
+    return (profile or '-') .. '/' .. (code or '-')
+end
+ignite.schedule(0)
+ignite.value('result', read())
+return {update=function() end, event=function(kind,n)
+    if kind == 'preferences_changed' and n == 0 then append('[' .. read() .. ']')
+    elseif kind == 'resume' then append(read())
+    elseif kind == 'touch_down' then
+        ignite.read('system.settings.read','time_source')
+        ignite.timer(1,450,false)
+        append('D')
+    elseif kind == 'time_changed' then append('C')
+    elseif kind == 'touch_up' then append('U')
+    elseif kind == 'timer' then append('T') end
+end}
+""", encoding="utf-8")
+
     def component(name, path="time.lua", extra=()):
         return dict(id=name, type="app", app_api=1, capabilities=65,
                     permissions=["ui.render", "time.timer.create", *extra],
@@ -70,11 +96,16 @@ end}
                     logic=dict(language="lua", path=path))
 
     read = ["system.settings.read"]
+    locale = ["system.locale.read"]
+    both = component("both", "prefs.lua", [*read, *locale, "input.focused"])
+    both["capabilities"] |= 2048  # CapTouchEvents
     project = dict(id="test.time", publisher="tests", name="Time", version=1,
                    components=[component("watch", extra=read), component("denied"),
                                component("quiet", "quiet-time.lua", read),
                                component("hold", extra=[*read, "input.focused"]),
-                               component("budget", "budget.lua", read)])
+                               component("budget", "budget.lua", read),
+                               component("profile", "prefs.lua", read),
+                               component("language", "prefs.lua", locale), both])
     (root / "time.ignit").write_bytes(compile_project(project, root))
 
 

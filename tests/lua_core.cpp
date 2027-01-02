@@ -269,6 +269,75 @@ int main(int argc, char **argv) {
     core.tick();
     expect(std::to_string(unsigned(Error::quota_exceeded)));
 
+    const auto locale = [&](bool ru, Error error = Error::ok) {
+        Writer data;
+        data.n(uint8_t(Role::locale), 1);
+        data.text(ru ? "system.locale-ru/ru" : "system.locale/en");
+        send(Method::role_set, data, error);
+    };
+    locale(false);
+    launch("profile");
+    expect("balanced/-");
+    locale(true);
+    core.tick();
+    expect("balanced/-");
+    setting("power_profile", "night");
+    CHECK(core.runtime().nextWake() == 0);
+    core.tick();
+    expect("[night/-]");
+    launch("language");
+    expect("-/ru");
+    setting("power_profile", "balanced");
+    core.tick();
+    expect("-/ru");
+    locale(false);
+    core.tick();
+    expect("[-/en]");
+
+    launch("both");
+    expect("balanced/en");
+    locale(false);
+    setting("power_profile", "balanced");
+    setting("power_profile", "unknown", Error::invalid_argument);
+    CHECK(std::filesystem::create_directory(store / "settings.bin.tmp"));
+    locale(true, Error::io_error);
+    setting("power_profile", "night", Error::io_error);
+    CHECK(std::filesystem::remove(store / "settings.bin.tmp"));
+    CHECK(core.runtime().nextWake() == UINT64_MAX);
+    core.tick();
+    expect("balanced/en");
+
+    // Hold a touch across changes. Input precedes both events and the timer stays armed.
+    input(InputKind::touch_down);
+    setting("power_profile", "night");
+    setting("power_profile", "economy");
+    locale(true);
+    core.tick();
+    expect("D[economy/ru]");
+    CHECK(core.runtime().nextWake() == now + 450);
+    now += 450;
+    input(InputKind::touch_up);
+    setting("utc_offset", "135");
+    locale(false);
+    core.tick();
+    expect("D[economy/ru]UC[economy/en]T");
+    CHECK(core.runtime().nextWake() == UINT64_MAX);
+
+    setting("power_profile", "night");
+    CHECK(core.runtime().suspend() == Error::ok);
+    locale(true);
+    CHECK(core.runtime().resume() == Error::ok);
+    core.tick();
+    expect("D[economy/ru]UC[economy/en]Tnight/ru");
+    locale(false);
+    core.tick();
+    expect("D[economy/ru]UC[economy/en]Tnight/ru[night/en]");
+    locale(true);
+    launch("profile");
+    locale(false);
+    core.tick();
+    expect("night/-");
+
     std::cout << "Lua scheduler, suspend, input permission and factory recovery: "
                  "passed\n";
 }

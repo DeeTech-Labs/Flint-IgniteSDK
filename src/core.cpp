@@ -553,14 +553,15 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
         if (const auto *preference = timePreference(key))
             return reply.assign(preference->choices.front());
     }
-    if (service == AppService::settings && key == "time_source") {
-        const auto error = reply.assign(timeSource());
+    const auto observe = [&](Runtime::Watch watch, Error error) {
         if (error == Error::ok && &host == &foregroundBinding_)
-            runtime_.watchesTime_ = true;
+            runtime_.watched_ |= watch;
         return error;
-    }
+    };
+    if (service == AppService::settings && key == "time_source")
+        return observe(Runtime::TimeSource, reply.assign(timeSource()));
     if (service == AppService::settings && key == "power_profile")
-        return reply.assign(powerPolicy().name);
+        return observe(Runtime::PowerProfile, reply.assign(powerPolicy().name));
     if (service == AppService::settings && key == "motion_reduced") {
         reply.numeric = true;
         reply.number = reducedMotion() ? 1 : 0;
@@ -586,7 +587,12 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
     if (!values)
         return Error::not_supported;
     const auto found = values->find(key);
-    return found == values->end() ? Error::source_unavailable : reply.assign(found->second);
+    if (found == values->end())
+        return Error::source_unavailable;
+    const auto result = reply.assign(found->second);
+    return service == AppService::locale && key == "language_code"
+        ? observe(Runtime::LanguageCode, result)
+        : result;
 }
 static bool systemClock(const Runtime &source) {
     return source.component().type == Component::watchface &&
@@ -689,6 +695,7 @@ Error Core::setPowerProfile(std::string_view name) {
     }
     const bool leaving = powerPolicy().watchOnly;
     power_ = next;
+    runtime_.notifyChange(Runtime::PowerProfile);
     quickSettingChanged(QuickAction::economy, QuickAction::balanced);
     if (leaving || next->watchOnly) {
         startupGeneration_ = 0;
@@ -780,6 +787,20 @@ uint64_t Core::nextWake(DisplayState display) const {
     if (companion_.valid && companion_.at <= UINT64_MAX - 10000)
         next = std::min(next, companion_.at + 10000);
     return next;
+}
+void Core::publishProvider(Values &target, Values &&candidate) {
+    if (&target == &locale_) {
+        const auto language = [](const Values &values) -> std::optional<std::string_view> {
+            const auto it = values.find("language_code");
+            if (it == values.end())
+                return std::nullopt;
+            return it->second;
+        };
+        if (language(target) != language(candidate))
+            runtime_.notifyChange(Runtime::LanguageCode);
+    }
+    target = std::move(candidate);
+    invalidateLauncherPreview();
 }
 void Core::invalidateLauncherPreview() {
     // Launcher labels can be published by Lua at load time as well as bound at render time.
@@ -904,15 +925,15 @@ void Core::refreshProviders(std::string_view id, PreparedInstall *prepared) {
         }
         if (prepared) {
             bool loaded = false;
+            Values candidate;
             const auto componentId = std::string_view(selected->second).substr(id.size() + 1);
             for (const auto &component : prepared->manifest().components)
                 if (component.id == componentId) {
-                    auto &values = role == Role::theme ? theme_ : locale_;
-                    loaded = loadValues(prepared->package(), component, values) == Error::ok;
+                    loaded = loadValues(prepared->package(), component, candidate) == Error::ok;
                     break;
                 }
             if (loaded) {
-                invalidateLauncherPreview();
+                publishProvider(role == Role::theme ? theme_ : locale_, std::move(candidate));
                 continue;
             }
         }
@@ -1232,9 +1253,12 @@ Error Core::activateRole(Role role, std::string_view selection) {
                 [&](const auto &item) { return item.role == role; });
             triedPath = std::move(provider.path);
             triedComponent = component.id;
-            if (providerValues)
-                result = loadValues(package, component, *providerValues);
-            else {
+            if (providerValues) {
+                Values candidate;
+                result = loadValues(package, component, candidate);
+                if (result == Error::ok)
+                    publishProvider(*providerValues, std::move(candidate));
+            } else {
                 // The idle preview compiled this exact factory component. Always revalidate
                 // the package and create a fresh VM with the foreground host.
                 const bool prepared = role == Role::launcher && component.id == "main" &&
@@ -1246,11 +1270,8 @@ Error Core::activateRole(Role role, std::string_view selection) {
                     triedComponent, platform_.memory, platform_.capabilities,
                     prepared ? &launcherPreview_->code : nullptr, position);
             }
-            if (result == Error::ok) {
-                if (providerValues)
-                    invalidateLauncherPreview();
+            if (result == Error::ok)
                 return result;
-            }
         }
     }
     for (unsigned pass = selected.empty() ? 1u : 0u; pass < (selection.empty() ? 2u : 1u); ++pass) {
@@ -1289,10 +1310,8 @@ Error Core::activateRole(Role role, std::string_view selection) {
                             return false;
                         }
                     }
-                    if (providerValues) {
-                        *providerValues = std::move(candidate);
-                        invalidateLauncherPreview();
-                    }
+                    if (providerValues)
+                        publishProvider(*providerValues, std::move(candidate));
                     return false;
                 }
             }
@@ -2964,6 +2983,7 @@ Frame Core::handle(const Frame &request, Session &session) {
             }
             if (powerPolicy().watchOnly) {
                 power_ = &PowerProfiles.front();
+                runtime_.notifyChange(Runtime::PowerProfile);
                 systemNext_ = 0;
                 closeQuick();
             }
