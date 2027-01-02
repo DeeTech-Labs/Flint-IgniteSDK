@@ -11,6 +11,8 @@ jobs:
         lua: ["ON", "OFF"]
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         id: python
         with:
@@ -61,3 +63,15 @@ jobs:
           python -B tools/generate_registry.py --output build/generated/include
           python -B tools/build_system.py --output build/generated/factory --examples-output build/generated/examples
           git diff --exit-code -- include/flint/registry.h include/flint/services.h factory examples
+      - name: Check out the pull request base for example upgrades
+        if: github.event_name == 'pull_request' && runner.os == 'Linux' && matrix.lua == 'ON'
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: temp/example-base
+          persist-credentials: false
+      - name: Compare generated example packages with the pull request base
+        if: github.event_name == 'pull_request' && runner.os == 'Linux' && matrix.lua == 'ON'
+        run: |
+          python -B temp/example-base/tools/build_system.py --output build/base/factory --examples-output build/base/examples
+          TMPDIR="$PWD/temp" python -B tools/check_example_upgrades.py build/base/examples build/generated/examples --validator build/ignite-check
