@@ -132,7 +132,7 @@ local function highlight(down)
     if held == 6 then set(node+1,'color',down and 0xfffc or 0xfffd) end
 end
 
-local function event(kind,amount,x,y,id)
+local function event(kind,amount,x,y,id,at,minX,minY,maxX,maxY)
     if kind == 'time_changed' or kind == 'resume' then
         if not slot then refresh() end
     elseif kind == 'touch_down' and not pointer then
@@ -141,12 +141,14 @@ local function event(kind,amount,x,y,id)
         if held then highlight(true) end
         if slot and steps[held] then ignite.schedule(450) end
     elseif kind == 'focus_lost' or kind == 'suspend' or pointer == id and
-        (kind == 'touch_cancel' or kind == 'touch_up' or kind == 'touch_move' and held ~= hit(x,y)) then
+        (kind == 'touch_cancel' or kind == 'touch_up' or kind == 'touch_move' and
+        (not minX or held ~= hit(minX,minY) or held ~= hit(maxX,maxY))) then
         local i = held
         if i then highlight(false) end
         held,pointer = nil,nil
         if slot then ignite.schedule(0) end
-        if i and not repeated and kind == 'touch_up' and i == hit(x,y) then tap(i) end
+        if i and not repeated and kind == 'touch_up' and minX and
+            i == hit(minX,minY) and i == hit(maxX,maxY) then tap(i) end
     end
 end
 

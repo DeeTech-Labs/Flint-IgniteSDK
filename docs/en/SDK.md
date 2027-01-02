@@ -333,7 +333,11 @@ On Spark, Core reserves the bottom 28 px of an app for Home. The built-in Apps l
 
 Touch packages declare `app_api: 1`, `CapTouchEvents=2048` and `CapInteractiveUi=4096` alongside Lua/Declarative/AppApi (6337 combined). These are Runtime API capabilities, not a claim that the device has a physical touch sensor. Input requires `input.focused`, navigation `ui.navigation`, and catalogue access `packages.list`.
 
-`InputEvent` retains its leading `kind/value/generation` fields and adds logical `x/y`, `pointer` (0..15) and monotonic-ms `at`. New kinds are `touch_down`, `touch_move`, `touch_up`, `touch_cancel`. Coordinates are bounded to −320..640 for movement outside the viewport; stale generations are rejected. Consecutive moves for one pointer are coalesced, without replacing down/up/cancel. `event(kind, value, x, y, pointer, at)` avoids allocating a Lua table for each sample; older handlers ignore the extra arguments. Adapters use the Core clock and wake its owner after queuing input. No physical touch driver is added.
+`InputEvent` retains its leading `kind/value/generation` fields and adds logical `x/y`, `pointer` (0..15) and monotonic-ms `at`. New kinds are `touch_down`, `touch_move`, `touch_up`, `touch_cancel`. Coordinates are bounded to −320..640 for movement outside the viewport; stale generations are rejected. Consecutive moves for one pointer are coalesced, without replacing down/up/cancel. Lua receives logical coordinates, pointer ID and monotonic milliseconds through `event(kind, value, x, y, pointer, at)`.
+
+For `touch_move` and `touch_up` four more arguments, `minX, minY, maxX, maxY`, give the inclusive bounds of samples delivered together. The final sample supplies `x, y, at`. Processing the queue, switching pointers or receiving another event kind ends a move group. A tap in the Home band can defer short moves until release, so check the bounds on release too.
+
+For a rectangular button, cancel the press if either opposite corner of the reported bounds lies outside the button. Keep it cancelled until the next press. The bounds cover reported samples only. See the [World Clock handler](../../examples/world-clock/main.lua).
 
 - `ignite.read('packages.list', 'count')` returns the app count and error. `revision` detects catalogue changes.
 - `ignite.catalog(index)` returns `name, target, error`, with zero-based indices matching catalogue icons. Names fit the 164 px label in each row. Targets are validated `package/component` strings.

@@ -257,6 +257,8 @@ state before the click. If it returns `true`, run `tick()` and leave the screen
 on. The guard releases and the second page appears. After panel shutdown,
 pass `DisplayState::off`. The call returns `false` so the OS can wake the screen
 with the guard intact. Deliver `focus_lost` on focus loss to cancel a hold.
+If Companion replaces the clock, the previous guard stops consuming PWR
+immediately, even before the next tick.
 
 ### When an alert interrupts a gesture
 

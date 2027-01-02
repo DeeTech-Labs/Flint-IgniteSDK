@@ -10,6 +10,8 @@
 2. Use **−1 h**, **+1 h**, **−1 m** and **+1 m** to set an offset from UTC−12:00 through UTC+14:00. Hold a button to repeat.
 3. Tap **Save**. Tap a saved row to edit or remove it. The back arrow discards edits. If **Save failed** appears, wait a second and try again. The previous value stays saved.
 
+Slide off the button to cancel removal. The offset stays saved even if you move back and release over the button. Package version 2 requires the matching firmware with [touch bounds](LUA-API.md).
+
 The number beside an offset counts calendar days relative to the local watch date. For example, **+2** means the day after tomorrow and **−1** means yesterday. Matching dates have no marker. Offsets are fixed. Adjust them manually for seasonal changes.
 
 Dashes indicate missing time. **Check time** appears if Core restored a checkpoint or the app could not determine the source of the time. Sync the watch in Flare. Detecting the source and refreshing the list immediately after synchronization require a Core with [`time_source` and `time_changed`](LUA-API.md). Install the app and firmware from the same version set.

@@ -6,6 +6,16 @@
 namespace flint {
 inline constexpr uint32_t MaxLuaSourceBytes = 16 * 1024;
 inline constexpr uint64_t CapLua = 64;
+// Inclusive bounds of the samples delivered together for one pointer.
+struct MoveBounds {
+    int16_t minX{}, minY{}, maxX{}, maxY{};
+    void include(int16_t x, int16_t y) {
+        minX = std::min(minX, x);
+        minY = std::min(minY, y);
+        maxX = std::max(maxX, x);
+        maxY = std::max(maxY, y);
+    }
+};
 struct LuaValue {
     char key[33]{};
     int32_t value{};
@@ -49,7 +59,8 @@ public:
     void endTick();
     DispatchUsage usage() const;
     Error update(uint32_t elapsedMs, bool pressed);
-    Error event(std::string_view kind, int32_t value, const InputEvent *input = nullptr);
+    Error event(std::string_view kind, int32_t value, const InputEvent *input = nullptr,
+        const MoveBounds *moves = nullptr);
     Error sensorEvent(const sensors::Event &event);
     Error ipcEvent(const IpcEvent &event);
     Error tick(uint64_t now);

@@ -25,10 +25,7 @@ Service host operations также заблокированы при load/pause/
 ## Обработчики
 
 Lua chunk возвращает table обработчиков. UI обязан содержать `update(dt_ms, pressed)` (пустая функция допустима при schedule0);
-`event(kind, value, x, y, pointer, at)` необязателен. `event` получает focus/input/lifecycle события;
-`timer` приходит как `event('timer', id)`. При App API focused input поступает
-в event, а не как pressed в update. Последние четыре аргумента — скаляры координат/pointer/monotonic timestamp, а не input table. Touch cancellation описана в
-[SDK](SDK.md). Не храните handles после suspend/stop/update/перезапуска.
+Необязательный обработчик `event(kind, value, x, y, pointer, at)` получает ввод, смену фокуса и события жизненного цикла. При App API ввод получает `event`. Таймер вызывает `event('timer', id)`. Для `touch_move` и `touch_up` ещё четыре аргумента `minX, minY, maxX, maxY` описывают [границы переданных точек](SDK.md). Не храните handles после suspend/stop/update/перезапуска.
 
 Service: `event('start',0)`, `event('pause',reason)`, `event('resume',0)`,
 `event('stop',reason)`, timer, `sensor`, `message`, `state`, `persisted`, `policy`.

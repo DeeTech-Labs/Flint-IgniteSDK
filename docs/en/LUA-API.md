@@ -17,7 +17,7 @@ also reject load/pause/stop. Foreground schedule during load is supported; perfo
 work from active callbacks for portable behavior. Service work starts at `event('start',0)`.
 
 UI chunks must return `update(dt_ms,pressed)` (an empty function is valid with schedule0);
-optional `event(kind,value,x,y,pointer,at)` receives scalar coordinates/pointer/monotonic timestamp, not an input table. With App API,
+optional `event(kind,value,x,y,pointer,at)` receives logical coordinates, a pointer ID and monotonic time. For `touch_move` and `touch_up`, four additional arguments `minX,minY,maxX,maxY` give the [bounds of the reported points](SDK.md). With App API,
 focused input uses event. Timer delivery is `event('timer',id)`; [SDK](SDK.md) defines touch
 fields/cancellation. Service events are start/pause/resume/stop, timer, sensor and IPC;
 update runs only with schedule. Resume must recreate timers/subscriptions. Missed periods

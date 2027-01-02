@@ -74,7 +74,12 @@ class Runtime {
         if (watchesTime_ && state() == State::active)
             timeChanged_ = true;
     }
-    std::array<InputEvent, 16> inputs_{};
+    struct QueuedInput {
+        InputEvent event;
+        MoveBounds moves;
+    };
+    std::array<QueuedInput, 16> inputs_{};
+    Error queueInput(InputEvent event, MoveBounds moves);
     size_t inputHead_{}, inputSize_{};
     Error appCall(
         AppService service, std::string_view key, std::string_view value, AppReply &reply);

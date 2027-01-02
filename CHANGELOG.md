@@ -6,7 +6,9 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Let the OS handle PWR immediately after Companion replaces the clock, even before the next Core tick. The previous touch guard no longer consumes the button press.
 - Honor an active-screen PWR unlock when the display adapter reports focus loss before the next Core tick. Pairing and owner changes still take priority.
+- Cancel World Clock removal if the finger leaves the button and returns, including within one tick and in the Home band. Install World Clock v2 with its matching Core. Lua handlers receive sample bounds on move and release. Rebuild C++ consumers for the updated runtime queue.
 - Preview Lua watch faces and apps with `ignite run` without simulated presses by default. Use `--press-every 24` to restore the previous input schedule. Unsupported presses now report the component requirements.
 - Report a Core-only time update on platforms with a read-only RTC. An earlier RTC boot reading no longer counts as confirmation of a subsequent write.
 - Apply date, hour and week-start changes from Companion to the open Events screen. Unsaved titles and times stay in place, including while holding a time button. Rebuild Core and the factory calendar together.

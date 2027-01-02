@@ -252,6 +252,19 @@ static void tools(const fs::path &store, const char *factory, const fs::path &ou
     swipe(c, 210, 80, 60, 80);
     tap(c, 188, 130);
     CHECK(text(c) == locked);
+    // Companion can replace the clock before the same loop dispatches PWR.
+    const auto owner = c.runtime().consumerGeneration();
+    Writer selection;
+    selection.n(unsigned(Role::clock), 1);
+    selection.text("system.clock/main");
+    Session session{true, true, 7};
+    const auto reply = c.handle({Method::role_set, 1, false, selection.data}, session);
+    CHECK(Reader{reply.payload}.n(2) == 0);
+    CHECK(c.runtime().consumerGeneration() != owner);
+    CHECK(!c.consumePowerButton(DisplayState::active));
+    c.tick();
+    CHECK(text(c).find("Touch locked") == std::string::npos);
+    CHECK(text(c).find("Bluetooth") == std::string::npos);
     Core reboot(store.string(), factory, p);
     CHECK(reboot.begin() == Error::ok);
     reboot.tick();
