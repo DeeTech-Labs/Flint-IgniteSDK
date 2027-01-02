@@ -139,7 +139,10 @@ class Core {
     uint64_t rtcToken_{}, rtcDeadline_{}, rtcNext_{UINT64_MAX};
     Error rtcError_{Error::ok};
     uint8_t rtcState_{};
-    bool rtcBootAccepted_{}, trustedTimeSet_{};
+    bool rtcBootAccepted_{};
+    enum class TimeOrigin : uint8_t { companion, manual };
+    std::optional<TimeOrigin> timeOrigin_;
+    Error setUtc(uint64_t epoch, TimeOrigin origin);
     void systemTick(uint64_t at);
     void brightnessTick(uint64_t at);
     Error systemSetting(std::string_view key, std::string_view value, bool manual = false);

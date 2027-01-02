@@ -1660,11 +1660,44 @@ Error Core::receiveMetrics(Reader &in, const Session &session) {
     sampleAt_ = at;
     return Error::ok;
 }
+Error Core::setUtc(uint64_t epoch, TimeOrigin origin) {
+    if (!validUtc(epoch))
+        return Error::invalid_argument;
+    if (rtcState_ == 1)
+        return Error::invalid_state;
+    const auto at = platform_.monotonic();
+    const auto text = std::to_string(epoch);
+    if (!writeAtomic(packages_.root() + "/epoch",
+            {reinterpret_cast<const uint8_t *>(text.data()), text.size()})) {
+        ++epochWriteErrors_;
+        return Error::io_error;
+    }
+    ++epochWrites_;
+    epochFailures_ = 0;
+    epoch_ = epoch;
+    base_ = lastSave_ = at;
+    timeOrigin_ = origin;
+    runtime_.notifyTimeChanged();
+    alarmNext_ = 0;
+    bindingsDirty_ = true;
+    nextEpochSave_ = platform_.rtc_read || at > UINT64_MAX - 60000 ? UINT64_MAX : at + 60000;
+    if (platform_.rtc_set) {
+        rtcError_ = platform_.rtc_set(epoch, rtcToken_);
+        rtcState_ = rtcError_ == Error::ok ? 1 : 3;
+        rtcDeadline_ = at > UINT64_MAX - 5000 ? UINT64_MAX : at + 5000;
+        systemNext_ = 0;
+    } else {
+        // A boot reading from a read-only RTC does not confirm this write.
+        rtcState_ = 0;
+        rtcError_ = Error::ok;
+        confirmTimeSync();
+    }
+    return Error::ok;
+}
 const char *Core::timeSource() const {
-    return trustedTimeSet_ ? "companion"
-        : rtcBootAccepted_ ? "rtc"
-        : epoch_           ? "checkpoint"
-                           : "unset";
+    if (timeOrigin_)
+        return *timeOrigin_ == TimeOrigin::manual ? "manual" : "companion";
+    return rtcBootAccepted_ ? "rtc" : epoch_ ? "checkpoint" : "unset";
 }
 Error Core::loadLastSync() {
     lastSyncUtc_ = 0;
@@ -1689,7 +1722,9 @@ Error Core::loadLastSync() {
     return Error::ok;
 }
 void Core::confirmTimeSync() {
-    // Only one time_set can be pending. Use its UTC, not the later readback time.
+    // While an RTC write is pending, setUtc keeps its origin and requested UTC intact.
+    if (timeOrigin_ != TimeOrigin::companion)
+        return;
     if (lastSyncUtc_ == epoch_ && lastSyncStorage_ == Error::ok)
         return;
     lastSyncUtc_ = epoch_;
@@ -1728,7 +1763,7 @@ void Core::checkpointEpoch() {
         ++epochWriteErrors_;
         ++epochFailures_;
     }
-    // Three failures stop automatic writes until an explicit successful time_set or reboot.
+    // Three failures stop automatic writes until a successful explicit clock update or reboot.
     const uint64_t delay = uint64_t(60000)
         << std::min<uint32_t>(epochFailures_ ? epochFailures_ - 1 : 0, 2);
     nextEpochSave_ = epochFailures_ >= 3 || at > UINT64_MAX - delay ? UINT64_MAX : at + delay;
@@ -1920,7 +1955,7 @@ void Core::fillBindings(Values &values, const Runtime &source, uint64_t epoch, b
             else
                 values.emplace(
                     "clock.date", epoch ? formattedDate(tm, settings_) : values.at("time.date"));
-            const bool approximate = epoch && !trustedTimeSet_ && !rtcBootAccepted_;
+            const bool approximate = epoch && !timeOrigin_ && !rtcBootAccepted_;
             if (platform_.safe_mode && !epoch)
                 values.emplace("clock.warning", ru ? "Сверьте с Flare" : "Sync time in Flare");
             else
@@ -2765,48 +2800,8 @@ Frame Core::handle(const Frame &request, Session &session) {
             out.n(uint16_t(rtcError_), 2);
             break;
         case Method::time_set: {
-            auto epoch = in.n(8);
-            if (!in.done() || !validUtc(epoch)) {
-                fail(Error::invalid_argument);
-                break;
-            }
-            if (rtcState_ == 1) {
-                error = Error::invalid_state;
-                break;
-            }
-            auto previous = epoch_;
-            auto previousBase = base_;
-            epoch_ = epoch;
-            base_ = platform_.monotonic();
-            auto text = std::to_string(epoch);
-            if (!writeAtomic(packages_.root() + "/epoch",
-                    {reinterpret_cast<const uint8_t *>(text.data()), text.size()})) {
-                ++epochWriteErrors_;
-                epoch_ = previous;
-                base_ = previousBase;
-                fail(Error::io_error);
-            } else {
-                ++epochWrites_;
-                epochFailures_ = 0;
-                lastSave_ = base_;
-                trustedTimeSet_ = true;
-                runtime_.notifyTimeChanged();
-                alarmNext_ = 0;
-                bindingsDirty_ = true;
-                nextEpochSave_ =
-                    platform_.rtc_read || base_ > UINT64_MAX - 60000 ? UINT64_MAX : base_ + 60000;
-                if (platform_.rtc_set) {
-                    rtcError_ = platform_.rtc_set(epoch, rtcToken_);
-                    rtcState_ = rtcError_ == Error::ok ? 1 : 3;
-                    rtcDeadline_ = base_ > UINT64_MAX - 5000 ? UINT64_MAX : base_ + 5000;
-                    systemNext_ = 0;
-                } else {
-                    // A boot reading from a read-only RTC does not confirm this write.
-                    rtcState_ = 0;
-                    rtcError_ = Error::ok;
-                    confirmTimeSync();
-                }
-            }
+            const auto epoch = in.n(8);
+            error = in.done() ? setUtc(epoch, TimeOrigin::companion) : Error::invalid_argument;
             break;
         }
         case Method::role_set: {

@@ -88,7 +88,7 @@ Error Core::systemSetting(std::string_view key, std::string_view value, bool man
 }
 void Core::systemTick(uint64_t at) {
     systemNext_ = UINT64_MAX;
-    if (platform_.rtc_read && !rtcBootAccepted_ && !trustedTimeSet_) {
+    if (platform_.rtc_read && !rtcBootAccepted_ && !timeOrigin_) {
         uint64_t epoch{};
         if (platform_.rtc_read(epoch) == Error::ok && epoch >= 1700000000 &&
             epoch <= 4102444800ULL) {
