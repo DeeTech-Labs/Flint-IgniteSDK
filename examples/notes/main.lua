@@ -97,10 +97,10 @@ function tap(i)
         slot=rows[i]
         if notes[slot] then show(1) else draft={[0]=''} show(2) end
     elseif page==1 then
-        if i==13 then show(3) return end
         local s=notes[slot]
         draft={[0]=''}
-        -- Find each next letter by binary search in UTF-8 byte order.
+        -- Both actions require a complete, exact reconstruction. A failed
+        -- search (including incompatible collation) must never allow removal.
         while #draft<14 and draft[#draft]~=s do
             local a,b=1,#letters
             while a<b do
@@ -111,7 +111,7 @@ function tap(i)
             draft[i+1]=draft[i]..letters[a]
             draft[-i-1]=draft[-i]..(i==7 and '\n' or '')..letters[a]
         end
-        if draft[#draft]==s then show(2)
+        if draft[#draft]==s and draft[1]~=' ' then show(i==13 and 3 or 2)
         else put('title',ru and 'Сбой чтения' or 'Read failed') end
     elseif page==3 and i==13 then show(1)
     elseif i==14 then

@@ -11,6 +11,6 @@
 3. Tap **Save**. The top left arrow discards edits. Leaving the app discards the draft.
 4. Tap a row to read it. Tap **Edit** to append text or erase characters from the end. To remove a note, tap **Delete** on the left, check the text and confirm higher up on the right. Tapping the same spot on the left cancels removal.
 
-If **Save** changes to **Retry** or **Write failed** appears during removal, wait one second and try again. Ignite allows one successful write per second. The previous text stays saved until a write succeeds. A **Read failed** row is locked. Reopen Notes after storage recovers.
+If **Save** changes to **Retry** or **Write failed** appears during removal, wait one second and try again. Ignite allows one successful write per second. The previous text stays saved until a write succeeds. A **Read failed** note cannot be changed or deleted. This also applies if the text cannot be fully reconstructed with the Notes keyboard. Reopen Notes after storage recovers.
 
 Notes use local, unencrypted package storage. Uninstalling the package erases all notes.

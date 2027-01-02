@@ -298,5 +298,22 @@ int main(int argc, char **argv) {
         launch();
         row(0);
         r.frame(ru ? "АААААААААААААЁ" : "АААААААААААААA");
+        for (auto invalid : {"AAAAAAAAAAAAAAA", " A", "AB?", "ЁЖ!"}) {
+            AppReply ignored;
+            CHECK(privateStorage(r.root.string(), r.core->runtime().manifest(),
+                      AppService::storage_set, "n1", invalid, ignored) == Error::ok);
+            const auto malformed = contents(kv);
+            launch();
+            row(0);
+            r.tick(1000);
+            left();
+            confirm();
+            CHECK(contents(kv) == malformed);
+            r.frame(ru ? "Сбой чтения" : "Read failed");
+            right();
+            letter();
+            right();
+            CHECK(contents(kv) == malformed);
+        }
     }
 }
