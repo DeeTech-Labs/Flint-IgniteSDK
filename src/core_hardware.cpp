@@ -69,11 +69,20 @@ Error Core::systemSetting(std::string_view key, std::string_view value, bool man
             return muteError_;
         }
         bindingsDirty_ = true;
+        if (key == "brightness_fallback") {
+            // Editing the reserve must not reset a live ALS filter or a temporary override.
+            if (brightnessAutomatic()) {
+                if (brightnessEditorVisible())
+                    quickSettingChanged(QuickAction::level, QuickAction::automatic);
+                if (!displayOff_ && !luxValid_)
+                    systemNext_ = 0;
+            }
+            return Error::ok;
+        }
         brightnessUntil_ = 0;
         luxValid_ = false;
         systemNext_ = 0;
-        if (key == "brightness_manual" || key == "brightness_mode")
-            quickSettingChanged(QuickAction::level, QuickAction::automatic);
+        quickSettingChanged(QuickAction::level, QuickAction::automatic);
     }
     return error;
 }
@@ -155,9 +164,7 @@ void Core::brightnessTick(uint64_t at) {
         (at >= brightnessUntil_ || runtime_.consumerGeneration() != brightnessOwner_ ||
             authorizeApp("ui.brightness") != Error::ok))
         brightnessUntil_ = 0;
-    unsigned target = settingNumber(settings_, "brightness_manual", 100);
-    if (automatic)
-        target = settingNumber(settings_, "brightness_fallback", 50);
+    unsigned target = savedBrightness(automatic);
     // Manual mode pauses demand without making the pre-wake sample fresh.
     if (automatic && !displayOff_) {
         const auto reading = sensors_.inspect(lightSource_, mask, false, at);
@@ -291,8 +298,9 @@ bool Core::brightnessAutomatic() const {
     return mode != settings_.end() && mode->second == "automatic";
 }
 
-unsigned Core::manualBrightness() const {
-    return settingNumber(settings_, "brightness_manual", 100);
+unsigned Core::savedBrightness(bool automatic) const {
+    return automatic ? settingNumber(settings_, "brightness_fallback", 50)
+                     : settingNumber(settings_, "brightness_manual", 100);
 }
 
 std::string Core::brightnessNow() const {
@@ -323,7 +331,7 @@ Error Core::brightnessRender(FlintRender::Scene &scene) {
     const bool ru = locale_.contains("language_code") && locale_.at("language_code") == "ru";
     const bool automatic = brightnessAutomatic();
     const bool available = automatic || quick_.automaticAvailable;
-    const auto level = manualBrightness();
+    const auto level = savedBrightness(automatic);
     Values values;
     values["display.now"] = (ru ? "Сейчас " : "Current ") + brightnessNow();
     values["display.hint"] =
@@ -332,7 +340,8 @@ Error Core::brightnessRender(FlintRender::Scene &scene) {
     values["display.state"] = !available ? (ru ? "Нет" : "N/A")
         : automatic                      ? (ru ? "Вкл" : "On")
                                          : (ru ? "Выкл" : "Off");
-    values["display.manual"] = ru ? "Ручная яркость" : "Manual brightness";
+    values["display.manual"] = automatic ? (ru ? "Если нет показаний" : "Without sensor data")
+                                         : (ru ? "Ручная яркость" : "Manual brightness");
     values["display.level"] = std::to_string(level) + "%";
     const auto error = presentation_->render(values, scene);
     if (error != Error::ok)
@@ -342,11 +351,9 @@ Error Core::brightnessRender(FlintRender::Scene &scene) {
     constexpr uint16_t pressed = 0xfffa, muted = 0xfff9;
     if (!available)
         scene.ops[4].color = scene.ops[5].color = muted;
-    if (automatic)
-        scene.ops[7].color = scene.ops[8].color = muted;
-    if (automatic || level <= 5)
+    if (level <= 5)
         scene.ops[10].color = muted;
-    if (automatic || level >= 100)
+    if (level >= 100)
         scene.ops[12].color = muted;
     if (quick_.pressed == QuickAction::automatic)
         scene.ops[3].color = pressed;

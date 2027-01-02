@@ -929,10 +929,11 @@ Core::QuickAction Core::quickHit(int x, int y) const {
         const bool automatic = brightnessAutomatic();
         if (y >= 67 && y < 126 && (automatic || quick_.automaticAvailable))
             return QuickAction::automatic;
-        if (!automatic && y >= 166 && y < 226) {
-            if (x < 84 && manualBrightness() > 5)
+        if (y >= 166 && y < 226) {
+            const auto level = savedBrightness(automatic);
+            if (x < 84 && level > 5)
                 return QuickAction::darker;
-            if (x >= 196 && manualBrightness() < 100)
+            if (x >= 196 && level < 100)
                 return QuickAction::brighter;
         }
         return QuickAction::none;
@@ -1153,9 +1154,11 @@ void Core::quickTick() {
         closeQuick();
         activateRole(Role::clock);
     } else if (action == QuickAction::brighter || action == QuickAction::darker) {
-        const int level = int(manualBrightness()) + (action == QuickAction::brighter ? 5 : -5);
-        quick_.error =
-            systemSetting("brightness_manual", std::to_string(std::clamp(level, 5, 100)));
+        const bool automatic = brightnessAutomatic();
+        const int level =
+            int(savedBrightness(automatic)) + (action == QuickAction::brighter ? 5 : -5);
+        quick_.error = systemSetting(automatic ? "brightness_fallback" : "brightness_manual",
+            std::to_string(std::clamp(level, 5, 100)));
     } else if (action == QuickAction::close) {
         closeQuick();
     } else if (action == QuickAction::balanced || action == QuickAction::economy) {

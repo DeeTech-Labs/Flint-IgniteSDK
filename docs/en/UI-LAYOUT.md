@@ -154,14 +154,20 @@ level within the new limit.
 
 - Tap − or + to adjust by five percentage points within 5–100%.
   The watch saves once on release. Holding a button does not repeat the action.
-- Turn on Auto brightness to use the ambient light sensor. Manual controls
-  become inactive. Without a sensor you can still turn automatic mode off.
-  After wake, the watch waits up to one second for a fresh reading.
-  If none arrives, it shows Fallback until the next valid sample.
+- Turn on Auto brightness to use the ambient light sensor. The − and +
+  buttons under **Without sensor data** now set the fallback brightness
+  (50% by default). The watch keeps your manual level separately.
+  You can still turn automatic mode off if the sensor disappears.
+- After wake, the watch waits up to one second for a fresh reading.
+  If none arrives, it shows **Fallback** and gradually adjusts brightness
+  within the profile limit. For example, Night caps a 55% fallback at 10%.
+  Automatic adjustment resumes with the next valid reading.
 - If saving fails, the previous value stays in effect. A dash replaces the
   current level if the driver fails to confirm brightness.
 - Swipe right to return to Display. Swipe up from the bottom edge for the
   watch face.
+
+![Night limits the 55% fallback to an actual brightness of 10%](brightness-fallback.png)
 
 ### Spark power profiles
 
@@ -372,7 +378,7 @@ wake. Use `DisplayState::active` when waiting to show a requested frame,
 even if the backlight is still hidden.
 
 **OS adapter.** Rebuild C++ consumers with the updated `Platform` and factory
-`system.status` v9. The optional `Platform::ble_link_state` callback returns a
+`system.status` v10. The optional `Platform::ble_link_state` callback returns a
 cached `flint::BleLinkState` GAP snapshot without I/O or side effects. While the
 tools page is visible, Core reads it on the next existing tick. A change updates
 the label without interrupting a touch or scheduling periodic wakeups.
