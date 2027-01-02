@@ -95,7 +95,7 @@ with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
         assert (data / "factory" / name).read_bytes() == (FACTORY_DIR / name).read_bytes()
     examples = data / "examples"
     assert (data / "docs/spark-ui.png").is_file()
-    apps = ("calculator", "calendar", "stopwatch", "timer", "world-clock", "device-info")
+    apps = ("calculator", "calendar", "stopwatch", "timer", "world-clock", "device-info", "multi-screen")
     for language in ("en", "ru"):
         for guide in (*apps, "watchfaces", "ui-layout", "alarms", "system-timer", "system-calendar"):
             page = data / "docs" / language / (guide.upper() + ".md")

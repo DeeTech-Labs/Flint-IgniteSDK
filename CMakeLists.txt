@@ -365,7 +365,7 @@ install(DIRECTORY examples/text-layout examples/thermometer-service
 set(_spark_faces face-dashboard face-dusk face-ember face-essential
     face-midnight face-mono face-pulse face-terminal)
 set(_spark_scripted_faces face-classic face-orbit)
-set(_spark_apps calculator calendar stopwatch timer world-clock device-info)
+set(_spark_apps calculator calendar stopwatch timer world-clock device-info multi-screen)
 set(_spark_examples "${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/examples")
 foreach(_example IN LISTS _spark_faces _spark_scripted_faces _spark_apps)
     install(DIRECTORY "examples/${_example}" DESTINATION "${_spark_examples}"
@@ -411,6 +411,12 @@ if(FLINT_PLATFORM_TESTS AND FLINT_SDK_TOOLS AND FLINT_ENABLE_LUA)
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_world_clock.py $<TARGET_FILE:world_clock_tests>
         "${FLINT_FACTORY_DIR}" "${FLINT_EXAMPLES_DIR}/world-clock/sample.ignit"
         "${CMAKE_CURRENT_BINARY_DIR}/world-clock-previews")
+    add_executable(multi_screen_tests tests/multi_screen.cpp)
+    target_link_libraries(multi_screen_tests PRIVATE flint_platform)
+    add_test(NAME multi_screen COMMAND ${Python3_EXECUTABLE} -B
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_multi_screen.py $<TARGET_FILE:multi_screen_tests>
+        "${FLINT_FACTORY_DIR}" "${FLINT_EXAMPLES_DIR}/multi-screen/sample.ignit"
+        "${CMAKE_CURRENT_BINARY_DIR}/multi-screen-previews" $<TARGET_FILE:ignite-run>)
     add_executable(device_info_tests tests/device_info.cpp)
     target_link_libraries(device_info_tests PRIVATE flint_platform)
     add_test(NAME device_info COMMAND ${Python3_EXECUTABLE} -B

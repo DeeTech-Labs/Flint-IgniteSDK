@@ -85,6 +85,7 @@ The format follows Keep a Changelog.
 - Keep revocation denied in RAM if durable persistence fails, suppress pending readings after revoke, and distinguish saved output policy from failed hardware acknowledgement.
 
 ### Added
+- Add [Ignite Steps](docs/en/MULTI-SCREEN.md), a bilingual Lua example with list and detail screens, touch cancellation and a runnable navigation scenario.
 - Open Brightness under [Settings → Display](docs/en/UI-LAYOUT.md) on Spark. Settings v11 and Status v9 show the applied brightness, saved manual level and profile limit separately. Adjust by five percentage points or use automatic brightness with a light sensor. After wake, Settings shows Fallback if no fresh reading arrives within one second.
 - Check [example upgrades](docs/en/SDK.md#example-upgrades) against the pull request base in Linux CI. Changed package bytes require a higher version for the same ID and publisher, even after a directory rename.
 - Add [session safe mode](docs/en/COMPANION.md#safe-mode-for-one-session) via `Platform::safe_mode`. Boot with the factory clock and Settings, skip custom roles and services, and keep Companion package removal available. `settings_get` reports the mode. Rebuild C++ consumers for the new Platform field.

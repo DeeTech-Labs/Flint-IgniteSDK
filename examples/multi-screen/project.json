@@ -1,0 +1,55 @@
+{
+    "id": "example.multi-screen",
+    "name": "Ignite Steps",
+    "publisher": "deetech",
+    "version": 1,
+    "components": [
+        {
+            "id": "main",
+            "type": "app",
+            "app_api": 1,
+            "capabilities": 202947,
+            "budget": {
+                "internal": 49152,
+                "external": 0,
+                "instructions": 4096
+            },
+            "permissions": [
+                "ui.render",
+                "ui.navigation",
+                "input.focused",
+                "system.locale.read",
+                "time.timer.create"
+            ],
+            "logic": {
+                "language": "lua",
+                "path": "main.lua"
+            },
+            "ui": [
+                {"kind": "rect", "x": 0, "y": 0, "w": 280, "h": 240, "color": "theme.background"},
+                {"kind": "rounded", "x": 14, "y": 10, "w": 38, "h": 38, "color": "theme.surface", "id": "back", "extra": 19},
+                {"kind": "bitmap", "x": 25, "y": 21, "bits": "00000038007000e001c0038007000e000e000700038001c000e0007000380000", "scale": 1, "color": "theme.accent"},
+                {"kind": "text", "x": 61, "y": 18, "w": 151, "h": 21, "color": "theme.text", "text": "${app.title}", "center": false, "overflow": "ellipsis"},
+                {"kind": "text", "x": 214, "y": 18, "w": 50, "h": 21, "color": "theme.accent", "text": "${app.position}", "center": true, "overflow": "ellipsis"},
+                {"kind": "rounded", "x": 14, "y": 55, "w": 252, "h": 53, "color": "theme.surface", "id": "first", "extra": 18},
+                {"kind": "text", "x": 25, "y": 71, "w": 32, "h": 21, "color": "theme.accent", "text": "01", "center": true, "overflow": "ellipsis"},
+                {"kind": "text", "x": 66, "y": 71, "w": 164, "h": 21, "color": "theme.text", "text": "${app.label1}", "center": false, "overflow": "ellipsis"},
+                {"kind": "bitmap", "x": 235, "y": 73, "bits": "00001c000e000700038001c000e00070007000e001c0038007000e001c000000", "scale": 1, "color": "theme.accent"},
+                {"kind": "rounded", "x": 14, "y": 113, "w": 252, "h": 53, "color": "theme.surface", "id": "second", "extra": 18},
+                {"kind": "text", "x": 25, "y": 129, "w": 32, "h": 21, "color": "theme.accent", "text": "02", "center": true, "overflow": "ellipsis"},
+                {"kind": "text", "x": 66, "y": 129, "w": 164, "h": 21, "color": "theme.text", "text": "${app.label2}", "center": false, "overflow": "ellipsis"},
+                {"kind": "bitmap", "x": 235, "y": 131, "bits": "00001c000e000700038001c000e00070007000e001c0038007000e001c000000", "scale": 1, "color": "theme.accent"},
+                {"kind": "rounded", "x": 14, "y": 171, "w": 252, "h": 53, "color": "theme.surface", "id": "third", "extra": 18},
+                {"kind": "text", "x": 25, "y": 187, "w": 32, "h": 21, "color": "theme.accent", "text": "03", "center": true, "overflow": "ellipsis"},
+                {"kind": "text", "x": 66, "y": 187, "w": 164, "h": 21, "color": "theme.text", "text": "${app.label3}", "center": false, "overflow": "ellipsis"},
+                {"kind": "bitmap", "x": 235, "y": 189, "bits": "00001c000e000700038001c000e00070007000e001c0038007000e001c000000", "scale": 1, "color": "theme.accent"},
+                {"kind": "rounded", "x": 14, "y": 55, "w": 252, "h": 169, "color": "theme.surface", "id": "panel", "extra": 20},
+                {"kind": "text", "x": 23, "y": 74, "w": 234, "h": 21, "color": "theme.accent", "text": "${app.command}", "center": true, "overflow": "ellipsis"},
+                {"kind": "rect", "x": 41, "y": 108, "w": 198, "h": 1, "color": "theme.pressed"},
+                {"kind": "text", "x": 20, "y": 121, "w": 240, "h": 21, "color": "theme.text", "text": "${app.line1}", "center": true, "overflow": "ellipsis"},
+                {"kind": "text", "x": 20, "y": 150, "w": 240, "h": 21, "color": "theme.text", "text": "${app.line2}", "center": true, "overflow": "ellipsis"},
+                {"kind": "text", "x": 20, "y": 179, "w": 240, "h": 21, "color": "theme.text", "text": "${app.line3}", "center": true, "overflow": "ellipsis", "id": "last"}
+            ]
+        }
+    ]
+}
