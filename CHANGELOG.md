@@ -97,6 +97,7 @@ The format follows Keep a Changelog.
 - Keep revocation denied in RAM if durable persistence fails, suppress pending readings after revoke, and distinguish saved output policy from failed hardware acknowledgement.
 
 ### Added
+- Use [`Core::clockChooserState()`](docs/en/ARCHITECTURE.md) to expose the visible watch face, position, preview, action and localized errors to accessibility tools.
 - Set local date and time directly on Spark. Review the date, UTC offset and time before applying them. A separate message identifies an RTC write failure. Rebuild Core, Settings v12 and Status v11 together.
 - Report `manual` in [`time_source`](docs/en/LUA-API.md) when Core accepts a manual clock adjustment. Manual changes notify subscribed apps and leave the last confirmed Companion sync intact, including after RTC confirmation.
 - Install [Notes](docs/en/NOTES.md) to keep four local notes, enter Russian and English text and digits, and review the full text before confirming deletion on the watch. Editing works across host locales. Unreadable notes are protected from changes and deletion.

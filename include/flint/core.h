@@ -78,6 +78,11 @@ struct PermissionRecord {
     bool enabled{};
 };
 enum class DisplayState { active, off };
+struct ClockChooserState {
+    std::string target, name, error;
+    size_t index{}, count{};
+    bool selected{}, done{}, preview{};
+};
 class Core {
     struct BackgroundState;
     struct HostBinding {
@@ -355,6 +360,12 @@ class Core {
         const Face &face() const {
             return page[index - first];
         }
+        bool selected() const {
+            return face().target == current;
+        }
+        std::string name() const {
+            return index == stock ? "FlinT Spark" : face().name;
+        }
     };
     std::unique_ptr<ClockChooser> chooser_;
     uint64_t clockHoldDeadline() const;
@@ -364,6 +375,8 @@ class Core {
     Error chooserInput(InputEvent event);
     void closeChooser();
     bool chooserValid() const;
+    bool chooserDone() const;
+    std::string chooserError() const;
     Error previewClock();
     Error utcOffset(int &minutes) const;
     Error chooserRender(FlintRender::Scene &scene);
@@ -572,6 +585,8 @@ public:
     bool replyReady(const Session &session) const;
     Error launch(std::string_view id, std::string_view component);
     Error scene(FlintRender::Scene &scene);
+    // Owner thread, after scene(). Owned snapshot, one-based index across all pages.
+    std::optional<ClockChooserState> clockChooserState() const;
     void paint(const FlintRender::Scene &scene, FlintRender::Canvas &canvas);
     // Owner thread, after the display has accepted the complete frame. No scene is retained.
     bool frameAcknowledgementPending() const;
