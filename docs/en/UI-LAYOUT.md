@@ -76,10 +76,10 @@ If the name contains only spaces or unsupported characters, the label uses the p
 Two apps in one package share the publisher and version. The line starting with
 `/` identifies the selected component. Long labels end in an ellipsis.
 
-The card, confirmation and result show the full package ID when it fits.
-Long IDs use a middle ellipsis to keep the beginning and a suffix such as
-`.stable` or `.beta` visible. Cancel removal if those parts do not identify
-the package clearly. Core checks the full ID for each removal action.
+Check the full package ID on the confirmation screen. If it exceeds 240 px,
+it takes the place of the app name and spans up to four lines. Line breaks
+add no characters to the ID. The card and result shorten long IDs in the
+middle to keep both ends visible.
 
 Swipe right or tap the back arrow to return to the same rows. Swipe up from the
 bottom edge to go Home. Scrolling, leaving the row or losing focus cancels the
@@ -95,8 +95,10 @@ again cancels. Moving off a button cancels the tap even if you move back.
 **Close** returns to Apps. If removal fails, the package remains installed.
 If the package was removed but cleanup was interrupted, restart to resume cleanup.
 
-The factory Launcher v8 uses the existing `CapTouchBounds` capability and a
-declarative `details` widget. Ship Core and the factory package together with
+The factory Launcher v8 uses `CapTouchBounds` and declarative widgets for
+details, confirmation and results. The `remove-confirm` widget defines the
+positions for each ID length. Core leaves unused fields empty.
+Ship Core and the factory package together with
 `Platform::system_ui` enabled. Supply monotonic millisecond timestamps for
 both touch events. The launcher checks elapsed time on release without a timer.
 
