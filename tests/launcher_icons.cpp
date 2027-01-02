@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <flint/core.h>
 #include <fstream>
+#include <initializer_list>
 #include <iostream>
 #include <string_view>
 #include <vector>
@@ -209,7 +210,8 @@ struct LauncherChecks {
     bool input(InputKind kind, int value, int16_t x = 0, int16_t y = 0);
     int hold(int16_t y);
     std::string text() const;
-    int run(bool details);
+    int run(std::string_view scenario);
+    int indicator(bool visible);
     int icons();
     int details();
 };
@@ -280,7 +282,7 @@ std::string LauncherChecks::text() const {
     return std::string(reinterpret_cast<const char *>(after.data), after.used);
 }
 
-int LauncherChecks::run(bool checkDetails) {
+int LauncherChecks::run(std::string_view scenario) {
     CHECK(core.begin() == Error::ok);
     CHECK(theme("dark") == Error::ok);
     CHECK(core.launch("system.launcher", "main") == Error::ok);
@@ -292,9 +294,90 @@ int LauncherChecks::run(bool checkDetails) {
                 catalog.push_back(entry.manifest.id + "/" + component.id);
         return true;
     });
-    CHECK(catalog.size() >= 120);
     CHECK(rows(before, 0) == 0);
-    return checkDetails ? details() : icons();
+    if (scenario == "indicator-4" || scenario == "indicator-5")
+        return indicator(scenario == "indicator-5");
+    CHECK(catalog.size() >= 120);
+    CHECK(scenario == "icons" || scenario == "details");
+    return scenario == "details" ? details() : icons();
+}
+
+int LauncherChecks::indicator(bool visible) {
+    CHECK(catalog.size() == (visible ? 5 : 4));
+    bool track = false;
+    for (unsigned i = 0; i < before.count; ++i) {
+        const auto &op = before.ops[i];
+        if (op.kind == FlintRender::Rounded && op.x == 269 && op.y == 43 && op.w == 3 &&
+            op.h == 154)
+            track = true;
+    }
+    CHECK(track == visible);
+    struct Point {
+        int16_t x, y;
+    };
+    const auto contact = [&](bool grouped, bool held, Point start,
+                             std::initializer_list<Point> moves, int expected) {
+        const auto generation = core.runtime().generation();
+        const auto send = [&](InputKind kind, Point point) {
+            if (core.postInput({kind, 0, generation, point.x, point.y, 0, now}) != Error::ok)
+                return false;
+            if (!grouped || kind == InputKind::touch_up)
+                core.tick();
+            return core.lastLogicError() == Error::ok;
+        };
+        now += 33;
+        const auto down = now;
+        CHECK(send(InputKind::touch_down, start));
+        for (const auto point : moves) {
+            now += 16;
+            CHECK(send(InputKind::touch_move, point));
+        }
+        now = down + (held ? 700 : 100);
+        CHECK(send(InputKind::touch_up, start));
+        CHECK(core.scene(after) == Error::ok);
+        if (expected < 0) {
+            CHECK(core.runtime().generation() == generation && rows(after, 0) == 0);
+        } else if (held) {
+            CHECK(text().find("Publisher") != std::string::npos);
+            CHECK(text().find(catalog[expected]) != std::string::npos);
+            CHECK(input(InputKind::touch_down, 0, 30, 26) && input(InputKind::touch_up, 0, 30, 26));
+        } else {
+            CHECK(core.runtime().manifest().id + "/" + core.runtime().component().id ==
+                catalog[expected]);
+            CHECK(core.launch("system.launcher", "main") == Error::ok);
+            core.tick();
+        }
+        CHECK(core.scene(after) == Error::ok && rows(after, 0) == 0);
+        return 0;
+    };
+    int failures = 0;
+    for (bool grouped : {false, true}) {
+        for (bool held : {true, false}) {
+            std::cout << catalog.size() << " rows, " << (grouped ? "batch" : "individual")
+                      << (held ? " hold" : " tap") << '\n';
+            CHECK(contact(grouped, held, {268, 63}, {{268, 64}, {268, 63}}, -1) == 0);
+            CHECK(contact(grouped, held, {268, 42}, {{270, 43}, {268, 42}}, visible ? -1 : 0) == 0);
+            CHECK(contact(grouped, held, {268, 197}, {{270, 196}, {268, 197}}, visible ? -1 : 3) ==
+                0);
+            // The bounding box touches the track, but no sample actually does (#94).
+            failures +=
+                contact(grouped, held, {268, 42}, {{270, 42}, {268, 42}, {268, 44}, {268, 42}}, 0);
+            failures += contact(
+                grouped, held, {268, 197}, {{270, 197}, {268, 197}, {268, 196}, {268, 197}}, 3);
+        }
+    }
+    CHECK(input(InputKind::touch_down, 0, 270, 168));
+    CHECK(input(InputKind::touch_move, 0, 270, 112));
+    now += 100;
+    CHECK(input(InputKind::touch_up, 0, 270, 112));
+    for (int i = 0; i < 40; ++i) {
+        now += 24;
+        core.tick();
+    }
+    CHECK(core.lastLogicError() == Error::ok);
+    CHECK(core.scene(after) == Error::ok && rows(after, visible ? 1 : 0) == 0);
+    CHECK(failures == 0);
+    return 0;
 }
 
 int LauncherChecks::icons() {
@@ -734,7 +817,6 @@ int LauncherChecks::details() {
 int main(int argc, char **argv) {
     CHECK(argc == 5);
     const std::string_view scenario = argv[4];
-    CHECK(scenario == "icons" || scenario == "details");
     LauncherChecks checks{argv[1], argv[2], argv[3]};
-    return checks.run(scenario == "details");
+    return checks.run(scenario);
 }
