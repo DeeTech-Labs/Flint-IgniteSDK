@@ -196,6 +196,28 @@ class Core {
     void alarmBindings(Values &) const;
     IconCache icons_{platform_.read_only_factory};
     Values settings_, theme_, locale_;
+    struct PowerPolicy {
+        std::string_view name;
+        unsigned brightnessCap;
+        bool pauseBackground;
+        bool watchOnly;
+        bool quietApps;
+        bool performance;
+    };
+    // The factory Settings action cycles in this order. Only the name is persisted.
+    static constexpr std::array<PowerPolicy, 5> PowerProfiles{{
+        {"balanced", 100, false, false, false, false},
+        {"performance", 100, false, false, false, true},
+        {"economy", 40, true, false, false, false},
+        {"watch_only", 20, true, true, true, false},
+        {"night", 10, true, false, true, false},
+    }};
+    static const PowerPolicy *findPowerProfile(std::string_view name);
+    const PowerPolicy *power_{&PowerProfiles.front()};
+    const PowerPolicy &powerPolicy() const {
+        return *power_;
+    }
+    Error setPowerProfile(std::string_view name);
     EventBus events_;
     std::vector<PermissionRecord> grants_;
     uint64_t epoch_{}, base_{}, lastSave_{}, nextEpochSave_{UINT64_MAX};

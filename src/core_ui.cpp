@@ -148,6 +148,10 @@ void Core::applyUiAction() {
         } else if (value == "screen_timeout") {
             input.text("screen_timeout_s");
             input.text(std::to_string(nextScreenTimeout()));
+        } else if (value == "power_profile") {
+            input.text("power_profile");
+            const auto index = size_t(power_ - PowerProfiles.data());
+            input.text(PowerProfiles[(index + 1) % PowerProfiles.size()].name);
         } else if (value == "language") {
             method = Method::role_set;
             input.n(unsigned(Role::locale), 1);

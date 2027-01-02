@@ -470,7 +470,7 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
                 return Error::permission_denied;
             if (value != "ble_toggle" && value != "offset_up" && value != "offset_down" &&
                 value != "language" && value != "motion" && value != "seconds" &&
-                value != "screen_timeout")
+                value != "screen_timeout" && value != "power_profile")
                 return Error::invalid_argument;
         } else if (key == "role") {
             if (value != "clock" && value != "launcher" && value != "settings")
@@ -521,6 +521,8 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
     }
     if (service == AppService::power)
         return platform_.power ? platform_.power(key, reply) : Error::not_supported;
+    if (service == AppService::settings && key == "power_profile")
+        return reply.assign(powerPolicy().name);
     if (service == AppService::settings && key == "utc_offset_minutes") {
         int offset{};
         if (auto error = utcOffset(offset); error != Error::ok)
@@ -550,6 +552,34 @@ static bool systemClock(const Runtime &source) {
 }
 bool Core::isSystemClock() const {
     return systemClock(runtime_);
+}
+const Core::PowerPolicy *Core::findPowerProfile(std::string_view name) {
+    for (const auto &profile : PowerProfiles)
+        if (profile.name == name)
+            return &profile;
+    return nullptr;
+}
+Error Core::setPowerProfile(std::string_view name) {
+    const auto *next = findPowerProfile(name);
+    if (!next)
+        return Error::invalid_argument;
+    if (next == power_)
+        return Error::ok;
+    auto [entry, inserted] = settings_.try_emplace("power_profile");
+    std::string previous(name);
+    entry->second.swap(previous);
+    const auto error = persistSettings();
+    if (error != Error::ok) {
+        if (inserted)
+            settings_.erase(entry);
+        else
+            entry->second.swap(previous);
+        return error;
+    }
+    power_ = next;
+    systemNext_ = 0;
+    invalidateLauncherPreview();
+    return Error::ok;
 }
 static constexpr std::array<unsigned, 5> ScreenTimeouts{5, 10, 15, 30, 60};
 static constexpr unsigned DefaultScreenTimeout = 15;
@@ -915,6 +945,14 @@ Error Core::begin() {
     base_ = platform_.monotonic();
     if (!loaded)
         load();
+    // Do not consume an extra settings record for an implicit default.
+    power_ = &PowerProfiles.front();
+    if (const auto stored = settings_.find("power_profile"); stored != settings_.end()) {
+        if (const auto *profile = findPowerProfile(stored->second))
+            power_ = profile;
+        else
+            settings_.erase(stored);
+    }
     if (!settings_.contains("utc_offset")) {
         settings_["utc_offset"] = "180";
     }
@@ -1512,6 +1550,8 @@ void Core::fillBindings(Values &values, const Runtime &source, uint64_t epoch, b
         for (const auto &[key, value] : locale_)
             values.emplace("locale:" + key, value);
     if (declares("system.settings.read")) {
+        if (!settings_.contains("power_profile"))
+            values.emplace("settings:power_profile", powerPolicy().name);
         for (const auto &[key, value] : settings_) {
             if (snapshot && key == "utc_offset") {
                 if (snapshot->previewOffset)
@@ -2377,6 +2417,7 @@ Frame Core::handle(const Frame &request, Session &session) {
                 fail(Error::invalid_argument);
             else {
                 auto values = settings_;
+                values["power_profile"] = powerPolicy().name;
                 values["brightness_supported"] = platform_.brightness_apply ? "1" : "0";
                 values["mute_supported"] = platform_.mute_apply ? "1" : "0";
                 if (!values.contains("brightness_mode"))
@@ -2395,6 +2436,10 @@ Frame Core::handle(const Frame &request, Session &session) {
             auto key = in.text(64), value = in.text(192);
             if (!in.done()) {
                 fail(Error::invalid_argument);
+                break;
+            }
+            if (key == "power_profile") {
+                error = setPowerProfile(value);
                 break;
             }
             if (key == "brightness_mode" || key == "brightness_manual" ||

@@ -73,6 +73,8 @@ static void checkScreenTimeout(const std::string &root, const Platform &platform
         return values;
     };
     constexpr auto key = "screen_timeout_s";
+    constexpr auto profile = "power_profile";
+    CHECK(get(core).at(profile) == "balanced");
     CHECK(core.screenTimeoutSeconds() == 15 && get(core).at(key) == "15");
     CHECK(!core.reducedMotion() && get(core).at("reduce_motion") == "0");
     for (auto session : {Session{false, true, 124}, Session{true, false, 125}}) {
@@ -81,8 +83,23 @@ static void checkScreenTimeout(const std::string &root, const Platform &platform
         const auto reply = core.handle({Method::settings_get, 1, false, {}}, session);
         CHECK(reply.payload.size() == 2 && Error(Reader{reply.payload}.n(2)) == expected);
         CHECK(set(key, "60", session) == expected && core.screenTimeoutSeconds() == 15);
+        CHECK(set(profile, "night", session) == expected && get(core).at(profile) == "balanced");
     }
     CHECK(set("utc_offset", "-345", owner) == Error::ok);
+    const auto initial = file(path);
+    for (auto name : {"", "Night", "economic", "disabled", " balanced", "watch_only "})
+        CHECK(set(profile, name, owner) == Error::invalid_argument);
+    CHECK(set(profile, std::string_view("night\0", 6), owner) == Error::invalid_argument);
+    CHECK(fs::create_directory(path + ".tmp"));
+    CHECK(set(profile, "night", owner) == Error::io_error);
+    CHECK(file(path) == initial && get(core).at(profile) == "balanced");
+    CHECK(fs::remove(path + ".tmp"));
+    for (auto name : {"performance", "economy", "watch_only", "night", "balanced"}) {
+        CHECK(set(profile, name, owner) == Error::ok && get(core).at(profile) == name);
+        Core restarted(store, factory, platform);
+        CHECK(restarted.begin() == Error::ok && get(restarted).at(profile) == name);
+        CHECK(get(restarted).at("utc_offset") == "-345");
+    }
     for (unsigned seconds : {5, 10, 15, 30, 60}) {
         const auto value = std::to_string(seconds);
         CHECK(set(key, value, owner) == Error::ok);
@@ -106,6 +123,8 @@ static void checkScreenTimeout(const std::string &root, const Platform &platform
     CHECK(core.screenTimeoutSeconds() == 60 && file(path) == saved);
     CHECK(fs::create_directory(path + ".tmp"));
     CHECK(set(key, "10", owner) == Error::io_error);
+    CHECK(set(profile, "economy", owner) == Error::io_error);
+    CHECK(get(core).at(profile) == "balanced");
     CHECK(set("reduce_motion", "0", owner) == Error::io_error);
     CHECK(core.reducedMotion());
     CHECK(fs::remove(path + ".tmp"));
@@ -122,7 +141,9 @@ static void checkScreenTimeout(const std::string &root, const Platform &platform
 
     // Reject a noncanonical stored value independently of the other settings.
     Writer malformed;
-    malformed.n(2, 2);
+    malformed.n(3, 2);
+    malformed.text(profile);
+    malformed.text("NIGHT");
     malformed.text(key);
     malformed.text("030");
     malformed.text("utc_offset");
@@ -132,6 +153,7 @@ static void checkScreenTimeout(const std::string &root, const Platform &platform
     CHECK(repaired.begin() == Error::ok && repaired.screenTimeoutSeconds() == 15);
     const auto values = get(repaired);
     CHECK(values.at(key) == "15" && values.at("utc_offset") == "-345");
+    CHECK(values.at(profile) == "balanced");
     CHECK(file(path) == malformed.data); // Reading defaults does not cause a flash write.
 }
 static void checkFactoryLookup(const std::string &root, Platform platform) {
