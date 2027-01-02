@@ -65,6 +65,13 @@ int main(int argc, char **argv) {
         input(InputKind::touch_up, x, y);
         core->tick();
     };
+#ifdef FLINT_ENABLE_LUA
+    const auto back = [&] {
+        input(InputKind::touch_down, 30, 110);
+        input(InputKind::touch_up, 160, 110);
+        core->tick();
+    };
+#endif
     const auto panel = [&] {
         input(InputKind::touch_down, 130, 10);
         input(InputKind::touch_up, 130, 120);
@@ -189,7 +196,7 @@ int main(int argc, char **argv) {
 #ifdef FLINT_ENABLE_LUA
         tap(205, 195);
         CHECK(core->runtime().manifest().id == "system.settings");
-        tap(30, 25);
+        back();
 #else
         tap(30, 25);
 #endif
@@ -379,13 +386,13 @@ int main(int argc, char **argv) {
     CHECK(core->launch("system.settings", "main") == Error::ok);
     CHECK(profile("watch_only") == Error::ok);
     CHECK(core->runtime().manifest().id == "system.settings");
-    tap(28, 30);
+    back();
     CHECK(core->runtime().manifest().id == "system.clock");
     CHECK(role(Role::settings, "") == Error::ok);
     CHECK(core->runtime().manifest().id == "system.settings");
     CHECK(profile("night") == Error::ok);
     CHECK(core->runtime().manifest().id == "system.settings");
-    tap(28, 30);
+    back();
     CHECK(core->runtime().manifest().id == "test.roles");
 #endif
     CHECK(role(Role::locale, "system.locale-ru/ru") == Error::ok);

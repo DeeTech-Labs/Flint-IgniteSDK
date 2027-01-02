@@ -179,53 +179,66 @@ with tempfile.TemporaryDirectory() as directory:
     subprocess.run([sys.argv[1], str(root / 'single-store'), str(empty),
                     str(Path(sys.argv[2]) / 'single')], check=True)
 
-# Settings and Services retain the shared Back button. Apps has no header.
+# Only Services retains a Back button here. Settings has five full-width rows.
 frames = Path(sys.argv[2])
 with Image.open(frames / "ru-apps-5.ppm") as idle:
     with Image.open(frames / "ru-apps-5-track-down.ppm") as down:
         assert idle.getpixel((270, 92)) != idle.getpixel((0, 0))
         assert not ImageChops.difference(idle, down).getbbox()
-with Image.open(frames / "en-settings.ppm") as settings:
-    back = settings.crop((0, 0, 58, 56))
+with Image.open(frames / "en-services.ppm") as services:
+    back = services.crop((0, 0, 58, 56))
     field = Image.new("RGB", back.size, back.getpixel((0, 0)))
     assert ImageChops.difference(back, field).getbbox() == (14, 10, 52, 48)
     for lang in ("en", "ru"):
-        for screen in ("settings", "services"):
-            with Image.open(frames / f"{lang}-{screen}.ppm") as frame:
-                assert frame.crop((0, 0, 58, 56)).tobytes() == back.tobytes(), (lang, screen)
+        with Image.open(frames / f"{lang}-services.ppm") as frame:
+            assert frame.crop((0, 0, 58, 56)).tobytes() == back.tobytes(), lang
+        with Image.open(frames / f"{lang}-settings.ppm") as frame:
+            for row in range(5):
+                y = 10 + row * 45
+                card = frame.crop((0, y, 280, y + 40))
+                field = Image.new("RGB", card.size, frame.getpixel((0, 0)))
+                assert ImageChops.difference(card, field).getbbox() == (14, 0, 266, 40)
+                if row == 3:
+                    check_ink(frames, f"{lang}-settings", (28, y, 256, y + 40), "muted", "surface")
+                else:
+                    check_ink(frames, f"{lang}-settings", (30, y, 46, y + 40), "accent", "surface")
+        check_ink(frames, f"{lang}-settings-display-limited", (24, 200, 256, 222), "muted", "surface")
 
 for lang in ("en", "ru"):
+    with Image.open(frames / f"{lang}-settings-display-limited.ppm") as actual, \
+            Image.open(ROOT / "docs" / lang / "display.png") as expected:
+        assert actual.tobytes() == expected.convert("RGB").tobytes()
     with Image.open(frames / f"{lang}-power-0.ppm") as balanced:
         with Image.open(frames / f"{lang}-power-down.ppm") as down:
-            assert ImageChops.difference(balanced, down).getbbox() == (12, 196, 268, 228)
+            assert ImageChops.difference(balanced, down).getbbox() == (14, 190, 266, 230)
         with Image.open(frames / f"{lang}-power-reopen.ppm") as reopened:
             assert not ImageChops.difference(balanced, reopened).getbbox()
-    with Image.open(frames / f"{lang}-settings.ppm") as enabled:
-        for zone, x in (("west", 178), ("east", 228)):
+    with Image.open(frames / f"{lang}-formats-default.ppm") as enabled:
+        for zone, x in (("west", 176), ("east", 231)):
             name = f"{lang}-settings-{zone}"
             with Image.open(frames / f"{name}.ppm") as idle:
-                assert idle.getpixel((x, 107)) != enabled.getpixel((x, 107)), name
+                assert idle.getpixel((x, 31)) != enabled.getpixel((x, 31)), name
                 for phase in ("down", "up"):
                     with Image.open(frames / f"{name}-{phase}.ppm") as contact:
                         assert not ImageChops.difference(idle, contact).getbbox(), (name, phase)
     for folder in (frames, frames / "probe"):
         with Image.open(folder / f"{lang}-formats-default.ppm") as idle, Image.open(folder / f"{lang}-formats-pressed.ppm") as held:
-            assert ImageChops.difference(idle, held).getbbox() == (12, 105, 268, 149)
+            assert ImageChops.difference(idle, held).getbbox() == (14, 105, 266, 152)
     with Image.open(frames / f"{lang}-formats-us.ppm") as actual, \
             Image.open(ROOT / "docs" / lang / "formats.png") as expected:
         assert actual.size == expected.size == (280, 240)
         assert actual.tobytes() == expected.convert("RGB").tobytes()
     check_ink(frames, f"{lang}-formats-default", (26, 206, 254, 227), "muted", "background")
     for row in range(3):
-        y = 56 + row * 49
+        y = 55 + row * 50
         check_ink(frames, f"{lang}-formats-default", (24, y, 264, y + 44), "text", "surface")
     check_ink(frames, f"{lang}-formats-pressed", (24, 105, 264, 149), "text", "pressed")
     for row in range(5):
-        y = 56 + row * 35
+        y = 10 + row * 45
         check_ink(frames, f"{lang}-power-{row}", (24, y, 248, y + 32), "text", "surface")
-    check_ink(frames, lang + "-power-down", (24, 196, 248, 228), "text", "pressed")
+    check_ink(frames, lang + "-power-down", (24, 190, 248, 230), "text", "pressed")
     check_ink(frames, lang + "-settings", (60, 10, 157, 48), "text", "surface")
-    check_ink(frames, lang + "-settings-west", (157, 94, 199, 120), "muted", "background")
+    check_ink(frames, lang + "-settings-west", (157, 18, 196, 44), "muted", "background")
     check_ink(frames, lang + "-services", (14, 10, 52, 48), "accent", "surface")
 
 
