@@ -368,7 +368,7 @@ install(DIRECTORY examples/counter examples/icons examples/pc-monitor examples/s
 set(_spark_faces face-dashboard face-dusk face-ember face-essential
     face-midnight face-mono face-pulse face-terminal)
 set(_spark_scripted_faces face-classic face-orbit)
-set(_spark_apps calculator calendar stopwatch timer world-clock device-info multi-screen)
+set(_spark_apps calculator calendar stopwatch timer world-clock device-info multi-screen notes)
 set(_spark_examples "${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/examples")
 foreach(_example IN LISTS _spark_faces _spark_scripted_faces _spark_apps ITEMS hello-world)
     install(DIRECTORY "examples/${_example}" DESTINATION "${_spark_examples}"
@@ -408,6 +408,12 @@ if(FLINT_PLATFORM_TESTS AND FLINT_SDK_TOOLS AND FLINT_ENABLE_LUA)
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_scenarios.py
         $<TARGET_FILE:ignite-run> $<TARGET_FILE:ignite-check>)
     set_tests_properties(sdk_scenarios PROPERTIES TIMEOUT 30)
+    add_executable(notes_tests tests/notes.cpp)
+    target_link_libraries(notes_tests PRIVATE flint_platform)
+    add_test(NAME notes COMMAND ${Python3_EXECUTABLE} -B
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_notes.py $<TARGET_FILE:notes_tests>
+        "${FLINT_FACTORY_DIR}" "${FLINT_EXAMPLES_DIR}/notes/sample.ignit"
+        "${CMAKE_CURRENT_BINARY_DIR}/notes-previews" $<TARGET_FILE:ignite-run>)
     add_executable(world_clock_tests tests/world_clock.cpp)
     target_link_libraries(world_clock_tests PRIVATE flint_platform)
     add_test(NAME world_clock COMMAND ${Python3_EXECUTABLE} -B

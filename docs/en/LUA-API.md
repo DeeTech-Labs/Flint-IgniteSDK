@@ -31,6 +31,24 @@ has reached the app. Match `touch_cancel` by `pointer` and clear the press
 without activating the control. Core drops queued touch events, including
 undelivered `touch_up` events. Clear all contacts on focus loss or suspension.
 
+## Reading UTF-8
+
+For a Lua app or watch face, set `app_api: 1` (`CapAppApi`, 128) and include
+`CapUtf8Cursor` (262144) in `capabilities`. For example, 65 becomes 262209.
+The function is absent without this bit and in all services. VS Code extension
+0.1.1 adds completion and highlighting for the cursor.
+
+`ignite.utf8_next(s, pos)` returns one Unicode scalar encoded as a UTF-8 string
+and the next 1-based byte index. For `"Я!"`, position 1 yields `"Я", 3`,
+position 3 yields `"!", 4`, and `#s + 1` yields only `nil`. A grapheme cluster
+can require several calls.
+
+Each call checks only the 1–4 bytes at `pos`, independently of locale. Strings
+over 192 bytes (`MaxAppString`), wrong argument types, non-integer or out-of-range
+positions and malformed sequences at the cursor raise a Lua error. Starting on
+a continuation byte is invalid. The cursor accepts U+0000. API text fields
+that reject embedded NUL still do so.
+
 ## Reads and timers
 
 `ignite.read(name[,key]) -> string_or_integer_or_nil,error`:

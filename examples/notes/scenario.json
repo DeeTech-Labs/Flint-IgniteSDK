@@ -1,0 +1,23 @@
+{
+    "steps": [
+        {
+            "op": "expect_text",
+            "text": "Notes"
+        },
+        {
+            "op": "advance",
+            "ms": 60000
+        },
+        {
+            "op": "restart"
+        },
+        {
+            "op": "expect_text",
+            "text": "+ New note"
+        },
+        {
+            "op": "expect_error",
+            "error": 0
+        }
+    ]
+}
