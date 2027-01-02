@@ -33,7 +33,10 @@ function caption(keys)
             put('k'..i,c or '')
         end
     end
-    put('title',#draft>0 and draft[#draft] or (ru and 'Введите текст' or 'Enter text'))
+    -- Positive indices keep raw prefixes. Negative ones add a display-only
+    -- break after seven characters so word wrapping can't hide the tail.
+    put('title',#draft>9 and draft[-#draft] or #draft>0 and draft[#draft]
+        or (ru and 'Введите текст' or 'Enter text'))
     put('k13',#draft==14 and '14/14' or ru and 'Пробел' or 'Space')
     put('k14',#draft>0 and (ru and 'Сохранить' or 'Save') or '')
 end
@@ -104,7 +107,9 @@ function tap(i)
                 local m=(a+b+1)//2
                 if draft[#draft]..letters[m]<=s then a=m else b=m-1 end
             end
-            draft[#draft+1]=draft[#draft]..letters[a]
+            local i=#draft
+            draft[i+1]=draft[i]..letters[a]
+            draft[-i-1]=draft[-i]..(i==7 and '\n' or '')..letters[a]
         end
         if draft[#draft]==s then show(2)
         else put('title',ru and 'Сбой чтения' or 'Read failed') end
@@ -128,7 +133,11 @@ function tap(i)
         caption(true)
     else
         if i==12 then draft[#draft]=nil
-        else draft[#draft+1]=draft[#draft]..(i==13 and ' ' or key(i)) end
+        else
+            local n,c=#draft,i==13 and ' ' or key(i)
+            draft[n+1]=draft[n]..c
+            draft[-n-1]=draft[-n]..(n==7 and '\n' or '')..c
+        end
         caption()
     end
 end

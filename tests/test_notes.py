@@ -39,3 +39,17 @@ for lang in ("en", "ru"):
         check_ink(output, lang + "/full", (25, y, 255, y + 38), "text", "surface")
     check_ink(output, lang + "/example", (144, 182, 264, 220), "accent", "background")
     check_ink(output, lang + "/confirm", (16, 182, 136, 220), "text", "background")
+
+    # Each W advances 21 pixels. Check the entire row of glyphs, not just scene text.
+    for name in ("spaced-editor", "spaced-reopen", "spaced-read", "spaced-delete"):
+        with Image.open(output / lang / (name + ".ppm")) as image:
+            if name in ("spaced-editor", "spaced-reopen"):
+                lines = [(29, 7)]
+            else:
+                lines = [(90, 10), (111, 2)]
+            for y, count in lines:
+                band = image.crop((58 if y < 56 else 25, y, 255, y + 21))
+                background = image.getpixel((0, 0))
+                columns = [x for x in range(band.width)
+                           if any(band.getpixel((x, j)) != background for j in range(band.height))]
+                assert columns[-1] - columns[0] + 1 == 21 * count, (name, y)

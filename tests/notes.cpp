@@ -223,6 +223,29 @@ int main(int argc, char **argv) {
         left();
         r.tick(1000);
         confirm();
+        row(0);
+        if (ru) {
+            mode();
+            mode();
+        }
+        letter();
+        left();
+        key(11);
+        key(11);
+        for (int n = 0; n < 12; ++n)
+            key(5);
+        r.frame("A WWWWW\nWWWWWWW", "spaced-editor");
+        r.tick(1000);
+        right();
+        row(0);
+        r.frame("A WWWWWWWWWWWW", "spaced-read");
+        right();
+        r.frame("A WWWWW\nWWWWWWW", "spaced-reopen");
+        back();
+        left();
+        r.frame("A WWWWWWWWWWWW", "spaced-delete");
+        r.tick(1000);
+        confirm();
         for (int i = 0; i < 4; i++) {
             row(i);
             if (!ru)
@@ -251,7 +274,7 @@ int main(int argc, char **argv) {
         r.input(InputKind::touch_down, 75, 202);
         r.frame("14/14", "limit-space");
         r.input(InputKind::touch_up, 75, 202);
-        r.frame("ЖЖЖЖЖЖЖЖЖЖЖЖЖЖ");
+        r.frame("ЖЖЖЖЖЖЖ\nЖЖЖЖЖЖЖ");
         erase();
         r.frame(ru ? "Пробел" : "Space");
         back();
