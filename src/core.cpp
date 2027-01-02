@@ -360,6 +360,18 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
             return Error::permission_denied;
         return calendarCall(read, request.substr(9), reply);
     }
+    if ((read && key == "brightness_supported") ||
+        (service == AppService::system_action && value == "brightness")) {
+        if (&host != &foregroundBinding_ || manifest.id != "system.settings" ||
+            runtime_.component().id != "main" || runtime_.component().role != Role::settings ||
+            !caller(host).system)
+            return Error::permission_denied;
+        const bool available = platform_.system_ui && platform_.brightness_apply;
+        if (read)
+            return reply.assign(available ? "1" : "0");
+        if (!available || !caller(host).active || presentation_ || install_ || ringing_)
+            return Error::invalid_state;
+    }
     const bool timer = request.starts_with("timer.");
     if ((read || service == AppService::system_action) &&
         (timer || request.starts_with("alarm."))) {
@@ -498,7 +510,7 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
                     return Error::invalid_argument;
             } else if (value != "ble_toggle" && value != "offset_up" && value != "offset_down" &&
                 value != "language" && value != "motion" && value != "seconds" &&
-                value != "screen_timeout" && !timePreference(value))
+                value != "screen_timeout" && value != "brightness" && !timePreference(value))
                 return Error::invalid_argument;
         } else if (key == "role") {
             if (value != "clock" && value != "launcher" && value != "settings")
@@ -797,6 +809,8 @@ uint64_t Core::nextWake(DisplayState display) const {
     return next;
 }
 void Core::publishProvider(Values &target, Values &&candidate) {
+    if (quick_.page == QuickAction::brightness)
+        cancelQuickContact();
     if (&target == &locale_) {
         const auto language = [](const Values &values) -> std::optional<std::string_view> {
             const auto it = values.find("language_code");
@@ -1888,6 +1902,17 @@ void Core::fillBindings(Values &values, const Runtime &source, uint64_t epoch, b
     if (declares("system.settings.read")) {
         if (source.component().role == Role::settings)
             values.emplace("settings:last_sync_date", lastSyncDate());
+        if (source.manifest().id == "system.settings" && source.component().id == "main" &&
+            source.component().role == Role::settings) {
+            const bool ru =
+                locale_.contains("language_code") && locale_.at("language_code") == "ru";
+            const bool enabled = platform_.system_ui && platform_.brightness_apply;
+            values.emplace("settings:brightness_now", enabled ? brightnessNow() + "  →" : "—");
+            values.emplace("settings:brightness_hint",
+                enabled  ? brightnessHint(ru)
+                    : ru ? "Недоступно"
+                         : "Unavailable");
+        }
         for (const auto &preference : TimePreferences)
             if (!settings_.contains(preference.key))
                 values.emplace(

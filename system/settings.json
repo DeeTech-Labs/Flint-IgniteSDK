@@ -2,7 +2,7 @@
     "id": "system.settings",
     "name": "Settings",
     "publisher": "deetech",
-    "version": 10,
+    "version": 11,
     "components": [
         {
             "id": "main",
@@ -258,7 +258,7 @@
                 {
                     "kind": "text",
                     "x": 19,
-                    "y": 200,
+                    "y": 202,
                     "w": 242,
                     "h": 21,
                     "center": true,
@@ -269,12 +269,34 @@
                 {
                     "kind": "text",
                     "x": 166,
-                    "y": 33,
+                    "y": 87,
                     "w": 120,
                     "h": 21,
                     "center": true,
                     "overflow": "ellipsis",
                     "text": "${settings:screen_timeout_s} ${app.unit}",
+                    "color": "theme.accent"
+                },
+                {
+                    "kind": "text",
+                    "x": 28,
+                    "y": 41,
+                    "w": 224,
+                    "h": 21,
+                    "center": false,
+                    "overflow": "ellipsis",
+                    "text": "${settings:brightness_hint}",
+                    "color": "theme.muted"
+                },
+                {
+                    "kind": "text",
+                    "x": 162,
+                    "y": 18,
+                    "w": 96,
+                    "h": 21,
+                    "center": true,
+                    "overflow": "ellipsis",
+                    "text": "${settings:brightness_now}",
                     "color": "theme.accent"
                 }
             ],

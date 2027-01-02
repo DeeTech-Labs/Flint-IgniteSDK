@@ -283,7 +283,8 @@ static int settingsBudget(Core &core, std::string_view language, bool formats, u
                 out.number = key == "ble_available" ? 1 : 180;
                 return Error::ok;
             }
-            if (key == "ble_enabled" || key == "reduce_motion" || key == "show_seconds")
+            if (key == "ble_enabled" || key == "reduce_motion" || key == "show_seconds" ||
+                key == "brightness_supported")
                 return out.assign("1");
             return Error::source_unavailable;
         }
@@ -332,8 +333,9 @@ static int settingsBudget(Core &core, std::string_view language, bool formats, u
             state.language = step % 2 ? "ru" : "en";
             CHECK(app.event("preferences_changed", 0) == Error::ok);
             CHECK(tap(120, 30));
-            CHECK(tap(120, 45) && state.action == "screen_timeout");
-            CHECK(tap(120, 115) && state.action == "seconds");
+            CHECK(tap(120, 45) && state.action == "brightness");
+            CHECK(tap(120, 99) && state.action == "screen_timeout");
+            CHECK(tap(120, 148) && state.action == "seconds");
             CHECK(tap(120, 190) && state.action == "motion");
             CHECK(tap(60, 90, 100) && tap(120, 120));
             CHECK(tap(120, 120) && state.profile == "economy");

@@ -376,7 +376,11 @@ class Core {
         tools,
         light,
         lock,
-        unlock
+        unlock,
+        brightness,
+        darker,
+        brighter,
+        home
     };
     struct QuickPanel {
         uint64_t owner{};
@@ -393,6 +397,11 @@ class Core {
     Error clockInput(InputEvent event);
     Error quickInput(InputEvent event);
     bool quickValid() const;
+    bool brightnessAutomatic() const;
+    unsigned manualBrightness() const;
+    std::string brightnessHint(bool ru) const;
+    std::string brightnessNow() const;
+    Error brightnessRender(FlintRender::Scene &scene);
     void cancelQuickContact();
     void closeQuick();
     void quickTick();
