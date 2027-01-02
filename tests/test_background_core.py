@@ -1,7 +1,9 @@
 """Real FLM3 packages for background execution, isolation and bounded scheduling."""
 from generated_paths import FACTORY_DIR
 import copy
+import hashlib
 import json
+import struct
 import subprocess
 import sys
 import tempfile
@@ -159,6 +161,24 @@ def main():
             (root / "reserved.ignit").write_bytes(compile_project(reserved, root))
             subprocess.run(command, check=True, timeout=40)
             return
+        # Leave one slot for an installed worker to enable autostart through Core.
+        settings = {"role1": "system.clock/main", "hour_format": "12"}
+        settings.update(utc_offset="180", reduce_motion="0", screen_timeout_s="15", show_seconds="0")
+        for i in range(127 - len(settings)):
+            package_id = f"test.worker-{i}"
+            package = compile_project({"id": package_id, "name": package_id, "publisher": "tests",
+                                       "version": 1, "components": [service]}, root)
+            key = int.from_bytes(hashlib.sha256(package_id.encode()).digest()[:8], "little")
+            generation = int.from_bytes(package[32:40], "little")
+            settings[f"bg.{key:x}"] = f"{generation}:0"
+        store = root / "settings-reply" / "store"
+        store.mkdir(parents=True)
+        with (store / "settings.bin").open("wb") as output:
+            output.write(struct.pack("<H", len(settings)))
+            for pair in sorted(settings.items()):
+                for field in pair:
+                    data = field.encode()
+                    output.write(struct.pack("<H", len(data)) + data)
         emit("a"); emit("a", 2); emit("b")
         emit("busy-b", worker="busy.lua")
         emit("load-fault", worker="load-fault.lua")
