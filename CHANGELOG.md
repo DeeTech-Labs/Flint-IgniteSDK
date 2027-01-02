@@ -95,7 +95,7 @@ The format follows Keep a Changelog.
 
 ### Added
 - Install [Notes](docs/en/NOTES.md) to keep four local notes, enter Russian and English text and digits, and review the full text before confirming deletion on the watch. Editing works across host locales. Unreadable notes are protected from changes and deletion.
-- Read one Unicode scalar at a time with [`ignite.utf8_next`](docs/en/LUA-API.md#reading-utf-8) in Lua apps and watch faces that request `CapUtf8Cursor` (262144) and App API.
+- Read one Unicode scalar at a time with [`ignite.utf8_next`](docs/en/LUA-API.md#reading-utf-8) in Lua apps and watch faces that request `CapUtf8Cursor` (262144) and App API. The VS Code extension 0.1.1 includes the cursor in completions and highlighting.
 - Include Sensors and PC Monitor sources in the installed SDK and add [verified previews](docs/en/VISUAL-EXAMPLES.md) for Sensors, Thermometer Service and PC Monitor.
 - Ship Counter and Icons sources with the SDK and add [illustrated guides](docs/en/VISUAL-EXAMPLES.md) for Counter, Icons and Text Layout. Installation tests compare the rendered frames with the guide images.
 - Use `ignite storage` to count logical bytes by package in offline factory and user directories. The report separates active and rollback objects, data, incoming transfers and unassigned files without launching apps or recovering storage. An incomplete factory scan marks uncertain user package priority as `priority_unknown`.

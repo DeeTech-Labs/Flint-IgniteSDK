@@ -1,7 +1,7 @@
 {
   "name": "flint-ignite",
   "displayName": "FlinT Ignite Tools",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "DeeTech-Labs",
   "description": "Ignite project validation, Lua API assistance and local SDK commands.",
   "license": "SEE LICENSE IN LICENSE",
