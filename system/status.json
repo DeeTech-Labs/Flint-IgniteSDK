@@ -2,7 +2,7 @@
     "id": "system.status",
     "name": "System status",
     "publisher": "deetech",
-    "version": 6,
+    "version": 7,
     "components": [
         {
             "id": "main",
@@ -337,7 +337,7 @@
                 {"kind": "rect", "w": 280, "h": 240, "color": "theme.background"},
                 {"kind": "rounded", "x": 14, "y": 10, "w": 38, "h": 38, "extra": 19, "color": "theme.surface"},
                 {"kind": "bitmap", "x": 25, "y": 21, "bits": "0000000000000000018003c007e00e701c38381c700e20040000000000000000", "scale": 1, "color": "theme.accent"},
-                {"kind": "text", "x": 60, "y": 17, "w": 96, "h": 21, "center": true, "overflow": "ellipsis", "text": "Bluetooth", "color": "theme.text"},
+                {"kind": "text", "x": 58, "y": 17, "w": 96, "h": 21, "center": true, "overflow": "ellipsis", "text": "Bluetooth", "color": "theme.text"},
                 {"kind": "text", "x": 155, "y": 17, "w": 112, "h": 21, "center": true, "overflow": "ellipsis", "text": "${quick.ble}", "color": "theme.muted"},
                 {"kind": "rounded", "x": 12, "y": 56, "w": 124, "h": 160, "extra": 20, "color": "theme.surface"},
                 {"kind": "rounded", "x": 144, "y": 56, "w": 124, "h": 160, "extra": 20, "color": "theme.surface"},

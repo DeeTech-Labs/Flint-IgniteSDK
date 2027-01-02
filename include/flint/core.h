@@ -370,6 +370,7 @@ class Core {
     struct QuickPanel {
         uint64_t owner{};
         QuickAction page{}, pressed{}, pending{};
+        BleLinkState bleState{};
         uint64_t releaseAt{UINT64_MAX};
         bool slider{}, ready{};
         unsigned level{};

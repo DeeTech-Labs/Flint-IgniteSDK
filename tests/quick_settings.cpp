@@ -91,6 +91,88 @@ static void openPanel(Core &core) {
     CHECK(text(core).find("Use Economy") != std::string::npos);
 }
 
+static void bleSnapshots(const fs::path &store, const char *factory, const fs::path &output) {
+    Platform p;
+    p.system_ui = true;
+    p.monotonic = [] { return 1000; };
+    p.capabilities |= CapBlePolicy;
+    unsigned reads = 0, checks = 0, applies = 0;
+    p.ble_check = [&](bool) {
+        ++checks;
+        return Error::ok;
+    };
+    p.ble_apply = [&](bool) { ++applies; };
+    auto state = BleLinkState::off;
+    p.ble_link_state = [&] {
+        ++reads;
+        return state;
+    };
+    Core core(store.string(), factory, p);
+    CHECK(core.begin() == Error::ok);
+    core.tick();
+    openPanel(core);
+    CHECK(reads == 0);
+    swipe(core, 220, 190, 80, 190);
+    CHECK(reads == 1 && text(core).find("BluetoothOff") != std::string::npos);
+    CHECK(settings(core).at("ble_enabled") == "1");
+    Session session{true, true, 7};
+    for (bool ru : {false, true}) {
+        if (ru) {
+            Writer locale;
+            locale.n(unsigned(Role::locale), 1);
+            locale.text("system.locale-ru/ru");
+            const auto reply = core.handle({Method::role_set, 1, false, locale.data}, session);
+            CHECK(Reader{reply.payload}.n(2) == 0);
+            core.tick();
+        }
+        static constexpr struct {
+            BleLinkState state;
+            const char *en, *ru;
+        } labels[] = {{BleLinkState::starting, "Starting", "Запуск"},
+            {BleLinkState::advertising, "Advertising", "В эфире"},
+            {BleLinkState::connected, "Connected", "Есть связь"},
+            {BleLinkState::stopping, "Stopping", "Остановка"},
+            {BleLinkState::error, "Error", "Ошибка"},
+            {BleLinkState::unavailable, "Unavailable", "Недоступен"},
+            {BleLinkState::off, "Off", "Выкл."}};
+        for (const auto &label : labels) {
+            const auto wake = core.nextWake();
+            const auto before = reads;
+            state = label.state;
+            CHECK(core.tick());
+            CHECK(text(core).find(std::string("Bluetooth") + (ru ? label.ru : label.en)) !=
+                std::string::npos);
+            capture(core, output / (std::string(ru ? "ble-ru-" : "ble-en-") + label.en + ".ppm"));
+            CHECK(reads == before + 1);
+            CHECK(!core.tick() && core.nextWake() == wake);
+        }
+    }
+    Writer profile;
+    profile.text("power_profile");
+    profile.text("night");
+    const auto reply = core.handle({Method::settings_set, 1, false, profile.data}, session);
+    CHECK(Reader{reply.payload}.n(2) == 0);
+    core.tick();
+    input(core, InputKind::touch_down, 180, 140);
+    core.tick();
+    state = BleLinkState::connected;
+    CHECK(core.tick());
+    CHECK(text(core).find("Есть связь") != std::string::npos);
+    input(core, InputKind::touch_up, 180, 140);
+    core.tick();
+    CHECK(text(core).find("Касания заблокированы") != std::string::npos);
+    const auto lockedReads = reads;
+    state = BleLinkState::stopping;
+    core.tick();
+    CHECK(reads == lockedReads);
+    CHECK(core.consumePowerButton(DisplayState::active));
+    core.tick();
+    CHECK(text(core).find("Остановка") != std::string::npos);
+    swipe(core, 80, 190, 220, 190);
+    CHECK(text(core).find("Ночной") != std::string::npos);
+    CHECK(checks == 1 && applies == 1);
+}
+
 static void tools(const fs::path &store, const char *factory, const fs::path &output) {
     uint64_t now = 1000;
     Platform p;
@@ -263,6 +345,7 @@ int main(int argc, char **argv) {
     CHECK(argc == 4);
     const fs::path store = argv[1], output = argv[3];
     fs::create_directories(output);
+    bleSnapshots(store / "ble", argv[2], output);
     tools(store / "tools", argv[2], output);
     uint64_t now = 1000;
     Platform p;

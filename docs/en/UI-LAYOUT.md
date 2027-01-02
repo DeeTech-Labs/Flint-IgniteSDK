@@ -238,8 +238,14 @@ brightness. Leaving the slider cancels the change and keeps the panel open.
 ![Tools](../../.github/assets/quick-tools-en.png)
 ![Touch guard](../../.github/assets/quick-lock-en.png)
 
-- **Bluetooth** shows the local watch setting. It gives no information about
-  a phone connection. Unsupported devices show Unavailable.
+- **Bluetooth** shows the latest state reported by the watch. **Starting** and
+  **Stopping** mark transitions. **Advertising** means the watch is broadcasting
+  its presence. **Connected** means there is a Bluetooth LE link. The peer could
+  be any client. This label confirms neither pairing nor a Flare session.
+  **Off**, **Unavailable** and **Error** mean the radio is off, the state is
+  unavailable or the adapter reported a failure, respectively.
+  Without a link snapshot, **On** and **Off** show the local setting.
+  **Unavailable** then indicates missing policy support and **Error** a failed policy check.
 - **Flashlight** fills the display with white. Tap to return. The brightness
   setting, profile cap and display timeout still apply.
 - **Lock touch input** prevents accidental taps until you unlock or restart.
@@ -251,7 +257,13 @@ brightness. Leaving the slider cancels the change and keeps the panel open.
 Each tile measures 124×160 pixels with an 8-pixel gap. The unlock button
 measures 232×68 pixels. Both pages and tools work without Lua.
 
-**OS adapter.** Before handling a short PWR click, call
+**OS adapter.** Rebuild C++ consumers with the updated `Platform` and factory
+`system.status` v7. The optional `Platform::ble_link_state` callback returns a
+cached `flint::BleLinkState` GAP snapshot without I/O or side effects. While the
+tools page is visible, Core reads it on the next existing tick. A change updates
+the label without interrupting a touch or scheduling periodic wakeups.
+
+Before handling a short PWR click, call
 `Core::consumePowerButton(display)` on the Core owner thread with the display
 state before the click. If it returns `true`, run `tick()` and leave the screen
 on. The guard releases and the second page appears. After panel shutdown,
