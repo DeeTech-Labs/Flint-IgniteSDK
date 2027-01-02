@@ -210,11 +210,16 @@ for lang in ("en", "ru"):
                         assert not ImageChops.difference(idle, contact).getbbox(), (name, phase)
     for folder in (frames, frames / "probe"):
         with Image.open(folder / f"{lang}-formats-default.ppm") as idle, Image.open(folder / f"{lang}-formats-pressed.ppm") as held:
-            assert ImageChops.difference(idle, held).getbbox() == (12, 110, 268, 159)
+            assert ImageChops.difference(idle, held).getbbox() == (12, 105, 268, 149)
+    with Image.open(frames / f"{lang}-formats-us.ppm") as actual, \
+            Image.open(ROOT / "docs" / lang / "formats.png") as expected:
+        assert actual.size == expected.size == (280, 240)
+        assert actual.tobytes() == expected.convert("RGB").tobytes()
+    check_ink(frames, f"{lang}-formats-default", (26, 206, 254, 227), "muted", "background")
     for row in range(3):
-        y = 56 + row * 54
-        check_ink(frames, f"{lang}-formats-default", (24, y, 264, y + 49), "text", "surface")
-    check_ink(frames, f"{lang}-formats-pressed", (24, 110, 264, 159), "text", "pressed")
+        y = 56 + row * 49
+        check_ink(frames, f"{lang}-formats-default", (24, y, 264, y + 44), "text", "surface")
+    check_ink(frames, f"{lang}-formats-pressed", (24, 105, 264, 149), "text", "pressed")
     for row in range(5):
         y = 56 + row * 35
         check_ink(frames, f"{lang}-power-{row}", (24, y, 248, y + 32), "text", "surface")

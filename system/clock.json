@@ -2,7 +2,7 @@
     "id": "system.clock",
     "name": "Clock",
     "publisher": "deetech",
-    "version": 7,
+    "version": 8,
     "components": [
         {
             "id": "main",
@@ -54,6 +54,18 @@
                     "w": 200,
                     "h": 21,
                     "text": "${clock.period}",
+                    "color": "theme.accent",
+                    "font": 0,
+                    "center": true,
+                    "overflow": "ellipsis"
+                },
+                {
+                    "kind": "text",
+                    "x": 40,
+                    "y": 199,
+                    "w": 200,
+                    "h": 21,
+                    "text": "${clock.warning}",
                     "color": "theme.accent",
                     "font": 0,
                     "center": true,

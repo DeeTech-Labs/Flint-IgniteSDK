@@ -14,12 +14,10 @@ local muted <const> = 0xfff9
 function read(key)
     return (ignite.read('system.settings.read', key))
 end
-function label(key)
-    return ignite.read('system.locale.read', key) or key
-end
+locale = 'system.locale.read'
+on, off = ignite.read(locale, 'on') or 'on', ignite.read(locale, 'off') or 'off'
 
-on, off = label('on'), label('off')
-russian = label('language_code') == 'ru'
+russian = ignite.read(locale, 'language_code') == 'ru'
 -- Reserve the contact fields before the first touch dispatch.
 pointer, selected, start_x, start_y, page = false, false, 0, 0, false
 ordinary = {'ble_toggle', false, 'screen_timeout', 'seconds', 'motion'}
@@ -34,10 +32,10 @@ names = russian and {'Сбалансированный', 'Производите
 publish('language', region)
 publish('unit', russian and 'с' or 's')
 publish('heading', russian and 'Питание' or 'Power')
-publish('row1', label('bluetooth'))
+publish('sync', russian and 'Синхр.' or 'Last sync')
 publish('row3', russian and 'Тайм-аут экрана' or 'Screen timeout')
 publish('row4', russian and 'Секунды' or 'Seconds')
-publish('row5', label('motion'))
+publish('row5', ignite.read(locale, 'motion') or 'motion')
 
 function toggle(track, key, enabled)
     local thumb, value = track + 1, track + 2
@@ -49,25 +47,25 @@ function toggle(track, key, enabled)
     publish(key, enabled and on or off)
 end
 
-function card(node, action)
-    set(node, 'color', action and selected == action and pressed or surface)
-end
 function offsetButton(node, action, enabled)
     local down = selected == action
     set(node, 'color', down and accent or background)
     set(node + 1, 'color', not enabled and muted or down and background or accent)
 end
 function paint()
-    card(ui.back_button, 'back')
-    card(ui.language_card, page and 'language' or 'formats')
-    for i = 1, 5 do card(cards[i], page and i or ordinary[i]) end
+    set(ui.back_button, 'color', selected == 'back' and pressed or surface)
+    set(ui.language_card, 'color', selected == (page and 'language' or 'formats') and pressed or surface)
+    for i = 1, 5 do
+        set(cards[i], 'color', selected and selected == (page and i or ordinary[i]) and pressed or surface)
+    end
     if page then return end
-    card(ui.title - 1, 'power')
+    set(ui.title - 1, 'color', selected == 'power' and pressed or surface)
     offsetButton(ui.utc_card + 2, 'offset_down', offset > -720)
     offsetButton(ui.utc_card + 4, 'offset_up', offset < 840)
 end
 
 function refresh()
+    set(radio + 5, 'visible', page == 'formats' and 1 or 0)
     if page == 'formats' then
         publish('row1', (read(formats[1]) or '24') .. (russian and '-часовой формат' or '-hour clock'))
         publish('row2', (russian and 'Дата   ' or 'Date   ') .. dates[read(formats[2]) or 'dmy'])
@@ -83,7 +81,8 @@ function refresh()
         ble = read('ble_available') == 1
         set(radio + 1, 'color', ble and text or muted)
         for node = radio + 2, radio + 4 do set(node, 'visible', ble and 1 or 0) end
-        set(radio + 5, 'visible', ble and 0 or 1)
+        publish('row1', (ignite.read(locale, 'bluetooth') or 'bluetooth')
+            .. (ble and '' or '   ' .. (ignite.read(locale, 'ble_unavailable') or '—')))
         if ble then toggle(radio + 2, 'radio', read('ble_enabled') == '1') end
         toggle(seconds + 2, 'seconds', read('show_seconds') == '1')
         toggle(motion + 2, 'motion', read('reduce_motion') == '1')
@@ -108,7 +107,7 @@ function hit(x, y)
     if x < 12 or x >= 268 or y >= 231 then return nil end
     if page == 'formats' then
         local dy = y - 56
-        return dy < 162 and dy % 54 < 49 and 1 + dy // 54 or nil
+        return dy < 147 and dy % 49 < 44 and 1 + dy // 49 or nil
     end
     local row = 1 + (y - 56) // 35
     if page then return row end
@@ -127,9 +126,9 @@ function openPage(action)
     for node = radio + 1, motion + 4 do set(node, 'visible', 0) end
     for i = 1, (page == 'power' and 5 or 3) do
         if page == 'formats' then
-            set(cards[i], 'y', 56 + (i - 1) * 54)
-            set(cards[i], 'h', 49)
-            set(cards[i] + 1, 'y', 69 + (i - 1) * 54 + (i == 2 and 18 or 0))
+            set(cards[i], 'y', 56 + (i - 1) * 49)
+            set(cards[i], 'h', 44)
+            set(cards[i] + 1, 'y', 67 + (i - 1) * 49 + (i == 2 and 18 or 0))
         end
         set(cards[i], 'visible', 1)
         set(cards[i] + 1, 'visible', 1)

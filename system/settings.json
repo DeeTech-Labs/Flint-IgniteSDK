@@ -2,7 +2,7 @@
     "id": "system.settings",
     "name": "Settings",
     "publisher": "deetech",
-    "version": 8,
+    "version": 9,
     "components": [
         {
             "id": "main",
@@ -127,12 +127,12 @@
                 },
                 {
                     "kind": "text",
-                    "x": 134,
-                    "y": 60,
-                    "w": 120,
+                    "x": 26,
+                    "y": 206,
+                    "w": 228,
                     "h": 21,
                     "overflow": "ellipsis",
-                    "text": "${locale:ble_unavailable}",
+                    "text": "${app.sync}  ${settings:last_sync_date}",
                     "color": "theme.muted",
                     "center": true
                 },

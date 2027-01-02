@@ -318,7 +318,7 @@ static int settingsBudget(Core &core, std::string_view language, bool formats) {
         for (int step = 0; step < 300; ++step) {
             const int row = step % 3;
             state.action.clear();
-            CHECK(tap(120, 80 + 54 * row) && state.action == keys[row]);
+            CHECK(tap(120, 78 + 49 * row) && state.action == keys[row]);
         }
         std::cout << "Settings formats " << language << " peak " << app.peak() << '\n';
         return 0;
@@ -402,6 +402,19 @@ int main(int argc, char **argv) {
         selection.n(unsigned(Role::locale), 1);
         selection.text(std::string(locale) == "ru" ? "system.locale-ru/ru" : "system.locale/en");
         CHECK(request(Method::role_set, selection) == Error::ok);
+        if (spark && !iconList && std::string_view(locale) == "en") {
+            CHECK(core.launch("system.settings", "main") == Error::ok);
+            core.tick();
+            for (auto kind : {InputKind::touch_down, InputKind::touch_up}) {
+                CHECK(core.postInput({kind, 0, core.runtime().generation(), 220, 26}) == Error::ok);
+                core.tick();
+            }
+            FlintRender::Scene empty;
+            CHECK(core.scene(empty) == Error::ok);
+            CHECK(std::string_view(reinterpret_cast<const char *>(empty.data), empty.used)
+                      .find("Last sync  —") != std::string_view::npos);
+            CHECK(preview(core, empty, output / "en-formats-unset.ppm"));
+        }
         if (iconList || fixture == "labels") {
             CHECK(core.launch("system.launcher", "main") == Error::ok);
             const auto input = [&](InputKind kind, int x, int y) {
@@ -639,6 +652,10 @@ int main(int argc, char **argv) {
                     power.text("watch_only");
                     CHECK(request(Method::settings_set, power) == Error::ok);
                     core.tick();
+                    Writer offset;
+                    offset.text("utc_offset");
+                    offset.text("180");
+                    CHECK(request(Method::settings_set, offset) == Error::ok);
                     CHECK(tap(220, 26));
                     const bool ru = std::string_view(locale) == "ru";
                     const auto checkFormats = [&](const char *hour, const char *date, bool monday,
@@ -647,6 +664,12 @@ int main(int argc, char **argv) {
                         CHECK(core.scene(scene) == Error::ok && scene.valid);
                         const std::string_view content(
                             reinterpret_cast<const char *>(scene.data), scene.used);
+                        const std::string_view sample(date);
+                        const auto sync = sample == "31.12.2026" ? "04.11.2026"
+                            : sample == "12/31/2026"             ? "11/04/2026"
+                                                                 : "2026-11-04";
+                        CHECK(content.find(std::string(ru ? "Синхр.  " : "Last sync  ") + sync) !=
+                            content.npos);
                         CHECK(content.find(std::string(hour) +
                                   (ru ? "-часовой формат" : "-hour clock")) != content.npos &&
                             content.find(date) != content.npos);
@@ -663,12 +686,13 @@ int main(int argc, char **argv) {
                                  : std::filesystem::path{}));
                         return 0;
                     };
+                    CHECK(tap(135, 214) && tap(135, 100) && tap(135, 198));
                     CHECK(checkFormats("24", "31.12.2026", true, "default") == 0);
                     CHECK(contact(InputKind::touch_down, 100, 132));
                     CHECK(checkFormats("24", "31.12.2026", true, "pressed") == 0);
                     CHECK(contact(InputKind::touch_cancel, 100, 132));
-                    CHECK(contact(InputKind::touch_down, 150, 104) &&
-                        contact(InputKind::touch_up, 150, 110));
+                    CHECK(contact(InputKind::touch_down, 150, 99) &&
+                        contact(InputKind::touch_up, 150, 105));
                     CHECK(checkFormats("24", "31.12.2026", true, nullptr) == 0);
                     CHECK(tap(100, 80) && tap(100, 134) && tap(100, 188));
                     CHECK(checkFormats("12", "12/31/2026", false, "us") == 0);

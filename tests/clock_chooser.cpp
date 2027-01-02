@@ -450,6 +450,27 @@ int main(int argc, char **argv) {
     leap.n(1709247600, 8); // 29 February 23:00 UTC, 1 March midnight locally.
     CHECK(call(Method::time_set, leap) == Error::ok);
     CHECK(text() == "2024-03-0112:00:00AM");
+    CHECK(!frame("trusted-midnight", false).empty());
+    CHECK(boot() && target() == stock);
+    for (bool ru : {false, true}) {
+        CHECK(select(Role::locale, ru ? "system.locale-ru/ru" : "system.locale/en") == Error::ok);
+        const std::string warning = ru ? "Время неточное" : "Time approximate";
+        CHECK(text() == "2024-03-0112:00:00AM" + warning);
+        auto pixels = frame(ru ? "ru-approximate" : "en-approximate", false);
+        CHECK(!pixels.empty());
+        FlintRender::Canvas canvas(pixels.data(), 280, 240);
+        CHECK(clearSparkCorners(canvas, pixels[0]));
+        CHECK(setting("show_seconds", "0") == Error::ok);
+        CHECK(text() == "2024-03-0112:00AM" + warning);
+        CHECK(!frame(ru ? "ru-approximate-min" : "en-approximate-min", false).empty());
+        CHECK(setting("show_seconds", "1") == Error::ok);
+        CHECK(setting("utc_offset", "780") == Error::ok);
+        CHECK(text() == "2024-03-0112:00:00PM" + warning);
+        CHECK(!frame(ru ? "ru-approximate-pm" : "en-approximate-pm", false).empty());
+        CHECK(setting("utc_offset", "60") == Error::ok);
+    }
+    CHECK(call(Method::time_set, leap) == Error::ok);
+    CHECK(text() == "2024-03-0112:00:00AM");
     at += 1000;
     core->tick();
     CHECK(text() == "2024-03-0112:00:01AM");
