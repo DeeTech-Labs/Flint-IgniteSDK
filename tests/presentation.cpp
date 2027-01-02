@@ -72,6 +72,14 @@ int main(int argc, char **argv) {
         platform.monotonic = [&] { return now; };
         Platform::PairingPrompt pairing;
         platform.pairing_prompt = [&] { return pairing; };
+        bool rejectBrightness = false;
+        unsigned brightness = 0;
+        platform.brightness_apply = [&](unsigned level) {
+            if (rejectBrightness)
+                return Error::io_error;
+            brightness = level;
+            return Error::ok;
+        };
         Core *viewer = nullptr;
         bool removingPresented = false, packagePresentDuringFrame = false;
         const auto store = root / (ru ? "ui-ru" : "ui-en");
@@ -235,6 +243,25 @@ int main(int argc, char **argv) {
         grant.data.back() = 0;
         CHECK(request(Method::permission_set, grant) == Error::ok);
         CHECK(shot("access-revoked", ru ? "Доступ отозван" : "Access revoked"));
+        // Synchronous storage progress must not escape under flashlight brightness.
+        now += 4000;
+        core.tick();
+        const auto gesture = [&](int16_t x, int16_t y, int16_t endX, int16_t endY) {
+            const auto owner = core.runtime().generation();
+            return core.postInput({InputKind::touch_down, 0, owner, x, y}) == Error::ok &&
+                core.postInput({InputKind::touch_up, 0, owner, endX, endY}) == Error::ok && core.tick();
+        };
+        CHECK(gesture(140, 5, 140, 90));
+        CHECK(gesture(220, 190, 80, 190));
+        CHECK(gesture(74, 120, 74, 120));
+        CHECK(gesture(120, 30, 120, 200) && brightness == 5);
+        removingPresented = packagePresentDuringFrame = false;
+        rejectBrightness = true;
+        CHECK(request(Method::remove, removal) == Error::ok);
+        CHECK(!removingPresented && !packagePresentDuringFrame && core.brightnessRestorePending());
+        rejectBrightness = false;
+        now += 1000;
+        CHECK(core.tick() && !core.brightnessRestorePending() && brightness == 100);
     }
     std::cout << "Real transfer, validation, removal, interruption, error, pairing and permission "
                  "screens passed\n";

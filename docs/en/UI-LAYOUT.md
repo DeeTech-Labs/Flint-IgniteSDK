@@ -236,6 +236,7 @@ outside the brightness slider. A gesture starting on the slider controls only
 brightness. Leaving the slider cancels the change and keeps the panel open.
 
 ![Tools](../../.github/assets/quick-tools-en.png)
+![Flashlight brightness](../../.github/assets/quick-flash-en.png)
 ![Touch guard](../../.github/assets/quick-lock-en.png)
 
 - **Bluetooth** shows the latest state reported by the watch. **Starting** and
@@ -249,8 +250,12 @@ brightness. Leaving the slider cancels the change and keeps the panel open.
   A rejected settings change leaves **Connected** or **Advertising** visible.
   Without a link snapshot, **On** and **Off** show the local setting.
   **Unavailable** then indicates missing policy support and **Error** a failed policy check.
-- **Flashlight** fills the display with white. Tap to return. The brightness
-  setting, profile cap and display timeout still apply.
+- **Flashlight** fills the screen with white. Drag up anywhere to brighten
+  it or down to dim it. The range runs from 5% to the profile maximum.
+  Lift your finger to hide the scale and keep that level until you leave.
+  A cancelled drag restores the previous level. Tap to return to Tools.
+  Saved brightness, automatic mode and the screen timeout stay unchanged.
+  Without brightness control, the screen still lights up white and accepts a tap.
 - **Lock touch input** prevents accidental taps until you unlock or restart.
   Hold Unlock for two seconds and lift your finger when Release appears.
   Moving more than eight pixels across both axes combined, leaving the target
@@ -260,8 +265,33 @@ brightness. Leaving the slider cancels the change and keeps the panel open.
 Each tile measures 124×160 pixels with an 8-pixel gap. The unlock button
 measures 232×68 pixels. Both pages and tools work without Lua.
 
+The vertical drag starts beyond 8 pixels when vertical travel is at least
+1.5 times horizontal travel. A 152-pixel drag covers the full range.
+Moving more than 8 pixels in total across both axes cancels the tap,
+even when the finger returns. **Target** marks a pending percentage.
+After a successful `Platform::brightness_apply` the label shows the profile
+limit. A failed write shows **Brightness error** and retries after one second.
+An idle flashlight adds no timer.
+
+PWR closes the flashlight and returns `false` so the OS can handle the button.
+After a successful `displayOff()`, including a timeout, call
+`Core::notifyDisplayOff()` on the owner thread. Skip this call if shutdown
+failed. It cancels only the flashlight or its pending gesture. It leaves
+touch guard and app focus intact. Pairing, alarms and foreground changes also
+end the flashlight. On exit Core immediately restores the current policy
+with the latest profile ceiling, automatic reading or manual setting.
+
+Check `Core::brightnessRestorePending()` after `scene()` and before revealing
+the screen. While it returns `true`, withhold ordinary frames. Core also
+skips synchronous `Platform::present` during recovery. After acknowledgement,
+draw a full frame before revealing it. Service `tick()` at `nextWake(display)`.
+The first retry is due after one second. If it fails, an active display
+keeps a one-second retry deadline. An off display waits for an independent
+wake. Use `DisplayState::active` when waiting to show a requested frame,
+even if the backlight is still hidden.
+
 **OS adapter.** Rebuild C++ consumers with the updated `Platform` and factory
-`system.status` v7. The optional `Platform::ble_link_state` callback returns a
+`system.status` v8. The optional `Platform::ble_link_state` callback returns a
 cached `flint::BleLinkState` GAP snapshot without I/O or side effects. While the
 tools page is visible, Core reads it on the next existing tick. A change updates
 the label without interrupting a touch or scheduling periodic wakeups.

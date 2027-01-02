@@ -272,7 +272,7 @@ void Core::operationUpdate(OperationPhase phase, uint32_t done, uint32_t total, 
     if (changed || at < operationPaintAt_ || at - operationPaintAt_ >= 100)
         operationDirty_ = true;
 }
-bool Core::operationTick() {
+bool Core::operationTick(bool deferredBrightness) {
     if (platform_.system_ui && platform_.pairing_prompt) {
         const auto prompt = platform_.pairing_prompt();
         if (prompt.code >= 0 && prompt.code <= 999999) {
@@ -319,6 +319,9 @@ bool Core::operationTick() {
         }
     } else if (quick_.owner)
         quickTick();
+    // Resolve a tap, pairing, alarm or owner loss before writing a flashlight target.
+    if (deferredBrightness)
+        brightnessTick(platform_.monotonic());
     const bool dirty = operationDirty_;
     operationDirty_ = false;
     return dirty;
@@ -423,6 +426,7 @@ bool Core::quickValid() const {
 void Core::closeQuick() {
     if (!quick_.owner)
         return;
+    const bool flashlight = quick_.page == QuickAction::light;
     quick_ = {};
     navigationContact_.reset();
     presentation_.reset();
@@ -430,6 +434,20 @@ void Core::closeQuick() {
     operationUntil_ = UINT64_MAX;
     operationDirty_ = true;
     notice_ = false;
+    if (flashlight && lightState_ == LightState::active)
+        brightnessTick(platform_.monotonic());
+}
+
+void Core::notifyDisplayOff() {
+    if (quick_.page == QuickAction::light)
+        closeQuick();
+    else if (quick_.pending == QuickAction::light || quick_.pressed == QuickAction::light)
+        cancelQuickContact();
+}
+
+bool Core::brightnessRestorePending() const {
+    return lightState_ == LightState::restoring || lightState_ == LightState::waiting ||
+        (lightState_ == LightState::active && (quick_.page != QuickAction::light || !quickValid()));
 }
 
 // A committed setting can replace the action under a held or just-released finger.
@@ -444,6 +462,7 @@ void Core::quickSettingChanged(QuickAction first, QuickAction second) {
 }
 
 void Core::cancelQuickContact() {
+    quick_.lightDrag = 0;
     navigationContact_.reset();
     quick_.pending = QuickAction::none;
     quick_.pressed = QuickAction::none;
@@ -453,6 +472,10 @@ void Core::cancelQuickContact() {
 }
 
 bool Core::consumePowerButton(DisplayState display) {
+    if (quick_.page == QuickAction::light) {
+        closeQuick();
+        return false; // PWR still belongs to display policy.
+    }
     if (quick_.page != QuickAction::lock || !quickValid())
         return false;
     cancelQuickContact();
@@ -531,7 +554,8 @@ Error Core::quickInput(InputEvent event) {
     if (quick_.pending != QuickAction::none)
         return Error::ok;
     // A new down after a missing release must never inherit an old hold.
-    if (locked && event.kind == InputKind::touch_down && navigationContact_) {
+    const bool light = quick_.page == QuickAction::light;
+    if ((locked || light) && event.kind == InputKind::touch_down && navigationContact_) {
         const bool same = navigationContact_->pointer == event.pointer;
         cancelQuickContact();
         if (!same)
@@ -543,6 +567,8 @@ Error Core::quickInput(InputEvent event) {
             return Error::invalid_argument;
         navigationContact_ = NavigationContact{
             quick_.owner, event.at ? event.at : now, event.value, event.x, event.y, event.pointer};
+        if (light)
+            quick_.lightStart = std::min(brightness_, powerPolicy().brightnessCap);
         quick_.pressed = hit;
         quick_.slider = hit == QuickAction::level;
         if (hit == QuickAction::unlock && navigationContact_->at <= UINT64_MAX - QuickHoldMs)
@@ -551,10 +577,28 @@ Error Core::quickInput(InputEvent event) {
     } else if (!navigationContact_ || navigationContact_->pointer != event.pointer ||
         (event.kind != InputKind::touch_move && event.kind != InputKind::touch_up))
         return Error::ok;
-    const auto &contact = *navigationContact_;
+    auto &contact = *navigationContact_;
     if (event.at && event.at < contact.at)
         return Error::invalid_argument;
     const int up = contact.y - event.y, dx = std::abs(event.x - contact.x);
+    // Diagonal jitter can already disqualify a tap before either axis reaches
+    // the drag threshold. Decide the axis once, independently of tap eligibility.
+    if (light && !contact.moved && std::max(dx, std::abs(up)) > 8) {
+        contact.moved = true;
+        contact.holdCancelled = 2 * std::abs(up) < 3 * dx;
+    }
+    if (light && contact.moved && !contact.holdCancelled && platform_.brightness_apply &&
+        brightness_ <= 100) {
+        // Relative to the acknowledged level at contact, never the last move.
+        const int cap = powerPolicy().brightnessCap;
+        const int shift = (std::abs(up) * (cap - 5) + 76) / 152;
+        const unsigned target =
+            std::clamp(int(quick_.lightStart) + (up < 0 ? -shift : shift), 5, cap);
+        operationDirty_ |= quick_.lightDrag != target;
+        quick_.lightDrag = target;
+        if (event.kind == InputKind::touch_up)
+            quick_.lightLevel = target;
+    }
     if (hit != quick_.pressed || (hit != QuickAction::level && dx + std::abs(up) > 8)) {
         operationDirty_ |= quick_.pressed != QuickAction::none;
         quick_.pressed = QuickAction::none;
@@ -604,6 +648,8 @@ void Core::quickTick() {
     }
     const auto action = quick_.pending == QuickAction::unlock ? QuickAction::tools : quick_.pending;
     quick_.pending = QuickAction::none;
+    if (action == QuickAction::light && brightnessRestorePending())
+        return;
     // Sample only on entry or an existing tick of the visible tools page.
     if (platform_.ble_link_state &&
         (action == QuickAction::tools ||
@@ -626,6 +672,7 @@ void Core::quickTick() {
         }
         notice_ = true;
         noticeKey_ = "quick";
+        quick_.lightLevel = 0;
         quick_.page = action;
         if (action != QuickAction::open)
             return;

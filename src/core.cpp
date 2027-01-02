@@ -769,13 +769,19 @@ uint64_t Core::clockRedrawDeadline(uint64_t at, DisplayState display) const {
 }
 uint64_t Core::nextWake(DisplayState display) const {
     const auto at = platform_.monotonic();
-    if ((chooser_ && chooser_->dirty) || !pendingUiAction_.empty() || install_ || operationDirty_ ||
+    if ((quick_.page == QuickAction::light && !quickValid()) ||
+        (chooser_ && chooser_->dirty) || !pendingUiAction_.empty() || install_ || operationDirty_ ||
         (edge_ && edge_->dirty) || !events_.empty())
         return at;
     auto next = std::min({clockRedrawDeadline(at, display), clockHoldDeadline(),
         runtime_.nextWake(), sensors_.nextWake(foregroundBinding_.key), backgroundNextWake(),
         systemNext_, alarmNext_, timer_.deadline, nextEpochSave_, startupUntil_, operationUntil_,
         quick_.releaseAt});
+    // While the OS needs a visible frame, keep a rate-limited restore deadline.
+    // A sleeping panel gets one scheduled retry, then waits for an independent wake.
+    if (display == DisplayState::active && lightState_ == LightState::waiting &&
+        brightnessAt_ <= UINT64_MAX - 1000)
+        next = std::min(next, brightnessAt_ + 1000);
     // Backend conversion/sampling deadlines must wake an otherwise idle Core. Do not use
     // Broker's combined wake here: a throttled service's pending event must wait for tokens.
     if (platform_.sensors)
@@ -1616,6 +1622,7 @@ bool Core::tick() {
         checkpointEpoch();
     advanceInstall();
     sensorOwner();
+    const bool deferredBrightness = quick_.page == QuickAction::light;
     systemTick(platform_.monotonic());
     if (sensorDiagnostic_.session && platform_.monotonic() >= sensorDiagnostic_.expires)
         stopSensorDiagnostic();
@@ -1698,7 +1705,7 @@ bool Core::tick() {
         events_.post({2, 0, runtime_.generation()});
     }
     alarmTick(platform_.monotonic());
-    const bool operationDirty = operationTick();
+    const bool operationDirty = operationTick(deferredBrightness);
     const bool edgeDirty = edgeTick();
     bool dirty = logicDirty || operationDirty || edgeDirty;
     Event event;
@@ -2578,7 +2585,7 @@ Frame Core::handle(const Frame &request, Session &session) {
             if (platform_.present && presentation_ && !notice_ &&
                 operationPhase_ == OperationPhase::removing) {
                 FlintRender::Scene status;
-                if (scene(status) == Error::ok)
+                if (scene(status) == Error::ok && !brightnessRestorePending())
                     platform_.present(status);
             }
             error = removePackage(id, false);
@@ -3003,6 +3010,9 @@ Frame Core::handle(const Frame &request, Session &session) {
             fail(Error::not_supported);
             break;
         }
+    // A Companion role change can replace the owner before either scene() or tick().
+    if (quick_.page == QuickAction::light && !quickValid())
+        closeQuick();
     if (error == Error::ok && request.method != Method::scene && request.method != Method::info &&
         request.method != Method::packages && request.method != Method::package_read &&
         request.method != Method::permissions_get && request.method != Method::settings_get &&

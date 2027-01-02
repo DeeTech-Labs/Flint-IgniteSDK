@@ -2,7 +2,7 @@
     "id": "system.status",
     "name": "System status",
     "publisher": "deetech",
-    "version": 7,
+    "version": 8,
     "components": [
         {
             "id": "main",
@@ -357,7 +357,12 @@
             "id": "light",
             "type": "app",
             "ui": [
-                {"kind": "rect", "w": 280, "h": 240, "color": "#ffffff"}
+                {"kind": "rect", "w": 280, "h": 240, "color": "#ffffff"},
+                {"kind": "text", "x": 49, "y": 29, "w": 158, "h": 43, "font": 2, "center": true, "overflow": "clip", "text": "${light.level}", "color": "#000000"},
+                {"kind": "text", "x": 172, "y": 54, "w": 32, "h": 21, "overflow": "clip", "text": "%", "color": "#000000"},
+                {"kind": "text", "x": 40, "y": 84, "w": 200, "h": 21, "center": true, "overflow": "clip", "text": "${light.limit}", "color": "#000000"},
+                {"kind": "rounded", "x": 20, "y": 44, "w": 4, "h": 156, "extra": 2, "color": "#000000"},
+                {"kind": "rounded", "x": 13, "y": 38, "w": 18, "h": 16, "extra": 7, "color": "#000000"}
             ],
             "permissions": ["ui.render", "system.locale.read"],
             "budget": {"internal": 24576, "external": 0, "instructions": 4096},

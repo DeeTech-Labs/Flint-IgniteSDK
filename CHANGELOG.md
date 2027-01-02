@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Restore Spark flashlight brightness on display shutdown and owner changes before showing ordinary frames. OS adapters should call `Core::notifyDisplayOff()` after successful shutdown and check `Core::brightnessRestorePending()` before revealing the display. A successful retry requests a [fresh frame](docs/en/UI-LAYOUT.md).
 - Cancel all active touch contacts when a modal opens. A pressed button in the underlying app no longer sticks when the pointer ID is nonzero. Releases queued before the modal cannot activate that button.
 - Require `CapTouchBounds` (65536) for World Clock v2. Update the watch firmware if installation reports `not_supported`. The compiler and Core validate the required Lua touch declarations. Lua moves and releases include actual diagonal extrema so batched moves preserve tap distances. Rebuild C++ consumers and construct [MoveBounds](docs/en/SDK.md) from one point, then include each additional sample.
 - Let the OS handle PWR immediately after Companion replaces the clock, even before the next Core tick. The previous touch guard no longer consumes the button press.
@@ -77,6 +78,7 @@ The format follows Keep a Changelog.
 - Keep revocation denied in RAM if durable persistence fails, suppress pending readings after revoke, and distinguish saved output policy from failed hardware acknowledgement.
 
 ### Added
+- Drag vertically anywhere in the Spark [flashlight](docs/en/UI-LAYOUT.md) to adjust brightness temporarily within the active profile. Tap to exit and restore the current brightness policy. Rebuild Core with factory `system.status` v8.
 - Foreground Lua apps can refresh power and language without polling. Declare `CapPreferenceEvents` (131072) when this behavior is required. Core coalesces changes to subscribed keys in one `preferences_changed` event per tick. An authorized language read also subscribes when the current locale lacks `language_code`.
 - Add [Device Info](docs/en/DEVICE-INFO.md) as an installable Spark app showing the device profile, canvas size, build ID and active power mode. Device Info identifies Ignite and Flare simulators and refreshes on language and power changes without polling. Back uses the updated Core touch bounds to cancel a press that leaves the button and returns within one tick.
 - Lua screens that read `time_source` receive one `time_changed` event for pending changes to UTC, offset or time preferences. Refresh on resume to subscribe again. Rebuild C++ consumers with the updated Runtime.
