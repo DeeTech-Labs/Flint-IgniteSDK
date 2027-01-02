@@ -24,7 +24,8 @@ bool clockFace(const ComponentInfo &component) {
 } // namespace
 uint64_t Core::clockHoldDeadline() const {
     constexpr uint64_t delay = 600;
-    if (!navigationContact_ || navigationContact_->moved || navigationContact_->holdCancelled ||
+    if (powerPolicy().watchOnly || !navigationContact_ || navigationContact_->moved ||
+        navigationContact_->holdCancelled ||
         chooser_ || presentation_ || quick_.owner || !(platform_.capabilities & CapTouchEvents) ||
         (runtime_.scripted() && navigationContact_->x < 244) ||
         navigationContact_->owner != runtime_.consumerGeneration() ||
@@ -112,6 +113,8 @@ bool Core::chooserPage(size_t index) {
     return true;
 }
 Error Core::openChooser() {
+    if (powerPolicy().watchOnly)
+        return Error::permission_denied;
     if (!(platform_.capabilities & CapTouchEvents))
         return Error::not_supported;
     if (presentation_ || runtime_.state() != State::active)
@@ -457,6 +460,8 @@ Error Core::clockInput(InputEvent event) {
     return error == Error::ok ? edgeInput(event) : error;
 }
 Error Core::edgeInput(InputEvent event) {
+    if (powerPolicy().watchOnly)
+        return event.generation == runtime_.generation() ? Error::ok : Error::stale_handle;
     if (navigationContact_ && navigationContact_->owner != runtime_.consumerGeneration())
         navigationContact_.reset();
     // Scripted faces own their controls outside the reserved right edge.

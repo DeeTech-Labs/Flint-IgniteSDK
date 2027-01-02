@@ -193,9 +193,10 @@ Error Core::quickRender(FlintRender::Scene &scene) {
         (dragging || brightnessError_ == Error::ok);
     const bool ru = locale_.contains("language_code") && locale_.at("language_code") == "ru";
     Values values;
-    values["quick.title"] = quick_.error == Error::ok && brightnessError_ == Error::ok
-        ? local("quick_title", ru ? "Быстрый доступ" : "Quick settings")
-        : local("action_error", "Action failed");
+    values["quick.title"] = quick_.error != Error::ok || brightnessError_ != Error::ok
+        ? local("action_error", "Action failed")
+        : powerPolicy().watchOnly ? (ru ? "Только часы" : "Watch only")
+                                  : local("quick_title", ru ? "Быстрый доступ" : "Quick settings");
     values["quick.brightness"] = cap < 100 ? (ru ? "До " : "Max ") + std::to_string(cap) + "%"
                                            : local("brightness", ru ? "Яркость" : "Brightness");
     values["quick.level"] = valid ? std::to_string(level) + "%" : "—";
@@ -204,7 +205,8 @@ Error Core::quickRender(FlintRender::Scene &scene) {
         : muteError_ != Error::ok                 ? local("quick_error", ru ? "Ошибка" : "Error")
         : muted                                   ? local("silent", ru ? "Без звука" : "Silent")
                 : local("sound_on", ru ? "Со звуком" : "Sound on");
-    values["quick.settings"] = local("settings", "Settings");
+    values["quick.settings"] = powerPolicy().watchOnly ? (ru ? "Выйти" : "Exit")
+                                                       : local("settings", "Settings");
     const auto result = presentation_->render(values, scene);
     if (result != Error::ok)
         return result;

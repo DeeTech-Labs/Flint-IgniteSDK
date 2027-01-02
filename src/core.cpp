@@ -587,6 +587,43 @@ const Core::PowerPolicy *Core::findPowerProfile(std::string_view name) {
             return &profile;
     return nullptr;
 }
+Error Core::showWatchOnlyClock(bool keepSettings) {
+    // Only the factory clock guarantees a native path back to Quick Settings.
+    Installed clock;
+    File file;
+    Package package;
+    const auto error = packages_.locate("system.clock", clock, file, package);
+    if (error != Error::ok)
+        return error;
+    if (!clock.factory ||
+        !std::any_of(clock.manifest.components.begin(), clock.manifest.components.end(),
+            [](const auto &component) {
+                return component.id == "main" && component.type == Component::watchface &&
+                    component.role == Role::clock && !component.logicSection;
+            }))
+        return Error::permission_denied;
+    if (keepSettings && platform_.system_ui) {
+        Installed status;
+        const auto result = packages_.locate("system.status", status);
+        if (result != Error::ok)
+            return result;
+        if (!status.factory ||
+            !std::any_of(status.manifest.components.begin(), status.manifest.components.end(),
+                [](const auto &component) {
+                    return component.id == "quick" && component.type == Component::app &&
+                        !component.logicSection;
+                }))
+            return Error::permission_denied;
+    }
+    if (keepSettings && runtime_.manifest().id == "system.settings" &&
+        runtime_.component().id == "main") {
+        Installed settings;
+        if (packages_.locate("system.settings", settings) == Error::ok && settings.factory)
+            return Error::ok;
+    }
+    return runtime_.launchValidated(file, package, std::move(clock.manifest), "main",
+        platform_.memory, platform_.capabilities);
+}
 Error Core::setPowerProfile(std::string_view name) {
     const auto *next = findPowerProfile(name);
     if (!next)
@@ -596,15 +633,40 @@ Error Core::setPowerProfile(std::string_view name) {
     auto [entry, inserted] = settings_.try_emplace("power_profile");
     std::string previous(name);
     entry->second.swap(previous);
-    const auto error = persistSettings();
+    const auto generation = runtime_.generation();
+    const bool splash = startupGeneration_ && startupGeneration_ == generation;
+    const auto id = runtime_.manifest().id;
+    const auto component = runtime_.component().id;
+    PendingWrite write;
+    auto error = prepareSettings(write);
+    if (error == Error::ok && next->watchOnly)
+        error = showWatchOnlyClock(true);
+    if (error == Error::ok)
+        error = write.publish();
     if (error != Error::ok) {
         if (inserted)
             settings_.erase(entry);
         else
             entry->second.swap(previous);
+        if (runtime_.generation() != generation)
+            restoreForeground(id, component, splash);
         return error;
     }
+    const bool leaving = powerPolicy().watchOnly;
     power_ = next;
+    if (leaving || next->watchOnly) {
+        startupGeneration_ = 0;
+        startupUntil_ = UINT64_MAX;
+        closeQuick();
+        if (chooser_)
+            closeChooser();
+        navigationContact_.reset();
+        edge_.reset();
+        launcherHandoff_ = {};
+        pendingUiAction_.clear();
+        if (leaving && isSystemClock() && settings_.contains("role1"))
+            activateRole(Role::clock);
+    }
     systemNext_ = 0;
     invalidateLauncherPreview();
     return Error::ok;
@@ -688,11 +750,16 @@ void Core::invalidateLauncherPreview() {
     }
     previewRetry_ = false;
 }
-Error Core::persistSettings() {
+Error Core::prepareSettings(PendingWrite &write) const {
     const auto bytes = valuesBytes(settings_);
     if (settings_.size() > 128 || bytes.size() > 8192)
         return Error::resource_exhausted;
-    return writeAtomic(packages_.root() + "/settings.bin", bytes) ? Error::ok : Error::io_error;
+    return write.prepare(packages_.root() + "/settings.bin", bytes);
+}
+Error Core::persistSettings() {
+    PendingWrite write;
+    const auto result = prepareSettings(write);
+    return result == Error::ok ? write.publish() : result;
 }
 static Bytes grantsBytes(const std::vector<PermissionRecord> &grants, std::string_view exclude) {
     const auto keep = [&](const auto &g) { return g.enabled && g.package != exclude; };
@@ -1036,7 +1103,7 @@ Error Core::begin() {
     }
     activateRole(Role::theme);
     activateRole(Role::locale);
-    if (platform_.power_on) {
+    if (platform_.power_on && !powerPolicy().watchOnly) {
         // A splash must not mask the absence of a usable clock during initial recovery checks.
         error = activateRole(Role::clock);
         if (error != Error::ok)
@@ -1066,7 +1133,10 @@ Error Core::selectClock(std::string_view selection) {
     const auto result = activateRole(Role::clock, selection);
     if (result == Error::ok || runtime_.consumerGeneration() == owner)
         return result;
-
+    restoreForeground(previous, component, splash);
+    return result;
+}
+void Core::restoreForeground(const std::string &previous, const std::string &component, bool splash) {
     // Release the rejected candidate before checking memory for the previous app.
     runtime_.stop();
     // Relaunching the splash would orphan its generation-bound handoff. Complete
@@ -1082,9 +1152,15 @@ Error Core::selectClock(std::string_view selection) {
         activateRole(Role::clock);
     // Failed Companion requests do not normally schedule a repaint.
     events_.post({4, 0, runtime_.generation()});
-    return result;
 }
 Error Core::activateRole(Role role, std::string_view selection) {
+    if (powerPolicy().watchOnly && role != Role::theme && role != Role::locale) {
+        if (!selection.empty() || role == Role::launcher)
+            return Error::permission_denied;
+        if (role == Role::clock)
+            return showWatchOnlyClock();
+        return launch("system.settings", "main");
+    }
     const auto key = "role" + std::to_string(unsigned(role));
     std::string selected(selection);
     if (selected.empty()) {
@@ -1181,6 +1257,12 @@ Error Core::activateRole(Role role, std::string_view selection) {
 }
 
 Error Core::launch(std::string_view id, std::string_view component) {
+    if (powerPolicy().watchOnly) {
+        if (id == "system.clock" && component == "main")
+            return showWatchOnlyClock();
+        if (id != "system.settings" || component != "main")
+            return Error::permission_denied;
+    }
     // The factory chooser uses a separate view so Back restores the caller and its scroll
     // position. A hold on a face enters the very same view.
     if (id == "system.watchfaces" && component == "main")
@@ -1191,6 +1273,8 @@ Error Core::launch(std::string_view id, std::string_view component) {
     auto error = packages_.locate(id, p, file, package);
     if (error != Error::ok)
         return error;
+    if (powerPolicy().watchOnly && !p.factory)
+        return Error::permission_denied;
     if (id != "system.calendar" || runtime_.manifest().id != id)
         calendar_ = {};
     const auto position = launcherStart(p);
@@ -1610,6 +1694,8 @@ static IconStyle iconStyle(const Values &theme) {
         appearance != theme.end() && appearance->second == "dark"};
 }
 bool Core::launcherIdle() const {
+    if (powerPolicy().watchOnly)
+        return false;
     // Speculative work must not walk the catalog to fetch the restored page.
     const auto first = uint32_t(launcherPosition_.first);
     if (first < launcherFirst_ || first - launcherFirst_ > launcherRows_.size() - 4 ||
@@ -1917,7 +2003,7 @@ void Core::advanceInstall() {
                 unlink((packages_.staging() + ".meta").c_str());
                 refreshProviders(installedId, install_.get());
             }
-            if (active && error == Error::ok) {
+            if (active && error == Error::ok && !powerPolicy().watchOnly) {
                 const auto launchError = runtime_.launchPrepared(
                     *install_, component, platform_.memory, platform_.capabilities);
                 if (launchError != Error::ok) {
@@ -2707,6 +2793,8 @@ Frame Core::handle(const Frame &request, Session &session) {
                 break;
             }
             const auto previous = settings_;
+            if (powerPolicy().watchOnly)
+                settings_.erase("power_profile");
             for (auto role :
                 {Role::clock, Role::launcher, Role::settings, Role::theme, Role::locale})
                 settings_.erase("role" + std::to_string(unsigned(role)));
@@ -2714,6 +2802,11 @@ Frame Core::handle(const Frame &request, Session &session) {
             if (error != Error::ok) {
                 settings_ = previous;
                 break;
+            }
+            if (powerPolicy().watchOnly) {
+                power_ = &PowerProfiles.front();
+                systemNext_ = 0;
+                closeQuick();
             }
             for (auto role : {Role::theme, Role::locale, Role::clock}) {
                 const auto result = activateRole(role);

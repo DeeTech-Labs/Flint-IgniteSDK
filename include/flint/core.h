@@ -213,6 +213,8 @@ class Core {
         return *power_;
     }
     Error setPowerProfile(std::string_view name);
+    Error showWatchOnlyClock(bool keepSettings = false);
+    void restoreForeground(const std::string &id, const std::string &component, bool splash);
     EventBus events_;
     std::vector<PermissionRecord> grants_;
     uint64_t epoch_{}, base_{}, lastSave_{}, nextEpochSave_{UINT64_MAX};
@@ -392,6 +394,7 @@ class Core {
     Error activateRole(Role role, std::string_view selection = {});
     unsigned nextScreenTimeout() const;
     Error persistSettings();
+    Error prepareSettings(class PendingWrite &write) const;
     Error persistGrants(std::string_view exclude = {});
     void retirePackage(std::string_view id);
     void refreshProviders(std::string_view id, PreparedInstall *prepared = nullptr);
