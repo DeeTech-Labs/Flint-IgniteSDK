@@ -448,9 +448,9 @@ class Core {
     Error operationRender(FlintRender::Scene &scene);
     Error appCall(HostBinding &, AppService service, std::string_view key, std::string_view value,
         AppReply &reply);
-    Error checkClockFrame();
+    Error checkForegroundFrame();
     Error recoverRoles();
-    Error selectClock(std::string_view selection);
+    Error selectForegroundRole(Role role, std::string_view selection);
     Error activateRole(Role role, std::string_view selection = {});
     unsigned nextScreenTimeout() const;
     Error persistSettings();

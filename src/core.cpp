@@ -1226,7 +1226,7 @@ Error Core::begin() {
 uint64_t Core::now() const {
     return epoch_ ? epoch_ + (platform_.monotonic() - base_) / 1000 : 0;
 }
-Error Core::checkClockFrame() {
+Error Core::checkForegroundFrame() {
     std::unique_ptr<FlintRender::Scene> frame(new (std::nothrow) FlintRender::Scene);
     return frame ? runtime_.render(bindings(), *frame) : Error::resource_exhausted;
 }
@@ -1262,7 +1262,7 @@ Error Core::recoverRoles() {
             break;
     }
     if (result == Error::ok)
-        result = checkClockFrame();
+        result = checkForegroundFrame();
     if (result == Error::ok)
         result = write.publish();
     if (result != Error::ok) {
@@ -1281,14 +1281,14 @@ Error Core::recoverRoles() {
     }
     return result;
 }
-Error Core::selectClock(std::string_view selection) {
-    // The caller can be an app or a different face from the saved clock. Keep only
-    // its identity and reuse the foreground runtime for both launch and recovery.
+Error Core::selectForegroundRole(Role role, std::string_view selection) {
+    // The caller can differ from the saved role. Keep only its identity and
+    // reuse the foreground runtime for both launch and recovery.
     const auto owner = runtime_.consumerGeneration();
     const bool splash = startupGeneration_ && startupGeneration_ == runtime_.generation();
     const auto previous = runtime_.manifest().id;
     const auto component = runtime_.component().id;
-    const auto result = activateRole(Role::clock, selection);
+    const auto result = activateRole(role, selection);
     if (result == Error::ok || runtime_.consumerGeneration() == owner)
         return result;
     restoreForeground(previous, component, splash);
@@ -1391,8 +1391,8 @@ Error Core::activateRole(Role role, std::string_view selection) {
                     result = runtime_.launchInstalled(installed, component.id, platform_.memory,
                         platform_.capabilities, launcherStart(installed));
                 }
-                if (result == Error::ok && role == Role::clock && !selection.empty())
-                    result = checkClockFrame();
+                if (result == Error::ok && !providerValues && !selection.empty())
+                    result = checkForegroundFrame();
                 if (result == Error::ok) {
                     if (!selection.empty()) {
                         const auto previous = settings_;
@@ -2783,8 +2783,10 @@ Frame Core::handle(const Frame &request, Session &session) {
                 fail(Error::invalid_argument);
                 break;
             }
-            error = role == Role::clock && !selection.empty() ? selectClock(selection)
-                                                              : activateRole(role, selection);
+            const bool foreground =
+                role == Role::clock || role == Role::launcher || role == Role::settings;
+            error = foreground && !selection.empty() ? selectForegroundRole(role, selection)
+                                                     : activateRole(role, selection);
             break;
         }
         case Method::settings_get: {

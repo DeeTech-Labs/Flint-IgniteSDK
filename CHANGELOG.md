@@ -7,6 +7,7 @@ The format follows Keep a Changelog.
 
 ### Fixed
 - Avoid redrawing the brightness editor on minute changes and repeated driver failures. Changing sound no longer clears a brightness save error.
+- Restore the previous screen and keep saved assignments when Companion cannot launch, render or save a selected launcher or settings component. Successful selections leave the new component open.
 - Keep an app's temporary brightness request and ambient light filter intact when muting or restoring sound.
 - Refresh the `${settings:audio_muted}` binding when saving succeeds but the audio adapter reports an error. The saved mode is [applied again at startup](docs/en/SENSORS.md).
 - Keep the default language selection unset if the first language change fails. Saving another setting no longer stores an empty locale role.

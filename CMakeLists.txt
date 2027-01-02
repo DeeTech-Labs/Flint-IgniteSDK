@@ -131,6 +131,11 @@ if(FLINT_PLATFORM_TESTS)
     add_test(NAME watch_only COMMAND ${Python3_EXECUTABLE} -B
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_watch_only.py $<TARGET_FILE:watch_only_tests>
         $<BOOL:${FLINT_ENABLE_LUA}>)
+    foreach(_role IN ITEMS launcher settings)
+        add_test(NAME foreground_role_${_role} COMMAND ${Python3_EXECUTABLE} -B
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_watch_only.py $<TARGET_FILE:watch_only_tests>
+            $<BOOL:${FLINT_ENABLE_LUA}> --foreground-role ${_role})
+    endforeach()
     add_test(NAME safe_mode COMMAND ${Python3_EXECUTABLE} -B
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_watch_only.py $<TARGET_FILE:watch_only_tests>
         $<BOOL:${FLINT_ENABLE_LUA}> --safe-mode)

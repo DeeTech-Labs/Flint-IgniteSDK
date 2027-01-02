@@ -260,7 +260,7 @@ Error Core::chooserInput(InputEvent event) {
             closeChooser();
             return Error::ok;
         }
-        const auto result = selectClock(c.face().target);
+        const auto result = selectForegroundRole(Role::clock, c.face().target);
         if (result == Error::ok) {
             closeChooser();
             return Error::ok;
