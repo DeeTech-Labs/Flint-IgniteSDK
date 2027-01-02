@@ -327,15 +327,31 @@ Touch packages declare `app_api: 1`, `CapTouchEvents=2048` and `CapInteractiveUi
 - `ignite.read('packages.list', 'count')` returns the app count and error. `revision` detects catalogue changes.
 - `ignite.catalog(index)` returns `name, target, error`, with zero-based indices matching catalogue icons. Names fit the 164 px label in each row. Targets are validated `package/component` strings.
 - `ignite.action('role', 'clock'|'launcher'|'settings')` and `ignite.action('launch', target)` return an error and queue navigation after Lua returns. A focused release/up callback is required; load/update/timer calls return `user_interaction_required`. Deferred actions are generation-bound.
-- `ignite.action('system', command)` additionally requires a factory package with the active Settings role. Commands are `ble_toggle`, `offset_up`, `offset_down`, `language`, `screen_timeout`, `seconds`, `motion`. Claiming Settings metadata does not grant a user package this authority.
+- `ignite.action('system', command)` additionally requires a factory package with the active Settings role. Commands are `ble_toggle`, `offset_up`, `offset_down`, `language`, `screen_timeout`, `seconds`, `motion`, `power:<profile>`. Claiming Settings metadata does not grant a user package this authority.
 
 Host compilation supports `components[].logic.includes`: at most eight relative UTF-8 Lua sources within the project root, concatenated before `components[].logic.path`. The original 16 KiB source bound includes generated UI IDs. Runtime gains neither `require` nor filesystem access. Base Lua screens declare 48 KiB internal memory and 4096 instructions; platform limits are unchanged.
 
 In [factory Settings](UI-LAYOUT.md), the `screen_timeout` action selects the next idle interval. In an authenticated, compatible session, `settings_get` returns `screen_timeout_s` and `settings_set` accepts only the strings `5`, `10`, `15`, `30` or `60` for that key. Other values return `invalid_argument`. A failed write (`io_error`) preserves the previous interval and all other settings. If the key is missing or invalid at startup, Core uses 15 seconds.
 
-The OS adapter calls `unsigned Core::screenTimeoutSeconds() const` on the Core owner thread after `begin()`. It reads the current interval from memory. On the same thread, `bool Core::reducedMotion() const` returns `true` when `reduce_motion=1` without a Companion request. The OS tracks inactivity and controls the display.
+The OS adapter calls `unsigned Core::screenTimeoutSeconds() const` on the Core owner thread after `begin()`. It reads the current interval from memory. On the same thread, `bool Core::reducedMotion() const` combines the personal `reduce_motion=1` preference with the active power profile. The OS tracks inactivity and controls the display.
 
 Persistent `show_seconds` and `reduce_motion` accept `0` or `1` via `settings_get/settings_set`. Both default to `0`. Seconds apply to the built-in clock. Reduced motion opens Apps on release without a sliding panel, disables scroll inertia and overscroll, and shows the boot mark immediately. Flare Preview and physical controllers need corresponding event adapters; SDK host tests inject events directly through Core.
+
+### Power profiles
+
+Read `power_profile` with `settings_get` on an authenticated, compatible connection. Send one of the five values below with `settings_set`. Core defaults to `balanced` if the stored value is missing or invalid, without writing to flash. An unknown value returns `invalid_argument` on write. A storage failure leaves the previous profile active.
+
+| Value | Behavior |
+|---|---|
+| `balanced` | Use the standard behavior and personal preferences. |
+| `performance` | Request menu transition and scroll frames every 16 ms and splash frames every 20 ms. The user's reduced motion preference takes precedence. |
+| `economy` | Cap brightness at 40%. |
+| `watch_only` | Cap brightness at 20%. Keep the built-in clock, Settings and system alerts. Block normal app launches and watch face selection. Open Quick settings and tap **Exit** to leave this mode. |
+| `night` | Cap brightness at 10%. New app sound requests return `source_unavailable`. A tone already playing can last up to five seconds. The system alarm and timer respect global mute. |
+
+The last three profiles disable system animations and seconds on the built-in clock and pause [background services](BACKGROUND-SERVICES.md). The brightness ceiling applies to automatic brightness and temporary app requests. During a drag, Quick settings shows your selection. After release it shows the acknowledged level. Switching profiles preserves personal preferences and leaves Bluetooth unchanged.
+
+The [factory Settings page](UI-LAYOUT.md) sends one command per selection, such as `ignite.action('system', 'power:night')`. With `system.settings.read`, apps can use `ignite.read` for the `power_profile` string and numeric `motion_reduced` (0 or 1 including profile limits). The `reduce_motion` and `show_seconds` keys report personal preferences. Rebuild Core and the factory packages together.
 
 ## Application icons
 
