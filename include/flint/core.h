@@ -65,6 +65,8 @@ struct Platform {
     bool rtc_wakes_core{};
     // Optional cached GAP snapshot. Never wait for hardware or identify a Companion client.
     std::function<BleLinkState()> ble_link_state;
+    // Local boot policy for this Core lifetime only. Never persisted by the SDK.
+    bool safe_mode{};
 };
 struct Session {
     bool authenticated{}, compatible{};
@@ -139,12 +141,15 @@ class Core {
     uint8_t rtcState_{};
     bool rtcBootAccepted_{}, trustedTimeSet_{};
     void systemTick(uint64_t at);
+    void brightnessTick(uint64_t at);
     Error systemSetting(std::string_view key, std::string_view value, bool manual = false);
     bool autoBrightnessAvailable() const;
     sensors::SourceId lightSource_{};
     double filteredLux_{};
     uint64_t lightSample_{}, lightGeneration_{};
     bool luxValid_{};
+    enum class LightState : uint8_t { idle, active, restoring, waiting };
+    LightState lightState_{};
     unsigned brightness_{101}, brightnessOverride_{};
     uint64_t brightnessAt_{}, brightnessUntil_{}, brightnessOwner_{};
     uint64_t systemNext_{UINT64_MAX};
@@ -378,6 +383,8 @@ class Core {
         BleLinkState bleState{};
         uint64_t releaseAt{UINT64_MAX};
         bool slider{}, ready{};
+        // Zero means follow policy (level) or no captured vertical gesture (drag).
+        unsigned lightLevel{}, lightStart{}, lightDrag{};
         unsigned level{};
         bool automaticAvailable{}, settingsAvailable{};
         Error error{};
@@ -425,10 +432,12 @@ class Core {
     static std::string uiText(std::string text, int width = 224);
     void operationUpdate(
         OperationPhase phase, uint32_t done, uint32_t total, Error error = Error::ok);
-    bool operationTick();
+    bool operationTick(bool deferredBrightness);
     Error operationRender(FlintRender::Scene &scene);
     Error appCall(HostBinding &, AppService service, std::string_view key, std::string_view value,
         AppReply &reply);
+    Error checkClockFrame();
+    Error recoverRoles();
     Error selectClock(std::string_view selection);
     Error activateRole(Role role, std::string_view selection = {});
     unsigned nextScreenTimeout() const;
@@ -521,6 +530,10 @@ public:
     // Owner thread. Consume an active-screen PWR click only for touch guard.
     // An off-screen click belongs to the display adapter and must wake the panel.
     bool consumePowerButton(DisplayState display);
+    // Owner thread, after successful display shutdown only. Does not change app focus or lock.
+    void notifyDisplayOff();
+    // Do not expose the next ordinary frame until the HAL acknowledges restoration.
+    bool brightnessRestorePending() const;
     // Owner thread. Effective motion policy, including the active power profile.
     bool reducedMotion() const;
     // Pass off only after confirmed panel shutdown. Use active while dimming or restoring.

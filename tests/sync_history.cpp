@@ -212,6 +212,54 @@ void withRtc(Device d) {
     d.history(Second, "rtc");
 }
 
+void invalidRtcReboots(Device d) {
+    // Keep the last confirmed sync distinct from the newer, unconfirmed checkpoint.
+    d.boot(true);
+    d.complete = true;
+    d.set(First);
+    d.tick(50);
+    d.status(First, Confirmed);
+    d.history(First, "companion");
+    const auto path = (d.root / "last-sync.bin").string();
+    const auto record = readText(path);
+    CHECK(record.size() == 16);
+    d.result = Error::io_error;
+    d.set(Second);
+    d.tick(50);
+    d.status(Second, Partial, Error::io_error);
+    CHECK(readText((d.root / "epoch").string()) == std::to_string(Second));
+    const auto token = d.token;
+    const auto checkHistory = [&](std::string_view source) {
+        d.history(First, source);
+        CHECK(d.token == token && readText(path) == record);
+        FlintRender::Scene scene;
+        CHECK(d.core->scene(scene) == Error::ok && scene.valid);
+        const std::string_view text(reinterpret_cast<const char *>(scene.data), scene.used);
+        CHECK((text.find("--:--") != std::string_view::npos) == (source == "unset"));
+    };
+    checkHistory("companion");
+
+    // Five restarts on the same storage. Zero simulates a missing sample, while
+    // nonzero readings succeed at the adapter but fall outside Core's UTC range.
+    for (const auto sample : {0ULL, 1699999999ULL, 4102444801ULL, 946684800ULL, 0ULL}) {
+        d.boot(true, sample);
+        d.status(0, CoreOnly);
+        checkHistory("unset");
+        d.tick(60000);
+        d.status(0, CoreOnly);
+        checkHistory("unset");
+    }
+
+    // A late valid read restores the running clock without a new Companion sync.
+    d.rtc = First + 86400;
+    d.tick(50);
+    d.status(d.rtc, Confirmed);
+    checkHistory("rtc");
+    d.tick(1000);
+    d.status(d.rtc + 1, Confirmed);
+    checkHistory("rtc");
+}
+
 void deadline(Device d) {
     d.boot(true);
     d.complete = true;
@@ -313,6 +361,7 @@ int main(int argc, char **argv) {
     CHECK(fs::create_directories(root));
     coreOnly({root / "core", argv[1]});
     withRtc({root / "rtc", argv[1]});
+    invalidRtcReboots({root / "rtc-reboots", argv[1]});
     storage({root / "storage-core", argv[1]}, false);
     storage({root / "storage-rtc", argv[1]}, true);
     readOnlyRtc({root / "read-only", argv[1]});

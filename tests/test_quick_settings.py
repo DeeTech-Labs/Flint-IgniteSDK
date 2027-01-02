@@ -55,7 +55,8 @@ with tempfile.TemporaryDirectory(dir=ROOT / "temp") as store, \
 screens = {"en": "en", "ru": "ru", "automatic": "automatic"} if sys.argv[3] == "1" else {"manual": "no-lua"}
 if sys.argv[3] == "1":
     screens.update({"ru-watch-only": "watch-only-ru", "economy": "economy-en"})
-screens.update({name: name for name in ("tools-en", "tools-ru", "lock-en", "lock-ru")})
+screens.update({name: name for name in ("tools-en", "tools-ru", "lock-en", "lock-ru",
+                                          "flash-en", "flash-ru")})
 for name, asset in screens.items():
     documented = ROOT / ".github" / "assets" / f"quick-{asset}.png"
     with Image.open(output / f"{name}.ppm") as actual, Image.open(documented) as expected:
@@ -75,6 +76,15 @@ check_ink(output, "limited", (12, 172, 136, 226), "muted", "surface")
 for folder in (output, output / "probe"):
     with Image.open(folder / "white.ppm") as white:
         assert white.getcolors() == [(280 * 240, (255, 255, 255))]
+    for name, y in (("flash-en", 198), ("flash-ru", 46), ("flash-max", 46)):
+        with Image.open(folder / f"{name}.ppm") as image:
+            assert image.getpixel((15, y)) == (0, 0, 0)
+            assert image.getpixel((15, 244 - y)) == (255, 255, 255)
+            assert sum(n for n, rgb in image.getcolors(65536) if rgb == (255, 255, 255)) > 280 * 240 * 0.95
+            with Image.open(output / f"{name}.ppm") as reference:
+                assert image.tobytes() == reference.tobytes()
+    with Image.open(folder / "flash-error.ppm") as error:
+        assert error.crop((0, 0, 280, 80)).getcolors() == [(280 * 80, (255, 255, 255))]
 for language in ("ru", "en"):
     for state in ("Starting", "Advertising", "Connected", "Stopping", "Error", "Unavailable", "Off"):
         frame = f"ble-{language}-{state}"

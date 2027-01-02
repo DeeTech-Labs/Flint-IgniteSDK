@@ -35,6 +35,22 @@ with tempfile.TemporaryDirectory(dir=ROOT / "temp") as temp:
         (root / "face.lua").write_text("return {update = function() end}\n", encoding="utf-8")
         components[0].update(capabilities=65, logic={"language": "lua", "path": "face.lua"},
                              budget={"internal": 49152, "external": 0, "instructions": 4096})
+    if "--safe-mode" in sys.argv:
+        # Valid clock package, but the second drawing operation exceeds the frame budget.
+        clock = dict(components[0], id="main", capabilities=1,
+                     budget=dict(internal=16384, external=0, instructions=1))
+        clock.pop("logic", None)
+        (root / "bad-frame.ignit").write_bytes(compile_project({
+            "id": "system.clock", "name": "Clock", "publisher": "deetech",
+            "version": 1, "components": [clock]}, root))
+        components[0]["permissions"].append("system.locale.read")
+        components[0]["ui"][0]["color"] = "theme.background"
+        components[0]["ui"][1]["text"] = "${locale:clock}"
+        for name, values in (("locale", {"language_code": "ru", "clock": "CUSTOM"}),
+                             ("theme", {"background": "ffff", "text": "0000"})):
+            components.append(dict(id=name, type=name, role=name, values=values,
+                                   capabilities=1, permissions=[],
+                                   budget=dict(internal=24576, external=0, instructions=4096)))
     project = {"id": "test.roles", "publisher": "tests", "name": "Roles",
                "components": components}
     for version in (1, 2):
@@ -42,4 +58,4 @@ with tempfile.TemporaryDirectory(dir=ROOT / "temp") as temp:
         package = compile_project(project, root)
         (root / f"v{version}.ignit").write_bytes(package)
         (root / f"v{version}.sha256").write_text(hashlib.sha256(package).hexdigest())
-    subprocess.run([sys.argv[1], root, factory], check=True, timeout=25)
+    subprocess.run([sys.argv[1], root, factory, *sys.argv[3:]], check=True, timeout=25)
