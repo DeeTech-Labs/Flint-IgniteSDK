@@ -196,6 +196,25 @@ class Core {
     void alarmBindings(Values &) const;
     IconCache icons_{platform_.read_only_factory};
     Values settings_, theme_, locale_;
+    struct PowerPolicy {
+        std::string_view name;
+        unsigned brightnessCap;
+        bool pauseBackground{};
+        bool watchOnly{};
+        bool quietApps{};
+        bool performance{};
+        bool simplifyUi{};
+    };
+    static constexpr std::string_view PowerAction = "power:";
+    static const std::array<PowerPolicy, 5> PowerProfiles;
+    static const PowerPolicy *findPowerProfile(std::string_view name);
+    const PowerPolicy *power_{&PowerProfiles.front()};
+    const PowerPolicy &powerPolicy() const {
+        return *power_;
+    }
+    Error setPowerProfile(std::string_view name);
+    Error showWatchOnlyClock(bool keepSettings = false);
+    void restoreForeground(const std::string &id, const std::string &component, bool splash);
     EventBus events_;
     std::vector<PermissionRecord> grants_;
     uint64_t epoch_{}, base_{}, lastSave_{}, nextEpochSave_{UINT64_MAX};
@@ -375,6 +394,7 @@ class Core {
     Error activateRole(Role role, std::string_view selection = {});
     unsigned nextScreenTimeout() const;
     Error persistSettings();
+    Error prepareSettings(class PendingWrite &write) const;
     Error persistGrants(std::string_view exclude = {});
     void retirePackage(std::string_view id);
     void refreshProviders(std::string_view id, PreparedInstall *prepared = nullptr);
@@ -458,7 +478,7 @@ public:
     bool alarmRinging() const {
         return ringing_ != 0;
     }
-    // Owner thread. Current reduce_motion preference for the display adapter.
+    // Owner thread. Effective motion policy, including the active power profile.
     bool reducedMotion() const;
     uint64_t nextWake() const;
     Error lastLogicError() const {

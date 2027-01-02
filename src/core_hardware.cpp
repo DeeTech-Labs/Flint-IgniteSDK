@@ -152,11 +152,17 @@ void Core::systemTick(uint64_t at) {
         target = brightnessOverride_;
         systemNext_ = std::min(systemNext_, brightnessUntil_);
     }
-    const bool due = brightness_ > 100 || at < brightnessAt_ || at - brightnessAt_ >= 1000;
+    const unsigned cap = powerPolicy().brightnessCap;
+    target = std::min(target, cap);
     const bool retry = brightnessError_ != Error::ok;
+    // A newly lowered ceiling takes effect on this tick, even within the ALS
+    // deadband. Keep the usual retry interval if the adapter rejects the write.
+    const bool overCap = brightness_ <= 100 && brightness_ > cap;
+    const bool due = (!retry && (brightness_ > 100 || overCap)) || at < brightnessAt_ ||
+        at - brightnessAt_ >= 1000;
     if (!due && (retry || target != brightness_) && brightnessAt_ <= UINT64_MAX - 1000)
         systemNext_ = std::min(systemNext_, brightnessAt_ + 1000);
-    const bool filtered = automatic && !brightnessUntil_ && brightness_ <= 100;
+    const bool filtered = automatic && !brightnessUntil_ && brightness_ <= 100 && !overCap;
     const auto delta = std::abs(int(target) - int(brightness_));
     if (due && (retry || delta >= (filtered ? 3 : 1))) {
         const auto value = filtered
@@ -181,24 +187,26 @@ Error Core::quickRender(FlintRender::Scene &scene) {
         settings_.contains("brightness_mode") && settings_.at("brightness_mode") == "automatic";
     const bool muted = settings_.contains("audio_muted") && settings_.at("audio_muted") == "1";
     const bool dragging = quick_.pressed == QuickAction::level;
-    const unsigned level = dragging ? quick_.level
-        : automatic                 ? brightness_
-                                    : settingNumber(settings_, "brightness_manual", 100);
+    const unsigned level = dragging ? quick_.level : brightness_;
+    const unsigned cap = powerPolicy().brightnessCap;
     const bool valid = platform_.brightness_apply && level >= 5 && level <= 100 &&
         (dragging || brightnessError_ == Error::ok);
     const bool ru = locale_.contains("language_code") && locale_.at("language_code") == "ru";
     Values values;
-    values["quick.title"] = quick_.error == Error::ok && brightnessError_ == Error::ok
-        ? local("quick_title", ru ? "Быстрый доступ" : "Quick settings")
-        : local("action_error", "Action failed");
-    values["quick.brightness"] = local("brightness", ru ? "Яркость" : "Brightness");
+    values["quick.title"] = quick_.error != Error::ok || brightnessError_ != Error::ok
+        ? local("action_error", "Action failed")
+        : powerPolicy().watchOnly ? (ru ? "Только часы" : "Watch only")
+                                  : local("quick_title", ru ? "Быстрый доступ" : "Quick settings");
+    values["quick.brightness"] = cap < 100 ? (ru ? "До " : "Max ") + std::to_string(cap) + "%"
+                                           : local("brightness", ru ? "Яркость" : "Brightness");
     values["quick.level"] = valid ? std::to_string(level) + "%" : "—";
     values["quick.auto"] = quick_.automaticAvailable ? local("auto", ru ? "Авто" : "Auto") : "";
     values["quick.sound"] = !platform_.mute_apply ? local("no_audio", ru ? "Нет звука" : "No audio")
         : muteError_ != Error::ok                 ? local("quick_error", ru ? "Ошибка" : "Error")
         : muted                                   ? local("silent", ru ? "Без звука" : "Silent")
                 : local("sound_on", ru ? "Со звуком" : "Sound on");
-    values["quick.settings"] = local("settings", "Settings");
+    values["quick.settings"] = powerPolicy().watchOnly ? (ru ? "Выйти" : "Exit")
+                                                       : local("settings", "Settings");
     const auto result = presentation_->render(values, scene);
     if (result != Error::ok)
         return result;

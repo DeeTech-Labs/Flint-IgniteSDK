@@ -30,6 +30,7 @@ class LuaApp {
     std::unique_ptr<Impl> impl_;
     LuaDiagnostic diagnostic_{};
     Error finish(int status, std::string_view phase);
+    void requestUpdate();
     void resumeClock(uint64_t now);
     Error loadImpl(std::string_view, uint32_t, uint32_t, FlintRender::Scene *, AppHost,
         std::unique_ptr<Chunk> *chunk = nullptr, const LauncherPosition *position = nullptr);

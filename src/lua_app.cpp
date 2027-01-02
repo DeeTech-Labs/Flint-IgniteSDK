@@ -1340,6 +1340,10 @@ DispatchUsage LuaApp::usage() const {
     return {app.dispatchInstructions - app.remaining, app.nativeCalls,
         at >= app.dispatchStarted ? at - app.dispatchStarted : 0, app.maxNative};
 }
+void LuaApp::requestUpdate() {
+    if (impl_)
+        impl_->nextUpdate = 0;
+}
 void LuaApp::resumeClock(uint64_t now) {
     if (!impl_)
         return;

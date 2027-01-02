@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Refresh the open Settings page after a successful change from Flare, without restarting the page or polling for changes.
 - Restore the previous app or watch face when a Companion clock selection fails after launch. Both Companion and the on-watch chooser check the first frame before saving the choice.
 - Prevent taps on the Spark Apps scroll indicator from opening a row. Show the package ID when the built-in font can display only replacement glyphs or spaces for an app name.
 - Reopen simulator storage after a package transfer was interrupted during replacement. Reject unrelated backup files before starting Core.
@@ -64,6 +65,7 @@ The format follows Keep a Changelog.
 - Keep revocation denied in RAM if durable persistence fails, suppress pending readings after revoke, and distinguish saved output policy from failed hardware acknowledgement.
 
 ### Added
+- Add five persistent Spark power profiles. Factory Settings and Flare select a profile directly, preserving the user's display, motion and sound preferences.
 - Browse months and manage up to 16 local events in [Events](docs/en/SYSTEM-CALENDAR.md). The optional [Calendar example](docs/en/CALENDAR.md) keeps its own launcher entry. Rebuild Core and factory packages together.
 - Run a [system countdown](docs/en/SYSTEM-TIMER.md) across apps with pause, resume, reset and a repeatable alert. Countdown and the optional [Timer example](docs/en/TIMER.md) have distinct launcher entries. Rebuild Core and factory packages together. Add `src/core_timer.cpp` to explicit source lists. `Core::alarmRinging()` now includes countdown alerts.
 - Give all four Spark example apps and six stock packages matching 48 px artwork and explicit A4 masks. Verify both existing icon modes against the actual launcher in both languages.

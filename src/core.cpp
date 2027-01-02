@@ -368,6 +368,9 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
                 return Error::not_supported;
             if (first < 100 || first > 10000 || !second || second > 5000)
                 return Error::invalid_argument;
+            if (powerPolicy().quietApps ||
+                (settings_.contains("audio_muted") && settings_.at("audio_muted") == "1"))
+                return Error::source_unavailable;
             return platform_.beep(first, second);
         }
         if (!platform_.brightness_apply)
@@ -468,7 +471,10 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
             if (packages_.locate(manifest.id, owner) != Error::ok || !owner.factory ||
                 runtime_.component().role != Role::settings)
                 return Error::permission_denied;
-            if (value != "ble_toggle" && value != "offset_up" && value != "offset_down" &&
+            if (value.starts_with(PowerAction)) {
+                if (!findPowerProfile(value.substr(PowerAction.size())))
+                    return Error::invalid_argument;
+            } else if (value != "ble_toggle" && value != "offset_up" && value != "offset_down" &&
                 value != "language" && value != "motion" && value != "seconds" &&
                 value != "screen_timeout")
                 return Error::invalid_argument;
@@ -521,6 +527,13 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
     }
     if (service == AppService::power)
         return platform_.power ? platform_.power(key, reply) : Error::not_supported;
+    if (service == AppService::settings && key == "power_profile")
+        return reply.assign(powerPolicy().name);
+    if (service == AppService::settings && key == "motion_reduced") {
+        reply.numeric = true;
+        reply.number = reducedMotion() ? 1 : 0;
+        return Error::ok;
+    }
     if (service == AppService::settings && key == "utc_offset_minutes") {
         int offset{};
         if (auto error = utcOffset(offset); error != Error::ok)
@@ -551,6 +564,113 @@ static bool systemClock(const Runtime &source) {
 bool Core::isSystemClock() const {
     return systemClock(runtime_);
 }
+// The first policy is the default. Only a validated name is persisted.
+const std::array<Core::PowerPolicy, 5> Core::PowerProfiles{{
+    {.name = "balanced", .brightnessCap = 100},
+    {.name = "performance", .brightnessCap = 100, .performance = true},
+    {.name = "economy", .brightnessCap = 40, .pauseBackground = true, .simplifyUi = true},
+    {.name = "watch_only",
+        .brightnessCap = 20,
+        .pauseBackground = true,
+        .watchOnly = true,
+        .quietApps = true,
+        .simplifyUi = true},
+    {.name = "night",
+        .brightnessCap = 10,
+        .pauseBackground = true,
+        .quietApps = true,
+        .simplifyUi = true},
+}};
+const Core::PowerPolicy *Core::findPowerProfile(std::string_view name) {
+    for (const auto &profile : PowerProfiles)
+        if (profile.name == name)
+            return &profile;
+    return nullptr;
+}
+Error Core::showWatchOnlyClock(bool keepSettings) {
+    // Only the factory clock guarantees a native path back to Quick Settings.
+    Installed clock;
+    File file;
+    Package package;
+    const auto error = packages_.locate("system.clock", clock, file, package);
+    if (error != Error::ok)
+        return error;
+    if (!clock.factory ||
+        !std::any_of(clock.manifest.components.begin(), clock.manifest.components.end(),
+            [](const auto &component) {
+                return component.id == "main" && component.type == Component::watchface &&
+                    component.role == Role::clock && !component.logicSection;
+            }))
+        return Error::permission_denied;
+    if (keepSettings && platform_.system_ui) {
+        Installed status;
+        const auto result = packages_.locate("system.status", status);
+        if (result != Error::ok)
+            return result;
+        if (!status.factory ||
+            !std::any_of(status.manifest.components.begin(), status.manifest.components.end(),
+                [](const auto &component) {
+                    return component.id == "quick" && component.type == Component::app &&
+                        !component.logicSection;
+                }))
+            return Error::permission_denied;
+    }
+    if (keepSettings && runtime_.manifest().id == "system.settings" &&
+        runtime_.component().id == "main") {
+        Installed settings;
+        if (packages_.locate("system.settings", settings) == Error::ok && settings.factory)
+            return Error::ok;
+    }
+    return runtime_.launchValidated(file, package, std::move(clock.manifest), "main",
+        platform_.memory, platform_.capabilities);
+}
+Error Core::setPowerProfile(std::string_view name) {
+    const auto *next = findPowerProfile(name);
+    if (!next)
+        return Error::invalid_argument;
+    if (next == power_)
+        return Error::ok;
+    auto [entry, inserted] = settings_.try_emplace("power_profile");
+    std::string previous(name);
+    entry->second.swap(previous);
+    const auto generation = runtime_.generation();
+    const bool splash = startupGeneration_ && startupGeneration_ == generation;
+    const auto id = runtime_.manifest().id;
+    const auto component = runtime_.component().id;
+    PendingWrite write;
+    auto error = prepareSettings(write);
+    if (error == Error::ok && next->watchOnly)
+        error = showWatchOnlyClock(true);
+    if (error == Error::ok)
+        error = write.publish();
+    if (error != Error::ok) {
+        if (inserted)
+            settings_.erase(entry);
+        else
+            entry->second.swap(previous);
+        if (runtime_.generation() != generation)
+            restoreForeground(id, component, splash);
+        return error;
+    }
+    const bool leaving = powerPolicy().watchOnly;
+    power_ = next;
+    if (leaving || next->watchOnly) {
+        startupGeneration_ = 0;
+        startupUntil_ = UINT64_MAX;
+        closeQuick();
+        if (chooser_)
+            closeChooser();
+        navigationContact_.reset();
+        edge_.reset();
+        launcherHandoff_ = {};
+        pendingUiAction_.clear();
+        if (leaving && isSystemClock() && settings_.contains("role1"))
+            activateRole(Role::clock);
+    }
+    systemNext_ = 0;
+    invalidateLauncherPreview();
+    return Error::ok;
+}
 static constexpr std::array<unsigned, 5> ScreenTimeouts{5, 10, 15, 30, 60};
 static constexpr unsigned DefaultScreenTimeout = 15;
 static unsigned parseScreenTimeout(std::string_view text) {
@@ -570,6 +690,8 @@ unsigned Core::screenTimeoutSeconds() const {
     return seconds ? seconds : DefaultScreenTimeout;
 }
 bool Core::reducedMotion() const {
+    if (powerPolicy().simplifyUi)
+        return true;
     const auto it = settings_.find("reduce_motion");
     return it != settings_.end() && it->second == "1";
 }
@@ -581,7 +703,7 @@ unsigned Core::nextScreenTimeout() const {
     return ScreenTimeouts.front();
 }
 bool Core::clockShowsSeconds() const {
-    if (presentation_ || runtime_.state() != State::active)
+    if (powerPolicy().simplifyUi || presentation_ || runtime_.state() != State::active)
         return false;
     if (!systemClock(chooser_ ? chooser_->view : runtime_))
         return false;
@@ -628,11 +750,16 @@ void Core::invalidateLauncherPreview() {
     }
     previewRetry_ = false;
 }
-Error Core::persistSettings() {
+Error Core::prepareSettings(PendingWrite &write) const {
     const auto bytes = valuesBytes(settings_);
     if (settings_.size() > 128 || bytes.size() > 8192)
         return Error::resource_exhausted;
-    return writeAtomic(packages_.root() + "/settings.bin", bytes) ? Error::ok : Error::io_error;
+    return write.prepare(packages_.root() + "/settings.bin", bytes);
+}
+Error Core::persistSettings() {
+    PendingWrite write;
+    const auto result = prepareSettings(write);
+    return result == Error::ok ? write.publish() : result;
 }
 static Bytes grantsBytes(const std::vector<PermissionRecord> &grants, std::string_view exclude) {
     const auto keep = [&](const auto &g) { return g.enabled && g.package != exclude; };
@@ -915,6 +1042,14 @@ Error Core::begin() {
     base_ = platform_.monotonic();
     if (!loaded)
         load();
+    // Do not consume an extra settings record for an implicit default.
+    power_ = &PowerProfiles.front();
+    if (const auto stored = settings_.find("power_profile"); stored != settings_.end()) {
+        if (const auto *profile = findPowerProfile(stored->second))
+            power_ = profile;
+        else
+            settings_.erase(stored);
+    }
     if (!settings_.contains("utc_offset")) {
         settings_["utc_offset"] = "180";
     }
@@ -968,7 +1103,7 @@ Error Core::begin() {
     }
     activateRole(Role::theme);
     activateRole(Role::locale);
-    if (platform_.power_on) {
+    if (platform_.power_on && !powerPolicy().watchOnly) {
         // A splash must not mask the absence of a usable clock during initial recovery checks.
         error = activateRole(Role::clock);
         if (error != Error::ok)
@@ -998,7 +1133,10 @@ Error Core::selectClock(std::string_view selection) {
     const auto result = activateRole(Role::clock, selection);
     if (result == Error::ok || runtime_.consumerGeneration() == owner)
         return result;
-
+    restoreForeground(previous, component, splash);
+    return result;
+}
+void Core::restoreForeground(const std::string &previous, const std::string &component, bool splash) {
     // Release the rejected candidate before checking memory for the previous app.
     runtime_.stop();
     // Relaunching the splash would orphan its generation-bound handoff. Complete
@@ -1014,9 +1152,15 @@ Error Core::selectClock(std::string_view selection) {
         activateRole(Role::clock);
     // Failed Companion requests do not normally schedule a repaint.
     events_.post({4, 0, runtime_.generation()});
-    return result;
 }
 Error Core::activateRole(Role role, std::string_view selection) {
+    if (powerPolicy().watchOnly && role != Role::theme && role != Role::locale) {
+        if (!selection.empty() || role == Role::launcher)
+            return Error::permission_denied;
+        if (role == Role::clock)
+            return showWatchOnlyClock();
+        return launch("system.settings", "main");
+    }
     const auto key = "role" + std::to_string(unsigned(role));
     std::string selected(selection);
     if (selected.empty()) {
@@ -1113,6 +1257,12 @@ Error Core::activateRole(Role role, std::string_view selection) {
 }
 
 Error Core::launch(std::string_view id, std::string_view component) {
+    if (powerPolicy().watchOnly) {
+        if (id == "system.clock" && component == "main")
+            return showWatchOnlyClock();
+        if (id != "system.settings" || component != "main")
+            return Error::permission_denied;
+    }
     // The factory chooser uses a separate view so Back restores the caller and its scroll
     // position. A hold on a face enters the very same view.
     if (id == "system.watchfaces" && component == "main")
@@ -1123,6 +1273,8 @@ Error Core::launch(std::string_view id, std::string_view component) {
     auto error = packages_.locate(id, p, file, package);
     if (error != Error::ok)
         return error;
+    if (powerPolicy().watchOnly && !p.factory)
+        return Error::permission_denied;
     if (id != "system.calendar" || runtime_.manifest().id != id)
         calendar_ = {};
     const auto position = launcherStart(p);
@@ -1512,6 +1664,8 @@ void Core::fillBindings(Values &values, const Runtime &source, uint64_t epoch, b
         for (const auto &[key, value] : locale_)
             values.emplace("locale:" + key, value);
     if (declares("system.settings.read")) {
+        if (!settings_.contains("power_profile"))
+            values.emplace("settings:power_profile", powerPolicy().name);
         for (const auto &[key, value] : settings_) {
             if (snapshot && key == "utc_offset") {
                 if (snapshot->previewOffset)
@@ -1540,6 +1694,8 @@ static IconStyle iconStyle(const Values &theme) {
         appearance != theme.end() && appearance->second == "dark"};
 }
 bool Core::launcherIdle() const {
+    if (powerPolicy().watchOnly)
+        return false;
     // Speculative work must not walk the catalog to fetch the restored page.
     const auto first = uint32_t(launcherPosition_.first);
     if (first < launcherFirst_ || first - launcherFirst_ > launcherRows_.size() - 4 ||
@@ -1847,7 +2003,7 @@ void Core::advanceInstall() {
                 unlink((packages_.staging() + ".meta").c_str());
                 refreshProviders(installedId, install_.get());
             }
-            if (active && error == Error::ok) {
+            if (active && error == Error::ok && !powerPolicy().watchOnly) {
                 const auto launchError = runtime_.launchPrepared(
                     *install_, component, platform_.memory, platform_.capabilities);
                 if (launchError != Error::ok) {
@@ -2377,6 +2533,7 @@ Frame Core::handle(const Frame &request, Session &session) {
                 fail(Error::invalid_argument);
             else {
                 auto values = settings_;
+                values["power_profile"] = powerPolicy().name;
                 values["brightness_supported"] = platform_.brightness_apply ? "1" : "0";
                 values["mute_supported"] = platform_.mute_apply ? "1" : "0";
                 if (!values.contains("brightness_mode"))
@@ -2395,6 +2552,10 @@ Frame Core::handle(const Frame &request, Session &session) {
             auto key = in.text(64), value = in.text(192);
             if (!in.done()) {
                 fail(Error::invalid_argument);
+                break;
+            }
+            if (key == "power_profile") {
+                error = setPowerProfile(value);
                 break;
             }
             if (key == "brightness_mode" || key == "brightness_manual" ||
@@ -2632,6 +2793,8 @@ Frame Core::handle(const Frame &request, Session &session) {
                 break;
             }
             const auto previous = settings_;
+            if (powerPolicy().watchOnly)
+                settings_.erase("power_profile");
             for (auto role :
                 {Role::clock, Role::launcher, Role::settings, Role::theme, Role::locale})
                 settings_.erase("role" + std::to_string(unsigned(role)));
@@ -2639,6 +2802,11 @@ Frame Core::handle(const Frame &request, Session &session) {
             if (error != Error::ok) {
                 settings_ = previous;
                 break;
+            }
+            if (powerPolicy().watchOnly) {
+                power_ = &PowerProfiles.front();
+                systemNext_ = 0;
+                closeQuick();
             }
             for (auto role : {Role::theme, Role::locale, Role::clock}) {
                 const auto result = activateRole(role);
@@ -2664,6 +2832,10 @@ Frame Core::handle(const Frame &request, Session &session) {
         request.method != Method::companion_subscribe && request.method != Method::companion_bind &&
         request.method != Method::hello && request.method != Method::install_chunk &&
         request.method != Method::install_begin && request.method != Method::session_close) {
+        // Session zero is the factory UI, which schedules its own updates.
+        // Coalesce Companion writes without resetting the page or its contact.
+        if (request.method == Method::settings_set && session.id)
+            runtime_.settingsChanged();
         bindingsDirty_ = true;
         events_.post({4, 0, runtime_.generation()});
     }

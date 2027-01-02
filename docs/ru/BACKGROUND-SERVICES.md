@@ -22,6 +22,8 @@
 
 `app.background.execute` — persistent consent запуска. `app.background.autostart` — отдельное persistent consent автозапуска. Нужны декларация, действующие grants и явная generation-bound preference; одна декларация или installation ничего не запускает. Crash снимает autostart preference, служба не попадает в автоматический restart loop. Low-energy policy приостанавливает службы; после восстановления возобновляются только подходящие instances с действующим execute grant.
 
+Профили `economy`, `watch_only` и `night` приостанавливают службы по той же причине `energy`, что и сигнал низкого заряда. Ограничение действует, пока сохраняется хотя бы одно условие. Автозапуск при загрузке откладывается до снятия ограничения. Службы, которые пользователь приостановил или остановил вручную, сами не возобновляются.
+
 ## Общий ограниченный pool служб
 
 Model/host `Platform.background` задаёт maximum count, RAM pool, instruction/native/wall budgets, quantum и минимальные интервалы. SDK hard maximum — 4 службы; model может разрешить меньше, включая 0. Pool учитывает infrastructure, reservations VM, shared state и pending flush; admission также проверяет доступную память. Если одно только служебное состояние превышает заданный бюджет, оно не выделяется. Отказ `resource_exhausted` не уничтожает уже работающий UI или другую службу. Резерв foreground сохраняется отдельно.

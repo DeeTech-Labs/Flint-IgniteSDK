@@ -24,7 +24,8 @@ bool clockFace(const ComponentInfo &component) {
 } // namespace
 uint64_t Core::clockHoldDeadline() const {
     constexpr uint64_t delay = 600;
-    if (!navigationContact_ || navigationContact_->moved || navigationContact_->holdCancelled ||
+    if (powerPolicy().watchOnly || !navigationContact_ || navigationContact_->moved ||
+        navigationContact_->holdCancelled ||
         chooser_ || presentation_ || quick_.owner || !(platform_.capabilities & CapTouchEvents) ||
         (runtime_.scripted() && navigationContact_->x < 244) ||
         navigationContact_->owner != runtime_.consumerGeneration() ||
@@ -112,6 +113,8 @@ bool Core::chooserPage(size_t index) {
     return true;
 }
 Error Core::openChooser() {
+    if (powerPolicy().watchOnly)
+        return Error::permission_denied;
     if (!(platform_.capabilities & CapTouchEvents))
         return Error::not_supported;
     if (presentation_ || runtime_.state() != State::active)
@@ -457,6 +460,8 @@ Error Core::clockInput(InputEvent event) {
     return error == Error::ok ? edgeInput(event) : error;
 }
 Error Core::edgeInput(InputEvent event) {
+    if (powerPolicy().watchOnly)
+        return event.generation == runtime_.generation() ? Error::ok : Error::stale_handle;
     if (navigationContact_ && navigationContact_->owner != runtime_.consumerGeneration())
         navigationContact_.reset();
     // Scripted faces own their controls outside the reserved right edge.
@@ -716,8 +721,8 @@ bool Core::edgeTick() {
         }
         edge.offset = int(edge.position / 1000);
         edge.dirty = true;
-        constexpr uint64_t FrameMs = 18;
-        edge.nextFrame = at <= UINT64_MAX - FrameMs ? at + FrameMs : UINT64_MAX;
+        const uint64_t frameMs = powerPolicy().performance ? 16 : 18;
+        edge.nextFrame = at <= UINT64_MAX - frameMs ? at + frameMs : UINT64_MAX;
         // Finish the last pixel in the preview. Starting the launcher can take
         // longer than a frame, so schedule that work after this paint.
         if (!edge.instant && edge.commit && edge.targetRendered && edge.offset == 1 &&

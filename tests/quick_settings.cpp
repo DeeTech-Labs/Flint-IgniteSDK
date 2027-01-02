@@ -242,6 +242,64 @@ int main(int argc, char **argv) {
     core.tick();
     CHECK(text(core).find("53%") != std::string::npos);
 
+    const auto profile = [&](std::string_view name) {
+        Writer w;
+        w.text("power_profile");
+        w.text(name);
+        Session owner{true, true, 7};
+        const auto reply = core.handle({Method::settings_set, 1, false, w.data}, owner);
+        CHECK(Reader{reply.payload}.n(2) == 0);
+        core.tick();
+    };
+    profile("economy");
+    CHECK(brightness == 40 && text(core).find("Max 40%40%") != std::string::npos);
+    capture(core, output / "economy.ppm");
+    CHECK(settings(core).at("brightness_manual") == "53");
+    input(core, InputKind::touch_down, 248, 110);
+    CHECK(text(core).find("Max 40%100%") != std::string::npos);
+    input(core, InputKind::touch_cancel, 248, 110);
+    failLevel = true;
+    profile("night");
+    CHECK(brightness == 40 && text(core).find("Action failed") != std::string::npos);
+    const auto failedCalls = changes;
+    failLevel = false;
+    now += 999;
+    core.tick();
+    CHECK(changes == failedCalls);
+    ++now;
+    core.tick();
+    CHECK(brightness == 10 && text(core).find("10%") != std::string::npos);
+    const auto nightSlider = [&](const std::string &language, const std::string &label) {
+        const auto checkFrame = [&](int percent, int thumbCenter, const char *state) {
+            FlintRender::Scene scene;
+            CHECK(core.scene(scene) == Error::ok);
+            CHECK(text(core).find(label + std::to_string(percent) + "%") != std::string::npos);
+            const auto &thumb = scene.ops[12];
+            CHECK(thumb.x + thumb.w / 2 == thumbCenter);
+            capture(core, output / (language + "-night-" + state + ".ppm"));
+            CHECK(brightness == 10);
+        };
+        input(core, InputKind::touch_down, 248, 110);
+        checkFrame(100, 248, "held-100");
+        input(core, InputKind::touch_up, 248, 110);
+        core.tick();
+        CHECK(settings(core).at("brightness_manual") == "100");
+        checkFrame(10, 43, "released-100");
+        input(core, InputKind::touch_down, 248, 110);
+        input(core, InputKind::touch_move, 140, 110);
+        checkFrame(53, 141, "held-53");
+        input(core, InputKind::touch_up, 140, 110);
+        core.tick();
+        CHECK(settings(core).at("brightness_manual") == "53");
+        checkFrame(10, 43, "released-53");
+    };
+    nightSlider("en", "Max 10%");
+    profile("balanced");
+    CHECK(text(core).find("10%") != std::string::npos); // Last acknowledged until the next write.
+    now += 1000;
+    core.tick();
+    CHECK(brightness == 53 && text(core).find("53%") != std::string::npos);
+
     swipe(core, 74, 180, 207, 180);
     CHECK(!muted && core.runtime().generation() == generation);
     input(core, InputKind::touch_down, 74, 180);
@@ -319,6 +377,11 @@ int main(int argc, char **argv) {
     CHECK(Reader{response.payload}.n(2) == 0);
     CHECK(text(core).find("Без звука") != std::string::npos);
     capture(core, output / "ru.ppm");
+    profile("night");
+    nightSlider("ru", "До 10%");
+    profile("balanced");
+    now += 1000;
+    core.tick();
     input(core, InputKind::touch_down, 75, 180);
     capture(core, output / "silent-pressed.ppm");
     input(core, InputKind::focus_lost, 75, 180);

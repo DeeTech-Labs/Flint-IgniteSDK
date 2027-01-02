@@ -22,6 +22,8 @@ Closing UI or switching packages leaves services running. Pause/stop/revoke, upd
 
 `app.background.execute` is persistent launch consent. `app.background.autostart` is separate persistent autostart consent. Declarations, current grants and an explicit generation-bound preference are all required; declaration/installation alone starts nothing. A crash disables the autostart preference, preventing automatic restart loops. Low-energy policy pauses services and resumes only eligible instances with a valid execute grant.
 
+The `economy`, `watch_only` and `night` profiles pause services for the same `energy` reason as a low battery signal. Either condition keeps the restriction active. Boot autostart waits until both conditions clear. Manually paused or stopped services stay paused or stopped.
+
 ## One bounded service pool
 
 Model/host `Platform.background` configures maximum count, RAM pool, instruction/native/wall budgets, quantum and minimum intervals. SDK hard maximum is 4; models can allow fewer or zero. Accounting includes infrastructure, VM reservations, shared state and pending flush; admission also checks available memory. The fixed infrastructure is not allocated if it alone would exceed the configured pool. `resource_exhausted` preserves an already running UI/other service. Foreground reserve remains separate.

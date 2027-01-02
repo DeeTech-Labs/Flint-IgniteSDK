@@ -148,6 +148,9 @@ void Core::applyUiAction() {
         } else if (value == "screen_timeout") {
             input.text("screen_timeout_s");
             input.text(std::to_string(nextScreenTimeout()));
+        } else if (value.starts_with(PowerAction)) {
+            input.text("power_profile");
+            input.text(std::string_view(value).substr(PowerAction.size()));
         } else if (value == "language") {
             method = Method::role_set;
             input.n(unsigned(Role::locale), 1);
@@ -504,17 +507,24 @@ void Core::quickTick() {
         operationUntil_ = UINT64_MAX;
         quick_.automaticAvailable = platform_.brightness_apply && autoBrightnessAvailable();
         Installed settings;
-        quick_.settingsAvailable = (platform_.capabilities & CapLua) &&
+        quick_.settingsAvailable = powerPolicy().watchOnly ||
+            ((platform_.capabilities & CapLua) &&
             packages_.locate("system.settings", settings) == Error::ok && settings.factory &&
             (settings.manifest.capabilities & ~platform_.capabilities) == 0 &&
             fits(settings.manifest.budget, platform_.memory) &&
             std::any_of(settings.manifest.components.begin(), settings.manifest.components.end(),
                 [](const ComponentInfo &component) {
                     return component.id == "main" && component.role == Role::settings;
-                });
+                }));
     } else if (action == QuickAction::close) {
         closeQuick();
     } else if (action == QuickAction::settings) {
+        if (powerPolicy().watchOnly) {
+            const auto error = setPowerProfile(PowerProfiles.front().name);
+            if (error != Error::ok)
+                quick_.error = error;
+            return;
+        }
         closeQuick();
         const auto error = launch("system.settings", "main");
         if (error != Error::ok && !presentation_)

@@ -58,6 +58,10 @@ class Runtime {
     FlintRender::Scene template_;
     ResourceManager resources_;
     LuaApp lua_;
+    void settingsChanged() {
+        if (manifest_.id == "system.settings" && component_.role == Role::settings)
+            lua_.requestUpdate();
+    }
     uint64_t generation_{};
     uint64_t consumerGeneration_{};
     AppHost host_{};
