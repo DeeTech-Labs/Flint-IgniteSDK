@@ -1,7 +1,7 @@
 -- Local event records keep their civil date and minutes independently of presentation.
 local function two(n) return (n<10 and '0' or '') .. n end
 local selected = read('selection')
-local twelve = setting('hour_format') == '12'
+local twelve
 local function clock(m)
     local h = m//60
     if twelve then

@@ -283,8 +283,11 @@ void clockChanges(Rig &r) {
     r.boot(1709240399);
     r.launch(App);
     r.frame("Feb 2024");
-    r.tick(1000);
+    // The local day rolls over and the week layout changes at the same deadline.
+    r.at += 1000;
+    r.setting("week_start", "sunday");
     r.frame("Mar 2024");
+    r.setting("week_start", "monday");
     r.setting("utc_offset", "-720");
     r.tick(1000);
     r.frame("Feb 2024");
@@ -381,11 +384,17 @@ void weekLayout(Rig &r, bool ru, bool sunday) {
     // February 2025 fits in five rows, with leading blank cells in both layouts.
     swipe(r, 60, 200);
     checkGrid(5, sunday);
+    const auto generation = r.core->runtime().generation();
+    r.input(InputKind::touch_down, 257, 108);
     r.setting("week_start", sunday ? "monday" : "sunday");
-    r.tick(1000);
     checkGrid(5, !sunday);
+    r.input(InputKind::touch_up, 257, 108);
+    CHECK(r.core->runtime().generation() == generation);
+    r.frame(ru ? "Фев 2025" : "Feb 2025");
+    CHECK(r.core->runtime().suspend() == Error::ok);
     r.setting("week_start", sunday ? "sunday" : "monday");
-    r.tick(1000);
+    CHECK(r.core->runtime().resume() == Error::ok);
+    r.tick();
     checkGrid(5, sunday);
     r.tap(23, 78);
     r.frame(ru ? "Фев 2025" : "Feb 2025");
@@ -399,6 +408,140 @@ void weekLayout(Rig &r, bool ru, bool sunday) {
     checkGrid(4, sunday);
     r.tap(257, 168);
     r.frame(sunday ? "02/28/2026" : "2027-02-28");
+}
+
+void liveFormats(Rig &r, bool ru) {
+    r.boot(Leap);
+    if (ru)
+        r.russian();
+    r.launch(App);
+    AppReply reply;
+    CHECK(privateStorage(r.root.string(), r.core->runtime().manifest(), AppService::storage_set,
+              "event1", "202402291315 Meeting", reply) == Error::ok);
+    const auto file = (r.root / "app-system.calendar.kv").string();
+    const auto saved = readText(file, 4096);
+    r.tap(140, 199);
+    r.frame("13:15   Meeting");
+    const auto change = [&](const char *key, const char *value) {
+        const auto generation = r.core->runtime().generation();
+        r.setting(key, value);
+        CHECK(r.core->runtime().generation() == generation);
+    };
+    const auto blocked = r.root / "settings.bin.tmp";
+    CHECK(fs::create_directory(blocked));
+    Session companion{true, true, 1};
+    const auto writeSetting = [&](const char *key, const char *value) {
+        Writer write;
+        write.text(key);
+        write.text(value);
+        auto response = r.core->handle({Method::settings_set, 1, false, write.data}, companion);
+        return Error(Reader{response.payload}.n(2));
+    };
+    CHECK(writeSetting("hour_format", "12") == Error::io_error);
+    CHECK(r.core->runtime().nextWake() == UINT64_MAX);
+    CHECK(fs::remove(blocked));
+    r.tick();
+    r.frame("13:15   Meeting");
+
+    const auto agenda = r.core->runtime().generation();
+    CHECK(writeSetting("hour_format", "12") == Error::ok);
+    CHECK(writeSetting("date_format", "ymd") == Error::ok);
+    r.tick();
+    CHECK(r.core->runtime().generation() == agenda);
+    r.frame("1:15 PM   Meeting");
+    r.frame("2024-02-29");
+    CHECK(r.core->runtime().suspend() == Error::ok);
+    change("date_format", "mdy");
+    CHECK(r.core->runtime().resume() == Error::ok);
+    r.tick();
+    r.frame("02/29/2024");
+    CHECK(r.core->runtime().nextWake() == UINT64_MAX);
+
+    r.tap(140, 68);
+    r.tap(245, 111);
+    r.frame("1:16 PM");
+    r.tap(140, 65);
+    r.tap(44, 69);
+    r.input(InputKind::touch_down, 108, 69);
+    change("date_format", "dmy");
+    change("hour_format", "24");
+    r.input(InputKind::touch_up, 108, 69);
+    r.tap(205, 210);
+    const auto draft = ru ? "АБ" : "AB";
+    r.frame(draft);
+    r.frame("29.02.2024");
+    r.frame("13:16");
+
+    r.input(InputKind::touch_down, 245, 111);
+    r.tick(449);
+    change("hour_format", "12");
+    change("date_format", "ymd");
+    r.frame("1:16 PM");
+    r.frame("2024-02-29");
+    r.tick(1);
+    r.frame("1:17 PM");
+    r.tick(119);
+    change("hour_format", "24");
+    r.frame("13:17");
+    r.tick(1);
+    r.input(InputKind::touch_up, 245, 111);
+    r.frame("13:18");
+    CHECK(r.core->runtime().nextWake() == UINT64_MAX);
+    r.input(InputKind::touch_down, 245, 111);
+    CHECK(r.core->runtime().suspend() == Error::ok);
+    change("date_format", "mdy");
+    r.tick(600);
+    CHECK(r.core->runtime().resume() == Error::ok);
+    r.input(InputKind::touch_up, 245, 111);
+    r.frame("02/29/2024");
+    r.frame("13:18");
+    r.frame(draft);
+    change("date_format", "ymd");
+
+    // Deliver the release and a different contact after the repeat deadline in one tick.
+    r.input(InputKind::touch_down, 245, 111);
+    r.at += 500;
+    const auto queue = [&](InputKind kind, int16_t x, int16_t y) {
+        CHECK(r.core->postInput({kind, 0, r.core->runtime().generation(), x, y, 0, r.at}) ==
+            Error::ok);
+    };
+    queue(InputKind::touch_up, 245, 111);
+    queue(InputKind::touch_down, 140, 65);
+    r.tick();
+    r.frame("13:19"); // A single tap. The keyboard must wait for its own release.
+    r.input(InputKind::touch_cancel, 140, 65);
+    r.tap(245, 155);
+    r.frame("13:18");
+    r.tap(60, 200);
+    change("hour_format", "12");
+    r.frame(ru ? "Отмена" : "Cancel");
+    r.frame("1:18 PM");
+    r.tap(60, 200);
+    r.frame(draft);
+    CHECK(readText(file, 4096) == saved);
+    r.tick(1000);
+    CHECK(fs::create_directory(file + ".tmp"));
+    queue(InputKind::touch_down, 180, 203);
+    queue(InputKind::touch_up, 180, 203);
+    change("date_format", "dmy"); // Save fails in the same tick as the format refresh.
+    r.frame(ru ? "Ошибка записи" : "Save failed");
+    CHECK(readText(file, 4096) == saved);
+    CHECK(fs::remove(file + ".tmp"));
+    change("date_format", "ymd");
+    r.tap(180, 203);
+    r.frame("2024-02-29");
+    r.frame(std::string("1:18 PM   ") + draft);
+    const auto updated = readText(file, 4096);
+    CHECK(updated.find(std::string("202402291318 ") + draft) != std::string::npos);
+    r.tap(140, 68);
+    r.tap(60, 200);
+    queue(InputKind::touch_down, 201, 201);
+    queue(InputKind::touch_up, 201, 201);
+    change("hour_format", "24"); // Deleting directly after Save hits the write rate limit.
+    r.frame(ru ? "Подождите 1 с" : "Wait 1 second");
+    r.frame("13:18");
+    r.frame(ru ? "Отмена" : "Cancel");
+    CHECK(readText(file, 4096) == updated);
 }
 
 void agendaWidths(Rig &r, bool ru) {
@@ -415,10 +558,9 @@ void agendaWidths(Rig &r, bool ru) {
                   "event" + std::to_string(i + 1),
                   std::string("20240229") + times[i] + " " + names[i], reply) == Error::ok);
     }
+    r.tap(140, 199);
     for (bool twelve : {false, true}) {
         r.setting("hour_format", twelve ? "12" : "24");
-        r.launch(App);
-        r.tap(140, 199);
         r.frame("29.02.2024", std::string(ru ? "ru" : "en") + "-agenda-" + (twelve ? "12" : "24"));
         FlintRender::Scene scene;
         CHECK(r.core->scene(scene) == Error::ok);
@@ -452,6 +594,7 @@ void agendaWidths(Rig &r, bool ru) {
         CHECK(actual == expected);
         r.tap(140, 75);
         r.frame(names[0]);
+        r.tap(30, 24);
     }
 }
 
@@ -543,6 +686,8 @@ int main(int argc, char **argv) {
     CHECK(argc == 5);
     const fs::path root = argv[1];
     for (bool ru : {false, true}) {
+        Rig live{root / (ru ? "live-ru" : "live-en"), argv[2], argv[3]};
+        liveFormats(live, ru);
         Rig r{root / (ru ? "ru" : "en"), argv[2], argv[3]};
         browse(r, ru);
         events(r, ru);
