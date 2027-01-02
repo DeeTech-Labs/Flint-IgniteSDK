@@ -10,8 +10,81 @@ using namespace flint;
             std::exit(1);                                                                          \
         }                                                                                          \
     } while (false)
+namespace {
+void modalContacts(const char *root, const char *factory, const char *package) {
+    Platform platform;
+    platform.system_ui = true;
+    uint64_t now = 1000;
+    platform.monotonic = [&] { return now; };
+    platform.pairing = [](std::string_view) { return Bytes{1}; };
+    Platform::PairingPrompt prompt;
+    platform.pairing_prompt = [&] { return prompt; };
+    Core core(std::string(root) + "-modal", factory, platform);
+    CHECK(core.begin() == Error::ok);
+    std::filesystem::copy_file(package, core.packages().staging());
+    std::string id;
+    CHECK(core.packages().commit(core.packages().staging(), id) == Error::ok);
+    const auto input = [&](InputKind kind, uint8_t pointer) {
+        CHECK(core.postInput({kind, 0, core.runtime().generation(), 30, 25, pointer, now}) ==
+            Error::ok);
+    };
+    const auto expect = [&](std::string_view expected) {
+        core.tick();
+        FlintRender::Scene scene;
+        CHECK(core.scene(scene) == Error::ok);
+        const std::string result(reinterpret_cast<const char *>(scene.data), scene.used);
+        if (result != expected)
+            std::cerr << "expected " << expected << ", got " << result << '\n';
+        CHECK(result == expected);
+    };
+    enum ContactCase { Single, FirstReleased, BothHeld };
+    for (const auto scenario : {Single, FirstReleased, BothHeld}) {
+        CHECK(core.launch(id, "contacts") == Error::ok);
+        if (scenario != Single)
+            input(InputKind::touch_down, 15);
+        input(InputKind::touch_down, 3);
+        if (scenario == FirstReleased)
+            input(InputKind::touch_up, 15);
+        const std::string before = scenario == Single ? "D3"
+            : scenario == FirstReleased               ? "D15D3U15"
+                                                      : "D15D3";
+        expect(before);
+        prompt.code = 123456;
+        core.tick();
+        input(InputKind::touch_up, 3);
+        core.tick();
+        prompt.code = -1;
+        const auto cancelled = before + (scenario == BothHeld ? "X3X15" : "X3");
+        expect(cancelled);
+        // A late release cannot select anything. A new contact must still work.
+        if (scenario == BothHeld)
+            input(InputKind::touch_up, 15);
+        input(InputKind::touch_down, 0);
+        input(InputKind::touch_up, 0);
+        expect(cancelled + "D0U0");
+    }
+
+    // A synchronous prompt can interrupt a full queue before the next tick.
+    CHECK(core.launch(id, "contacts") == Error::ok);
+    input(InputKind::touch_down, 3);
+    expect("D3");
+    input(InputKind::touch_up, 3);
+    for (int i = 0; i < 14; ++i)
+        input(InputKind::touch_down, i);
+    input(InputKind::press, 0);
+    Session session{true, true, 1};
+    Writer window;
+    window.text("open");
+    core.handle({Method::pairing, 1, false, window.data}, session);
+    core.tick();
+    now += 4000;
+    expect("D3X3P");
+    CHECK(core.runtime().nextWake() == UINT64_MAX);
+}
+} // namespace
 int main(int argc, char **argv) {
     CHECK(argc == 8);
+    modalContacts(argv[1], argv[2], argv[7]);
     uint64_t now = 1000;
     Platform platform;
     platform.build_id = "lua-test";
@@ -262,12 +335,134 @@ int main(int argc, char **argv) {
     expect("PCCCTUXC");
     CHECK(core.runtime().nextWake() == UINT64_MAX);
 
-    // The event and the due update share the 32-call native budget.
+    // Both change events and the due update share the 32-call native budget.
     launch("budget");
     now += 100;
     setting("utc_offset", "120");
+    setting("power_profile", "night");
     core.tick();
     expect(std::to_string(unsigned(Error::quota_exceeded)));
+
+    const auto selectLocale = [&](const char *selection, Error error = Error::ok) {
+        Writer data;
+        data.n(uint8_t(Role::locale), 1);
+        data.text(selection);
+        send(Method::role_set, data, error);
+    };
+    const auto locale = [&](bool ru, Error error = Error::ok) {
+        selectLocale(ru ? "system.locale-ru/ru" : "system.locale/en", error);
+    };
+    // Reading an unrelated setting must not subscribe, even with the permission.
+    launch("quiet");
+    setting("power_profile", "balanced");
+    locale(false);
+    core.tick();
+    expect("idle");
+    launch("profile");
+    expect("balanced/-");
+    locale(true);
+    core.tick();
+    expect("balanced/-");
+    setting("power_profile", "night");
+    CHECK(core.runtime().nextWake() == 0);
+    core.tick();
+    expect("[night/-]");
+    launch("language");
+    expect("-/ru");
+    setting("power_profile", "balanced");
+    core.tick();
+    expect("-/ru");
+    locale(false);
+    core.tick();
+    expect("[-/en]");
+    // A new provider with the same code is silent. Losing a previously read key is a change.
+    selectLocale("test.time/english");
+    core.tick();
+    expect("[-/en]");
+    selectLocale("test.time/partial");
+    core.tick();
+    expect("[-/en][-/-]");
+
+    // Reading a different locale key must not watch the language code.
+    launch("quiet");
+    locale(true);
+    core.tick();
+    expect("idle");
+
+    // Start with an incomplete locale. A denied read must not watch availability.
+    selectLocale("test.time/partial");
+    launch("profile");
+    expect("balanced/-");
+    locale(true);
+    core.tick();
+    expect("balanced/-");
+
+    // Authorized reads must notice the first available code without a profile change.
+    selectLocale("test.time/partial");
+    launch("language");
+    expect("-/-");
+    selectLocale("test.time/partial");
+    CHECK(std::filesystem::create_directory(store / "settings.bin.tmp"));
+    locale(true, Error::io_error);
+    CHECK(std::filesystem::remove(store / "settings.bin.tmp"));
+    core.tick();
+    expect("-/-");
+    locale(true);
+    core.tick();
+    expect("[-/ru]");
+    CHECK(core.runtime().nextWake() == UINT64_MAX);
+    selectLocale("test.time/partial");
+    core.tick();
+    expect("[-/ru][-/-]");
+    locale(false);
+    core.tick();
+    expect("[-/ru][-/-][-/en]");
+
+    launch("both");
+    expect("balanced/en");
+    locale(false);
+    setting("power_profile", "balanced");
+    setting("power_profile", "unknown", Error::invalid_argument);
+    CHECK(std::filesystem::create_directory(store / "settings.bin.tmp"));
+    locale(true, Error::io_error);
+    setting("power_profile", "night", Error::io_error);
+    CHECK(std::filesystem::remove(store / "settings.bin.tmp"));
+    CHECK(core.runtime().nextWake() == UINT64_MAX);
+    core.tick();
+    expect("balanced/en");
+
+    // Hold a touch across changes. Input precedes both events and the timer stays armed.
+    input(InputKind::touch_down);
+    setting("power_profile", "night");
+    setting("power_profile", "economy");
+    locale(true);
+    core.tick();
+    expect("D[economy/ru]");
+    CHECK(core.runtime().nextWake() == now + 450);
+    now += 450;
+    input(InputKind::touch_up);
+    setting("utc_offset", "135");
+    locale(false);
+    core.tick();
+    const auto trace = "D[economy/ru]UC[economy/en]" +
+        std::to_string(unsigned(Error::user_interaction_required)) + "T";
+    expect(trace);
+    CHECK(core.runtime().nextWake() == UINT64_MAX);
+
+    setting("power_profile", "night");
+    CHECK(core.runtime().suspend() == Error::ok);
+    locale(true);
+    CHECK(core.runtime().resume() == Error::ok);
+    core.tick();
+    expect(trace + "night/ru");
+    locale(false);
+    core.tick();
+    expect(trace + "night/ru[night/en]");
+    locale(true);
+    launch("profile");
+    locale(false);
+    core.tick();
+    expect("night/-");
 
     std::cout << "Lua scheduler, suspend, input permission and factory recovery: "
                  "passed\n";

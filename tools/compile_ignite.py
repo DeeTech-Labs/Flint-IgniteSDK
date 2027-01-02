@@ -263,6 +263,10 @@ def compile_project(project, root, *, project_path=None, output=None):
             if declaration in declarations:
                 raise ValueError("duplicate permission declaration")
             declarations.append(declaration)
+        if caps & 131072:
+            keys = {("system.settings.read", ""), ("system.locale.read", "")}
+            if service or not flags["app_api"] or not caps & 64 or keys.isdisjoint(declarations):
+                raise ValueError("CapPreferenceEvents requires foreground Lua, app_api and a preference read permission")
         if caps & 65536:
             if not (flags["app_api"] and caps & 64 and caps & 2048 and
                     ("input.focused", "") in declarations):

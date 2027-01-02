@@ -6,8 +6,10 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Cancel all active touch contacts when a modal opens. A pressed button in the underlying app no longer sticks when the pointer ID is nonzero. Releases queued before the modal cannot activate that button.
 - Require `CapTouchBounds` (65536) for World Clock v3. Install it over either version 2 preview to preserve saved offsets. Update the watch firmware if installation reports `not_supported`. The compiler and Core validate the required Lua touch declarations. Lua moves and releases include actual diagonal extrema so batched moves preserve tap distances. Rebuild C++ consumers and construct [MoveBounds](docs/en/SDK.md) from one point, then include each additional sample.
 - Let the OS handle PWR immediately after Companion replaces the clock, even before the next Core tick. The previous touch guard no longer consumes the button press.
+- Show Error in quick settings when Bluetooth is enabled but a failed startup check leaves the radio off. A rejected setting change keeps an active BLE connection or advertising status visible.
 - Honor an active-screen PWR unlock when the display adapter reports focus loss before the next Core tick. Pairing and owner changes still take priority.
 - Cancel World Clock removal if the finger leaves the button and returns, including within one tick and in the Home band. Install World Clock v3 with its matching Core. Lua handlers receive sample bounds on move and release. Rebuild C++ consumers for the updated runtime queue.
 - Preview Lua watch faces and apps with `ignite run` without simulated presses by default. Use `--press-every 24` to restore the previous input schedule. Unsupported presses now report the component requirements.
@@ -75,10 +77,12 @@ The format follows Keep a Changelog.
 - Keep revocation denied in RAM if durable persistence fails, suppress pending readings after revoke, and distinguish saved output policy from failed hardware acknowledgement.
 
 ### Added
+- Foreground Lua apps can refresh power and language without polling. Declare `CapPreferenceEvents` (131072) when this behavior is required. Core coalesces changes to subscribed keys in one `preferences_changed` event per tick. An authorized language read also subscribes when the current locale lacks `language_code`.
+- Add [Device Info](docs/en/DEVICE-INFO.md) as an installable Spark app showing the device profile, canvas size, build ID and active power mode. Device Info identifies Ignite and Flare simulators and refreshes on language and power changes without polling. Back uses the updated Core touch bounds to cancel a press that leaves the button and returns within one tick.
 - Lua screens that read `time_source` receive one `time_changed` event for pending changes to UTC, offset or time preferences. Refresh on resume to subscribe again. Rebuild C++ consumers with the updated Runtime.
 - Lua apps and watch faces declaring `system.settings.read` can read `time_source` to distinguish approximate time after a restart from RTC or Companion time and detect an unset clock.
 - Add World Clock as an installable Ignite app with three saved UTC offsets, local day differences, 12/24-hour display and a warning for restored time.
-- Swipe left in Spark quick settings for a white-screen flashlight, a temporary touch guard and the local Bluetooth setting. Both pages work without Lua. Rebuild Core and factory `system.status` v6 together. [OS adapters](docs/en/UI-LAYOUT.md#second-quick-settings-page) can use `Core::consumePowerButton` to release the guard on an active display while preserving wake from screen off.
+- Swipe left in Spark quick settings for a white-screen flashlight, a temporary touch guard and Bluetooth status. The optional `Platform::ble_link_state` reports a cached GAP state, including advertising and connections to any peer. Without it, the panel shows the local setting. Both pages work without Lua. Rebuild C++ consumers, Core and factory `system.status` v7 together. [OS adapters](docs/en/UI-LAYOUT.md#second-quick-settings-page) can use `Core::consumePowerButton` to release the guard on an active display while preserving wake from screen off.
 - Show when Spark last synchronized its clock and warn when the factory face is running from a saved checkpoint. Companion can read `last_sync_utc` and `time_source` with `settings_get`. Rebuild Core and factory packages together.
 - Open Quick settings from the Spark watch face to see the active power profile and switch directly to Economy. Turning Economy off selects Balanced. Watch only has distinct Exit and Economy actions.
 - Choose the hour format, date order and first day of the week in [Settings → Formats](docs/en/UI-LAYOUT.md#time-and-date-formats) or through Companion. The stock clock and its preview show the chosen date and hour format, including AM/PM for 12-hour time. Events v2 follows the first weekday and local date and time formats without changing stored events.

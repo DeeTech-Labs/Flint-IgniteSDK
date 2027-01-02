@@ -26,6 +26,11 @@ All callbacks in one tick share instruction/native budgets; input precedes senso
 No service Scene/focus/UI APIs. Standard Lua libraries, require/load, OS/filesystem/network/
 debug/native pointers are not exposed by the sandbox.
 
+When a system modal opens, Core cancels each active contact whose `touch_down`
+has reached the app. Match `touch_cancel` by `pointer` and clear the press
+without activating the control. Core drops queued touch events, including
+undelivered `touch_up` events. Clear all contacts on focus loss or suspension.
+
 ## Reads and timers
 
 `ignite.read(name[,key]) -> string_or_integer_or_nil,error`:
@@ -84,6 +89,31 @@ your own refresh schedule.
 Suspending or stopping the component clears its subscription and any pending notification.
 Read `time_source` again on `resume` to refresh and subscribe. Background services and
 the isolated watch face chooser preview receive no such events.
+
+## Power profile and language
+
+Components that require live updates must declare `CapPreferenceEvents` (131072).
+This lets a host without the event reject the package before installation. [Device
+Info](DEVICE-INFO.md) requests this bit and `CapTouchBounds` (65536).
+
+A foreground Lua component with `app_api:1` can subscribe to each key separately,
+including at load time. Declare the corresponding automatic permission with empty
+scope. A denied read creates no subscription.
+
+- A successful `ignite.read('system.settings.read', 'power_profile')` tracks the effective power profile.
+- An authorized `ignite.read('system.locale.read', 'language_code')` tracks the language code and its availability. If the locale omits the key, the call returns `nil, source_unavailable` and still subscribes. Core notifies the component when the code appears, changes or disappears.
+
+When either subscribed value changes, Core wakes the component even with
+`ignite.schedule(0)`. All such changes before dispatch produce one
+`event('preferences_changed', 0)`. The event carries no key or value. Read the current
+values in the handler and handle a missing language code if the locale was replaced.
+A failed write or a switch to a locale with the same code produces no notification.
+
+Input runs first, followed by any `time_changed`, then `preferences_changed`, before
+timers and scheduled updates. All share the tick budget. The event preserves deadlines
+and grants no user interaction privileges. Suspend and stop clear pending events and
+subscriptions. Read the keys again on resume or restart. Background services and
+isolated previews receive no notifications. Use a Core build with this event support.
 
 ## UI and private storage
 

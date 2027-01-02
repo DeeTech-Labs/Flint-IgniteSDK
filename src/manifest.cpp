@@ -71,6 +71,14 @@ Error loadManifest(Package &package, Manifest &out) {
                 !localDeclarations.contains({"input.focused", ""}))
                 return Error::invalid_package;
         }
+        if (c.capabilities & CapPreferenceEvents) {
+            constexpr auto required = CapLua | CapAppApi;
+            if (c.type == Component::service || (c.capabilities & required) != required ||
+                !c.logicSection ||
+                (!localDeclarations.contains({"system.settings.read", ""}) &&
+                    !localDeclarations.contains({"system.locale.read", ""})))
+                return Error::invalid_package;
+        }
         const bool service = c.type == Component::service;
         if (service) {
             if (++services > 1 || c.section || !c.logicSection || c.role != Role::none ||

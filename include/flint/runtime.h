@@ -69,11 +69,17 @@ class Runtime {
     size_t nativeHeap_{}, nativePeak_{};
     bool loading_{}, focused_{true}, tickChanged_{}, pendingVisual_{};
     bool inputDispatch_{}, factoryLauncher_{};
-    bool watchesTime_{}, timeChanged_{};
-    void notifyTimeChanged() {
-        if (watchesTime_ && state() == State::active)
-            timeChanged_ = true;
+    enum Watch : uint8_t { TimeSource = 1, PowerProfile = 2, LanguageCode = 4 };
+    uint8_t watched_{}, pendingChanges_{};
+    void notifyChange(Watch key) {
+        if ((watched_ & key) && state() == State::active)
+            pendingChanges_ |= key;
     }
+    void notifyTimeChanged() {
+        notifyChange(TimeSource);
+    }
+    uint16_t heldPointers_{}, pendingCancels_{};
+    void cancelTouches();
     struct QueuedInput {
         InputEvent event;
         MoveBounds moves;
@@ -122,7 +128,8 @@ public:
     uint64_t nextWake() const {
         if (state() != State::active)
             return UINT64_MAX;
-        return inputSize_ || pendingVisual_ || timeChanged_ ? 0 : lua_.nextWake();
+        return inputSize_ || pendingCancels_ || pendingVisual_ || pendingChanges_ ? 0
+                                                                                  : lua_.nextWake();
     }
     const LuaDiagnostic &diagnostic() const {
         return lua_.diagnostic();

@@ -212,7 +212,7 @@ bool Core::presentation(std::string_view id, std::string_view component) {
         return true;
     presentationPointer_ = -1;
     if (!presentation_ && runtime_.scripted())
-        runtime_.postInput({InputKind::touch_cancel, 0, runtime_.generation()});
+        runtime_.cancelTouches();
     Installed package;
     if (packages_.locate(id, package) != Error::ok || !package.factory)
         return false;
@@ -604,6 +604,16 @@ void Core::quickTick() {
     }
     const auto action = quick_.pending == QuickAction::unlock ? QuickAction::tools : quick_.pending;
     quick_.pending = QuickAction::none;
+    // Sample only on entry or an existing tick of the visible tools page.
+    if (platform_.ble_link_state &&
+        (action == QuickAction::tools ||
+            (action == QuickAction::none && quick_.page == QuickAction::tools))) {
+        const auto state = platform_.ble_link_state();
+        if (state != quick_.bleState) {
+            quick_.bleState = state;
+            operationDirty_ = true;
+        }
+    }
     if (action == QuickAction::open || action == QuickAction::tools ||
         action == QuickAction::light || action == QuickAction::lock) {
         const auto component = action == QuickAction::open ? "quick"

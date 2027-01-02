@@ -8,11 +8,12 @@ namespace flint {
 inline constexpr uint64_t CapDeclarative = 1, CapResources = 2, CapPackages = 4, CapMetrics = 8,
                           CapUsb = 16, CapBle = 32;
 #ifdef FLINT_ENABLE_LUA
-inline constexpr uint64_t HostLogicCapabilities =
-    CapLua | CapAppApi | CapTouchEvents | CapInteractiveUi | CapTouchBounds | sensors::Capability;
+inline constexpr uint64_t HostLogicCapabilities = CapLua | CapAppApi | CapTouchEvents |
+    CapInteractiveUi | CapTouchBounds | CapPreferenceEvents | sensors::Capability;
 #else
 inline constexpr uint64_t HostLogicCapabilities = 0;
 #endif
+enum class BleLinkState { unavailable, off, starting, advertising, connected, stopping, error };
 struct Platform {
     BackgroundPolicy background;
     std::function<MemoryBudget()> background_available_memory;
@@ -62,6 +63,8 @@ struct Platform {
     // Opt in only if publishing valid rtc_read data wakes the owner to call tick().
     // Otherwise armed alarms retry an unavailable boot clock once per second.
     bool rtc_wakes_core{};
+    // Optional cached GAP snapshot. Never wait for hardware or identify a Companion client.
+    std::function<BleLinkState()> ble_link_state;
 };
 struct Session {
     bool authenticated{}, compatible{};
@@ -280,6 +283,7 @@ class Core {
     std::unique_ptr<PreparedLauncher> launcherPreview_;
     uint64_t previewAttempt_{UINT64_MAX};
     bool launcherIdle() const;
+    void publishProvider(Values &target, Values &&candidate);
     void invalidateLauncherPreview();
     void launchPreview(Installed &launcher, File &file, Package &package,
         Runtime::LauncherCode *prepare = nullptr);
@@ -371,6 +375,7 @@ class Core {
     struct QuickPanel {
         uint64_t owner{};
         QuickAction page{}, pressed{}, pending{};
+        BleLinkState bleState{};
         uint64_t releaseAt{UINT64_MAX};
         bool slider{}, ready{};
         unsigned level{};
