@@ -22,7 +22,7 @@ void bounded(const char *path, bool ru) {
     struct Data {
         bool ru;
         std::string_view profile, build, power;
-        unsigned infoReads{}, powerReads{};
+        unsigned infoReads{}, powerReads{}, returns{};
     };
     for (bool missing : {false, true}) {
         Data data{
@@ -45,6 +45,10 @@ void bounded(const char *path, bool ru) {
             if (service == AppService::settings && key == "power_profile") {
                 ++d.powerReads;
                 return d.power.empty() ? Error::source_unavailable : out.assign(d.power);
+            }
+            if (service == AppService::navigate) {
+                ++d.returns;
+                return Error::ok;
             }
             if (service == AppService::timer)
                 return Error::ok;
@@ -99,6 +103,13 @@ void bounded(const char *path, bool ru) {
                 (i % 2 ? (data.ru ? "Ночной" : "Night")
                        : (data.ru ? "Сбалансированный" : "Balanced")));
         }
+        // A release can itself carry samples outside the button.
+        InputEvent point{InputKind::touch_down, 0, 0, 57, 28};
+        const MoveBounds outside{57, 28, 58, 28};
+        CHECK(app.event("touch_down", 0, &point) == Error::ok);
+        CHECK(app.event("touch_up", 0, &point, &outside) == Error::ok && !data.returns);
+        CHECK(app.event("touch_down", 0, &point) == Error::ok);
+        CHECK(app.event("touch_up", 0, &point) == Error::ok && data.returns == 1);
         CHECK(data.infoReads == 2 && data.powerReads == 604 && app.peak() <= 31 * 1024);
         std::cout << "Device Info Lua peak " << app.peak() << " bytes\n";
     }
@@ -197,6 +208,34 @@ void installed(const fs::path &root, const char *factory, const char *sample, co
     r.tap(58, 55);
     r.tap(57, 56);
     CHECK(r.core->runtime().generation() == generation);
+    // A batch reports only the last move position plus the bounds of the whole path.
+    const auto post = [&](InputKind kind, int16_t x, int16_t y) {
+        CHECK(r.core->postInput({kind, 0, r.core->runtime().generation(), x, y, 3, r.at}) ==
+            Error::ok);
+    };
+    for (bool separate : {false, true}) {
+        const auto excursion = [&](int x, int y, int outX, int outY) {
+            post(InputKind::touch_down, x, y);
+            post(InputKind::touch_move, outX, outY);
+            if (separate)
+                r.tick();
+            post(InputKind::touch_move, x, y);
+            post(InputKind::touch_up, x, y);
+            r.tick();
+            CHECK(r.core->runtime().manifest().id == id);
+            CHECK(r.core->runtime().generation() == generation && backColor() == idle);
+        };
+        excursion(57, 28, 58, 28);
+        excursion(29, 55, 29, 56);
+        excursion(0, 28, -1, 28);
+        excursion(29, 0, 29, -1);
+        excursion(30, 25, 35, 21); // In the button, but beyond the eight-pixel tap slop.
+    }
+    post(InputKind::touch_down, 57, 28);
+    post(InputKind::touch_up, 58, 28);
+    r.tick();
+    CHECK(r.core->runtime().generation() == generation && backColor() == idle);
+
     // Resume must restore both subscriptions. Neither update interrupts Back.
     r.input(InputKind::touch_down, 57, 55);
     locale(!ru);
@@ -204,6 +243,14 @@ void installed(const fs::path &root, const char *factory, const char *sample, co
     r.frame(ru ? "Performance" : "Производительный", lang + "-held");
     CHECK(backColor() == pressed && r.core->runtime().nextWake() == UINT64_MAX);
     r.input(InputKind::touch_up, 57, 55);
+    CHECK(r.firstLauncherRow() == first);
+    CHECK(r.openRow(id, "Device Info", {}) == first);
+    // A directed tap with eight pixels of drift still returns to the original list.
+    post(InputKind::touch_down, 49, 28);
+    post(InputKind::touch_move, 52, 28);
+    post(InputKind::touch_move, 56, 28);
+    post(InputKind::touch_up, 57, 28);
+    r.tick();
     CHECK(r.firstLauncherRow() == first);
     r.launch(id);
     r.setting("power_profile", "watch_only");

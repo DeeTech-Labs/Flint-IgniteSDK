@@ -28,22 +28,29 @@ local function cancel()
     if pointer then ignite.set(ui.back,'color',0xfffb) end
     pointer = nil
 end
-local function event(kind,_,x,y,id)
+local function inside(x,y)
+    return x >= 0 and x < 58 and y >= 0 and y < 56
+end
+local function reach(origin,lo,hi)
+    local before,after = origin-lo,hi-origin
+    return before > after and before or after
+end
+local function event(kind,_,x,y,id,at,minX,minY,maxX,maxY)
     if kind == 'suspend' or kind == 'focus_lost' then
         cancel()
     elseif kind == 'preferences_changed' or kind == 'resume' or kind == 'focus_gained' then
         refresh()
     elseif kind == 'touch_down' and not pointer then
-        if x >= 0 and x < 58 and y >= 0 and y < 56 then
+        if inside(x,y) then
             pointer,x0,y0 = id,x,y
             ignite.set(ui.back,'color',0xfffa)
         end
     elseif pointer and id == pointer then
         if kind == 'touch_cancel' then cancel()
         elseif kind == 'touch_move' or kind == 'touch_up' then
-            local dx,dy = x-x0,y-y0
-            if x < 0 or x >= 58 or y < 0 or y >= 56 or
-                (dx < 0 and -dx or dx) + (dy < 0 and -dy or dy) > 8 then cancel()
+            -- A coalesced move can end inside Back after leaving the target.
+            if not minX or not inside(minX,minY) or not inside(maxX,maxY) or
+                reach(x0,minX,maxX) + reach(y0,minY,maxY) > 8 then cancel()
             elseif kind == 'touch_up' then
                 cancel()
                 ignite.action('role','launcher')
