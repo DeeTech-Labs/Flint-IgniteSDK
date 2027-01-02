@@ -1,7 +1,12 @@
 #include "doctor.h"
 #include <flint/runtime.h>
 #include <flint/service_runtime.h>
+#include <algorithm>
 #include <iostream>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 #include <limits>
 #include <string>
 
@@ -52,9 +57,42 @@ int fail(flint::Error error) {
     std::cerr << "Ignite validation: " << errorName(error) << '\n';
     return 1;
 }
+
+// Read a bounded snapshot from the CLI. Never launch components or open storage.
+int storageIdentity() {
+#ifdef _WIN32
+    if (_setmode(_fileno(stdin), _O_BINARY) == -1)
+        return fail(flint::Error::io_error);
+#endif
+    flint::Bytes bytes(flint::MaxPackageBytes + 1);
+    std::cin.read(reinterpret_cast<char *>(bytes.data()), bytes.size());
+    if (std::cin.bad())
+        return fail(flint::Error::io_error);
+    bytes.resize(std::cin.gcount());
+    flint::Source source{&bytes, uint32_t(bytes.size()),
+        [](void *context, uint32_t offset, std::span<uint8_t> output) {
+            const auto &data = *static_cast<const flint::Bytes *>(context);
+            if (offset > data.size() || output.size() > data.size() - offset)
+                return false;
+            std::copy_n(data.data() + offset, output.size(), output.data());
+            return true;
+        }};
+    flint::Package package;
+    flint::Manifest manifest;
+    auto error = package.open(source);
+    if (error == flint::Error::ok)
+        error = flint::loadManifest(package, manifest);
+    if (error != flint::Error::ok)
+        return fail(error);
+    std::cout << "{\"id\":" << quote(manifest.id) << ",\"version\":" << manifest.version
+              << ",\"publisher\":" << quote(manifest.publisher) << "}\n";
+    return 0;
+}
 } // namespace
 
 int main(int argc, char **argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--storage-identity")
+        return storageIdentity();
     if (argc == 2 && std::string_view(argv[1]) == "--doctor") {
         ignite::reportTool("ignite-check", false);
         return 0;
