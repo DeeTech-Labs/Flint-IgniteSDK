@@ -44,9 +44,42 @@ void editor(Rig &r, bool ru) {
     if (ru)
         r.russian();
     open(r);
-    r.frame(ru ? "Черновик" : "Draft", prefix + "draft");
+    const auto draft = ru ? "Черновик" : "Draft";
+    const auto title = ru ? "Установить черновик?" : "Set draft time?";
+    r.frame(draft, prefix + "draft");
+    r.tap(195, 200);
+    r.tap(195, 200); // Next and Edit without changing the focused field.
+    r.frame(draft);
+    r.tap(46, 30); // Selecting the day does not change the unset clock's placeholder.
+    r.frame(draft);
+    r.tap(50, 140); // Minus is disabled on the first day.
+    r.frame(draft);
     r.tap(195, 200);
     r.frame("01.01.2026", prefix + "initial");
+    r.frame(title);
+    const auto checkHeading = [&] {
+        const auto initial = question(r);
+        const auto &heading = initial.ops[5];
+        CHECK(heading.kind == FlintRender::Text && heading.x == 140 && heading.y == 29);
+        const auto width =
+            FlintRender::textWidth(heading.font, initial.data + heading.offset, heading.length);
+        CHECK(width <= 240);
+        std::cout << prefix << "draft heading " << width << " px\n";
+    };
+    checkHeading();
+    CHECK(fs::create_directory(r.root / "epoch.tmp"));
+    ++r.at;
+    r.tap(140, 140);
+    fs::remove(r.root / "epoch.tmp");
+    r.frame(ru ? "Черновик не записан" : "Draft not saved", prefix + "draft-retry");
+    checkHeading();
+    r.tap(195, 200); // Edit after a failed save must keep the warning too.
+    r.frame(draft);
+    r.tap(225, 140);
+    r.frame(ru ? "День" : "Day");
+    r.tap(195, 200);
+    r.frame("02.01.2026");
+    r.frame(ru ? "Установить время?" : "Set date and time?");
     r.tap(80, 200);
     CHECK(!r.core->now() && !r.core->frameAcknowledgementPending());
 

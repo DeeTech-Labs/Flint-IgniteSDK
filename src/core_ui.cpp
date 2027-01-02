@@ -832,10 +832,12 @@ Error Core::manualRender(FlintRender::Scene &scene) {
         } else if (range)
             labels[10] = ru ? "Дата вне диапазона" : "Date out of range";
         else if (c.page == Page::retry) {
-            labels[10] = ru ? "Не записано" : "Save failed";
+            labels[10] = c.initial ? (ru ? "Черновик не записан" : "Draft not saved")
+                                   : (ru ? "Не записано" : "Save failed");
             labels[13] = ru ? "Повторить" : "Retry";
         } else {
-            labels[10] = ru ? "Установить время?" : "Set date and time?";
+            labels[10] = c.initial ? (ru ? "Установить черновик?" : "Set draft time?")
+                                   : (ru ? "Установить время?" : "Set date and time?");
             labels[13] = ru ? "Установить" : "Set time";
         }
     }

@@ -313,15 +313,15 @@ void Core::manualTick(QuickAction action) {
     using Page = ManualClock::Page;
     using A = QuickAction;
     auto &c = quick_.clock;
-    if (action != A::none)
-        c.initial = false;
     if (action >= A::year && action <= A::period)
         c.field = action;
-    else if (action == A::minus || action == A::plus) {
+    else if ((action == A::minus || action == A::plus) && c.canStep(action == A::plus)) {
+        // Selecting a field or reviewing the placeholder does not make it user-entered.
+        c.initial = false;
         auto &[year, month, day, hour, minute] = c.value;
         if (c.field == A::period)
             hour = (hour + 12) % 24;
-        else if (c.canStep(action == A::plus)) {
+        else {
             c.value[unsigned(c.field) - unsigned(A::year)] += action == A::plus ? 1 : -1;
             day = std::min<unsigned>(day, monthLength(year, month));
         }
