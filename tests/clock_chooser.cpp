@@ -21,6 +21,8 @@ int main(int argc, char **argv) {
     uint64_t at = 1000;
     Platform platform;
     platform.system_ui = true;
+    Platform::PairingPrompt prompt;
+    platform.pairing_prompt = [&] { return prompt; };
     platform.read_only_factory = true;
     platform.capabilities |= CapTouchEvents;
     platform.monotonic = [&] { return at; };
@@ -123,7 +125,7 @@ int main(int argc, char **argv) {
         return core->runtime().manifest().id + "/" + core->runtime().component().id;
     };
     const std::string stock = "system.clock/main";
-    CHECK(boot() && target() == stock);
+    CHECK(boot() && target() == stock && !core->clockChooserState());
     CHECK(select(Role::locale, "system.locale/en") == Error::ok);
     CHECK(install(root / "other.ignit"));
     CHECK(select(Role::clock, "test.other/face-0") != Error::ok);
@@ -155,6 +157,7 @@ int main(int argc, char **argv) {
         const auto previous = core->runtime().generation();
         CHECK((preview ? select(Role::clock, stock) : core->launch("system.clock", "main")) ==
             Error::ok);
+        CHECK(!core->clockChooserState()); // Owner changed before tick/scene.
         CHECK(touch(down, 140, 10));
         CHECK(core->postInput({up, 0, previous, 200, 201, 0, at}) == Error::stale_handle);
         CHECK(touch(up, 140, 95));
@@ -219,6 +222,11 @@ int main(int argc, char **argv) {
     }
     CHECK(hold() && text().find("1/1") != std::string::npos);
     CHECK(!frame("only-stock").empty());
+    const auto initialCard = core->clockChooserState();
+    CHECK(initialCard && initialCard->target == stock && initialCard->name == "FlinT Spark" &&
+        initialCard->index == 1 && initialCard->count == 1 && initialCard->selected &&
+        initialCard->done && !initialCard->preview && initialCard->error.empty());
+    CHECK(text().find("Done") != std::string::npos);
     CHECK(tap(140, 150) && text() == clock);
     CHECK(tap(201, 200) && text().find("Watch faces") != std::string::npos);
     CHECK(tap(58, 55) && text().find("Watch faces") != std::string::npos);
@@ -228,6 +236,18 @@ int main(int argc, char **argv) {
     at += 600;
     CHECK(touch(up, 100, 100) && text().find("Current") != std::string::npos);
     CHECK(touch(InputKind::focus_lost, 0, 0) && text() == clock);
+    CHECK(!core->clockChooserState());
+    // A higher-priority system presentation must not expose the preview underneath.
+    CHECK(hold() && tap(140, 150) && text() == clock);
+    const auto stockPreview = core->clockChooserState();
+    CHECK(stockPreview && stockPreview->preview && stockPreview->target == stock &&
+        stockPreview->done);
+    prompt.code = 123456;
+    core->tick();
+    CHECK(text().find("123456") != std::string::npos && !core->clockChooserState());
+    prompt.code = -1;
+    core->tick();
+    CHECK(text() == clock && !core->clockChooserState());
     for (int i = 3; i < argc; ++i)
         CHECK(install(argv[i]));
     std::vector<std::string> targets;
@@ -256,6 +276,13 @@ int main(int argc, char **argv) {
     CHECK(fs::create_directory(blocked));
     CHECK(tap(205, 204) && target() == stock && text().find("Storage error") != std::string::npos);
     CHECK(!frame("write-error").empty() && fs::remove(blocked));
+    const auto failed = core->clockChooserState();
+    CHECK(failed && failed->error == "Storage error" && failed->target == targets[1] &&
+        !failed->selected && !failed->done && !failed->preview);
+    CHECK(tap(252, 90) && text().find("Storage error") == std::string::npos);
+    const auto changed = core->clockChooserState();
+    CHECK(changed && changed->target == targets[2] && changed->error.empty());
+    CHECK(failed->target == targets[1] && failed->error == "Storage error");
     CHECK(tap(31, 28) && target() == stock);
     CHECK(boot() && target() == stock);
 
@@ -308,6 +335,14 @@ int main(int argc, char **argv) {
     at += 700;
     core->tick();
     CHECK(target() == "system.status/main");
+    // Launcher entry: the saved clock is selected, but the caller is another app.
+    CHECK(core->launch("system.watchfaces", "main") == Error::ok);
+    const auto launched = text();
+    const auto savedCard = core->clockChooserState();
+    CHECK(savedCard && savedCard->target == targets[2] && savedCard->selected &&
+        !savedCard->done && launched.find("Current") != std::string::npos &&
+        launched.find("Apply") != std::string::npos);
+    CHECK(tap(28, 28) && !core->clockChooserState() && target() == "system.status/main");
     CHECK(fs::remove(blocked));
     CHECK(select(Role::clock, stock) == Error::ok && target() == stock && savedClock() == stock);
     CHECK(select(Role::locale, "system.locale-ru/ru") == Error::ok);
@@ -315,20 +350,34 @@ int main(int argc, char **argv) {
     CHECK(!stockPixels.empty());
     CHECK(hold() && text().find("Циферблаты") != std::string::npos);
     CHECK(!frame("stock-ru").empty());
-    CHECK(tap(140, 151) && text().find("Циферблаты") == std::string::npos);
-    CHECK(!frame("stock-preview", false).empty() && tap(140, 150));
-    CHECK(tap(30, 85) && text().find(std::to_string(targets.size()) + "/") != std::string::npos);
-    CHECK(tap(65, 202) && text().find("1/") != std::string::npos);
-    CHECK(tap(30, 29));
+    CHECK(tap(140, 150) && text().find("Циферблаты") == std::string::npos);
+    CHECK(!frame("stock-preview", false).empty() && tap(140, 120));
+    CHECK(tap(28, 90) && text().find(std::to_string(targets.size()) + "/") != std::string::npos);
+    const auto last = core->clockChooserState();
+    CHECK(last && last->index == targets.size() && last->target == targets.back() && !last->preview);
+    CHECK(tap(70, 204) && text().find("1/") != std::string::npos);
+    const auto reset = core->clockChooserState();
+    CHECK(reset && reset->done && reset->selected && reset->target == stock &&
+        text().find("Готово") != std::string::npos);
+    CHECK(tap(207, 204) && !core->clockChooserState() && target() == stock);
     for (size_t i = 1; i < targets.size(); ++i) {
         CHECK(hold() && text().find("Текущий") != std::string::npos);
         CHECK(tap(246, 89) && text().find(std::to_string(i + 1) + "/") != std::string::npos);
         CHECK(!frame("menu-" + std::to_string(i)).empty());
+        const auto card = core->clockChooserState();
+        const auto labels = text();
+        CHECK(card && card->target == targets[i] && card->index == i + 1 &&
+            card->count == targets.size() && !card->name.empty() && !card->selected &&
+            !card->preview && !card->done && card->error.empty() &&
+            labels.find(card->name) != std::string::npos &&
+            labels.find("Выбрать") != std::string::npos);
         CHECK(tap(142, 151));
         const auto pixels = frame("preview-" + std::to_string(i), false);
         CHECK(!pixels.empty() && target() == targets[i - 1]);
+        const auto full = core->clockChooserState();
+        CHECK(full && full->target == card->target && full->preview && full->index == i + 1);
         CHECK(tap(204, 202) && target() == targets[i - 1]);
-        CHECK(tap(204, 202) && target() == targets[i]);
+        CHECK(tap(207, 204) && target() == targets[i] && !core->clockChooserState());
         CHECK(frame("active-" + std::to_string(i), false) == pixels);
     }
     CHECK(boot() && target() == targets.back());
@@ -349,6 +398,7 @@ int main(int argc, char **argv) {
     CHECK(boot() && target() == stock);
     CHECK(hold() && touch(down, 200, 202));
     CHECK(install(root / "reinstall.ignit"));
+    CHECK(!core->clockChooserState()); // Catalog invalidated before another frame.
     CHECK(!touch(up, 200, 202) && target() == stock);
     CHECK(hold() && tap(250, 88));
     Installed broken;
@@ -367,6 +417,9 @@ int main(int argc, char **argv) {
     fs::copy_file(broken.path, backup);
     CHECK(writeAtomic(broken.path, Bytes{0, 1, 2}));
     CHECK(tap(140, 150) && target() == stock && text().find("Циферблаты") != std::string::npos);
+    const auto brokenCard = core->clockChooserState();
+    CHECK(brokenCard && !brokenCard->preview && brokenCard->target == victim &&
+        !brokenCard->error.empty() && text().find(brokenCard->error) != std::string::npos);
     CHECK(tap(205, 204) && target() == stock);
     fs::copy_file(backup, broken.path, fs::copy_options::overwrite_existing);
     CHECK(tap(30, 29) && select(Role::clock, victim) == Error::ok);
@@ -374,6 +427,9 @@ int main(int argc, char **argv) {
     CHECK(writeAtomic(broken.path, Bytes{0, 1, 2}));
     CHECK(boot() && target() == stock && hold() && text().find("Текущий") != std::string::npos);
     CHECK(!frame("recovered").empty());
+    const auto recovered = core->clockChooserState();
+    CHECK(recovered && recovered->selected && !recovered->done && recovered->target == stock &&
+        text().find("Выбрать") != std::string::npos);
     CHECK(tap(204, 200) && target() == stock);
     CHECK(readText((store / "settings.bin").string(), 8192).find(victim) == std::string::npos);
 #ifdef FLINT_ENABLE_LUA
@@ -442,6 +498,21 @@ int main(int argc, char **argv) {
     CHECK(select(Role::clock, "test.overflow/face-0") == Error::quota_exceeded);
     CHECK(target() == "demo.clock/main" && savedClock() == target() && text() == starter);
     CHECK(select(Role::clock, stock) == Error::ok);
+    // The preview can launch successfully but fail while expanding bindings.
+    CHECK(hold());
+    auto overflow = core->clockChooserState();
+    CHECK(overflow);
+    for (size_t i = 0; i < overflow->count && overflow->target != "test.overflow/face-0"; ++i) {
+        CHECK(tap(252, 90));
+        overflow = core->clockChooserState();
+        CHECK(overflow);
+    }
+    CHECK(overflow->target == "test.overflow/face-0" && tap(140, 150));
+    const auto fallbackLabels = text();
+    const auto fallback = core->clockChooserState();
+    CHECK(fallback && fallback->target == overflow->target && !fallback->preview &&
+        !fallback->error.empty() && fallbackLabels.find(fallback->error) != std::string::npos);
+    CHECK(tap(28, 28) && !core->clockChooserState());
     CHECK(setting("utc_offset", "60") == Error::ok);
     CHECK(setting("hour_format", "12") == Error::ok);
     CHECK(setting("date_format", "ymd") == Error::ok);

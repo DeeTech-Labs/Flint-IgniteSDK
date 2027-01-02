@@ -42,6 +42,30 @@ bool Core::chooserValid() const {
     return chooser_ && chooser_->owner == runtime_.consumerGeneration() &&
         chooser_->revision == packages_.revision() && runtime_.state() == State::active;
 }
+bool Core::chooserDone() const {
+    const auto &c = *chooser_;
+    return c.selected() && (!settings_.contains("role1") || settings_.at("role1") == c.current) &&
+        c.current == runtime_.manifest().id + "/" + runtime_.component().id;
+}
+std::string Core::chooserError() const {
+    if (chooser_->error == Error::ok)
+        return {};
+    const auto key = "error_" + std::to_string(unsigned(chooser_->error));
+    if (auto it = locale_.find(key); it != locale_.end())
+        return uiText(it->second);
+    return locale_.contains("language_code") && locale_.at("language_code") == "ru"
+        ? "Недоступно"
+        : "Unavailable";
+}
+std::optional<ClockChooserState> Core::clockChooserState() const {
+    if (presentation_ || !chooserValid())
+        return std::nullopt;
+    const auto &c = *chooser_;
+    if (c.index >= c.count || c.index < c.first || c.index - c.first >= c.page.size())
+        return std::nullopt;
+    return ClockChooserState{c.face().target, c.name(), chooserError(), c.index + 1, c.count,
+        c.selected(), chooserDone(), c.preview};
+}
 void Core::closeChooser() {
     navigationContact_.reset();
     chooser_.reset();
@@ -258,9 +282,7 @@ Error Core::chooserInput(InputEvent event) {
             closeChooser();
         return Error::ok;
     case FaceAction::apply: {
-        if (c.face().target == c.current &&
-            (!settings_.contains("role1") || settings_.at("role1") == c.current) &&
-            c.current == runtime_.manifest().id + "/" + runtime_.component().id) {
+        if (chooserDone()) {
             closeChooser();
             return Error::ok;
         }
@@ -295,30 +317,24 @@ Error Core::chooserRender(FlintRender::Scene &scene) {
     }
     const bool ru = locale_.contains("language_code") && locale_.at("language_code") == "ru";
     const auto &face = c.face();
-    const bool current = face.target == c.current;
-    const bool active = face.target == runtime_.manifest().id + "/" + runtime_.component().id &&
-        (!settings_.contains("role1") || settings_.at("role1") == c.current);
     const auto split = face.target.find('/');
-    const auto detail = current ? (ru ? "Текущий" : "Current")
+    const auto detail = c.selected() ? (ru ? "Текущий" : "Current")
         : c.index == c.stock
         ? (ru ? "Штатный" : "Default")
         : uiText(face.target.ends_with("/main") ? face.target.substr(0, split)
                                                 : face.target.substr(split + 1),
               166);
-    const auto key = "error_" + std::to_string(unsigned(c.error));
-    const auto preview = c.error == Error::ok
-        ? (ru ? "Посмотреть" : "Preview")
-        : (locale_.contains(key) ? uiText(locale_.at(key)) : (ru ? "Недоступно" : "Unavailable"));
+    const auto preview = c.error == Error::ok ? (ru ? "Посмотреть" : "Preview") : chooserError();
     auto page = std::to_string(c.index + 1);
     if (c.count < 100)
         page += "/" + std::to_string(c.count);
     Values labels{{"chooser.title", ru ? "Циферблаты" : "Watch faces"},
         {"chooser.page", std::move(page)},
-        {"chooser.name", c.index == c.stock ? "FlinT Spark" : face.name},
+        {"chooser.name", c.name()},
         {"chooser.detail", detail}, {"chooser.preview", preview},
         {"chooser.default", ru ? "Штатный" : "Default"},
         {"chooser.apply",
-            current && active ? (ru ? "Готово" : "Done") : (ru ? "Выбрать" : "Apply")}};
+            chooserDone() ? (ru ? "Готово" : "Done") : (ru ? "Выбрать" : "Apply")}};
     if (c.view.render(labels, scene) != Error::ok) {
         closeChooser();
         return runtime_.render(bindings(), scene);
