@@ -554,7 +554,10 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
             return reply.assign(preference->choices.front());
     }
     const auto observe = [&](Runtime::Watch watch, Error error) {
-        if (error == Error::ok && &host == &foregroundBinding_)
+        // An authorized language read also watches for a missing code to appear.
+        const bool missingCode =
+            watch == Runtime::LanguageCode && error == Error::source_unavailable;
+        if (&host == &foregroundBinding_ && (error == Error::ok || missingCode))
             runtime_.watched_ |= watch;
         return error;
     };
@@ -587,9 +590,8 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
     if (!values)
         return Error::not_supported;
     const auto found = values->find(key);
-    if (found == values->end())
-        return Error::source_unavailable;
-    const auto result = reply.assign(found->second);
+    const auto result =
+        found == values->end() ? Error::source_unavailable : reply.assign(found->second);
     return service == AppService::locale && key == "language_code"
         ? observe(Runtime::LanguageCode, result)
         : result;

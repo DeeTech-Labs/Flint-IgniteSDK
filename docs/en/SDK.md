@@ -281,9 +281,11 @@ An adapter can call `Core::nextWake(flint::DisplayState::off)` after confirming 
 To distinguish approximate time after a restart from time supplied by the RTC or Companion,
 a UI component can read `ignite.read('system.settings.read', 'time_source')`.
 A successful read also subscribes the active component to `event('time_changed', 0)`.
-A successful foreground read of `system.settings.read` / `power_profile` or
-`system.locale.read` / `language_code` subscribes only to that key. Core coalesces
-changes to subscribed keys into one `event('preferences_changed', 0)` per tick.
+
+A successful foreground read of `system.settings.read` / `power_profile` subscribes to profile changes.
+An authorized read of `system.locale.read` / `language_code` subscribes to changes in the code
+and its availability, even when the current locale lacks the key. Core coalesces changes
+to subscribed keys into one `event('preferences_changed', 0)` per tick.
 Read the current values in the handler and again on resume.
 See the [Lua reference](LUA-API.md) for timing and permissions.
 

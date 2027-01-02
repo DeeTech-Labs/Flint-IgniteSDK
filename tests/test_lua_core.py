@@ -42,6 +42,7 @@ return {
 """, encoding="utf-8")
     (root / "quiet-time.lua").write_text("""
 ignite.read('system.settings.read','hour_format')
+ignite.read('system.locale.read','clock')
 ignite.schedule(0)
 ignite.value('result','idle')
 return {update=function() end, event=function(kind)
@@ -112,7 +113,7 @@ end}
     both["capabilities"] |= 2048 | 4096  # CapTouchEvents | CapInteractiveUi
     project = dict(id="test.time", publisher="tests", name="Time", version=1,
                    components=[component("watch", extra=read), component("denied"),
-                               component("quiet", "quiet-time.lua", read),
+                               component("quiet", "quiet-time.lua", [*read, *locale]),
                                component("hold", extra=[*read, "input.focused"]),
                                component("budget", "budget.lua", read),
                                component("profile", "prefs.lua", read),
