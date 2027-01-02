@@ -826,8 +826,8 @@ Error Core::manualRender(FlintRender::Scene &scene) {
         if (waiting)
             labels[10] = ru ? "Запись в RTC…" : "Writing to RTC…";
         else if (partial) {
-            labels[10] = ru ? "Только в системе" : "System time only";
-            labels[11] = ru ? "RTC не записан" : "RTC write failed";
+            labels[10] = ru ? "Время задано" : "Time set";
+            labels[11] = ru ? "RTC не подтверждён" : "RTC unconfirmed";
             labels[13] = ru ? "Готово" : "Done";
         } else if (range)
             labels[10] = ru ? "Дата вне диапазона" : "Date out of range";
@@ -1058,8 +1058,8 @@ void Core::notifyDisplayOff() {
         closeQuick();
     else if (quick_.pending == QuickAction::light || quick_.pressed == QuickAction::light)
         cancelQuickContact();
-    if (lightSource_ || (settings_.contains("brightness_mode") &&
-                            settings_.at("brightness_mode") == "automatic"))
+    if (lightSource_ ||
+        (settings_.contains("brightness_mode") && settings_.at("brightness_mode") == "automatic"))
         brightnessTick(platform_.monotonic());
 }
 
