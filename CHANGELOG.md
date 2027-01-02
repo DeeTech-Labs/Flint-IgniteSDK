@@ -6,7 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
-- Make the Sensors example readable on Spark. Version 2 labels the last reading in °C and explains permission denial alongside error code 5. Dropped notifications appear on a separate line.
+- Make the Sensors example readable on Spark. Version 2 shows the last successful temperature in °C, including cached readings on button presses. It keeps the value across errors and displays the status code and dropped notifications separately.
 - Show the complete package ID before removal, even when two IDs differ only in the middle. Keep both ends of long IDs visible in Apps details and results. Repeating a tap anywhere on the original removal button now cancels.
 - Cancel a queued app details request in the Spark launcher when focus is lost before the next Core tick, even if focus returns in the same batch.
 - Cancel a pending package removal in Apps if the brightness driver fails in the same tick as the confirmation tap.

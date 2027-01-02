@@ -10,6 +10,10 @@
         },
         {
             "op": "expect_text",
+            "text": "Waiting for reading"
+        },
+        {
+            "op": "expect_text",
             "text": "Drops: 0"
         },
         {
@@ -30,6 +34,10 @@
             "text": "23.5"
         },
         {
+            "op": "expect_text",
+            "text": "OK (0)"
+        },
+        {
             "op": "permission",
             "permission": "sensors.temperature",
             "enabled": false
@@ -38,6 +46,18 @@
             "op": "input",
             "kind": "press",
             "value": 1
+        },
+        {
+            "op": "expect_text",
+            "text": "Permission denied (5)"
+        },
+        {
+            "op": "expect_text",
+            "text": "23.5"
+        },
+        {
+            "op": "advance",
+            "ms": 5000
         },
         {
             "op": "expect_text",

@@ -176,6 +176,25 @@ with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
                 hashes.add(phase["pixel_hash"])
             assert len(hashes) == 3
 
+            # The cache can change between subscription deliveries. A press reads it
+            # immediately, and a later failed delivery must preserve the last value.
+            reading.write_text(json.dumps({"steps": steps[:revoke] + [
+                {"op": "sensor_value", "source": 1, "channel": "temperature", "x": -3.5},
+                {"op": "sensor_state", "source": 1, "status": 2},
+                {"op": "advance", "ms": 100},
+                {"op": "expect_text", "text": "23.5"},
+                {"op": "input", "kind": "press"},
+                {"op": "expect_text", "text": "-3.5"},
+                {"op": "expect_text", "text": "OK (0)"},
+                {"op": "sensor_state", "source": 1, "status": 4, "reason": 11},
+                {"op": "advance", "ms": 5000},
+                {"op": "expect_text", "text": "Unavailable (7)"},
+                {"op": "expect_text", "text": "-3.5"},
+            ]}), encoding="utf-8")
+            failed = json.loads(installed("run", package, "--image", image, "--scenario", reading))
+            with Image.open(image) as frame:
+                check_sensor_frame(frame, failed["pixel_hash"])
+
     for name in ("calculator", "calendar"):
         assert (examples / name / "Lato-LICENSE.txt").read_bytes() == (
             data / "third_party/Lato/Lato-LICENSE.txt").read_bytes()
