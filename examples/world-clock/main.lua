@@ -38,7 +38,7 @@ local function refresh()
     local here = minutes and home and minutes+home
     local title = ru and 'Мировое время' or 'World Clock'
     if not here then title = ru and 'Нет времени' or 'Time not set'
-    elseif source ~= 'rtc' and source ~= 'companion' then
+    elseif source ~= 'rtc' and source ~= 'companion' and source ~= 'manual' then
         title = ru and 'Сверьте время' or 'Check time'
     end
     value('title',title)

@@ -34,11 +34,11 @@ for missing in ("touch", "focus", "api", "lua"):
 with tempfile.TemporaryDirectory(dir=root / "temp") as storage:
     # Both source previews shared version 2. Only the second declared touch bounds.
     previous = json.loads((example / "project.json").read_text(encoding="utf-8"))
-    previous["version"] = 2
     previews = []
-    for mask in (6339, 71875):
+    for version, mask in ((2, 6339), (2, 71875), (3, 71875)):
+        previous["version"] = version
         previous["components"][0]["capabilities"] = mask
-        path = Path(storage) / f"preview-{mask}.ignit"
+        path = Path(storage) / f"preview-{version}-{mask}.ignit"
         path.write_bytes(compile_project(previous, example))
         previews.append(path)
     subprocess.run([runner, storage, factory, package, output, *previews], check=True, timeout=30)
