@@ -42,6 +42,9 @@ bool disableAuto(Values &settings, std::string_view id, uint64_t generation) {
     entry->second = std::to_string(generation) + ":0";
     return true;
 }
+bool backgroundRestricted(bool pauseBackground, const Platform &platform) {
+    return pauseBackground || (platform.background_low_energy && platform.background_low_energy());
+}
 ServiceReason faultReason(Error error) {
     if (error == Error::execution_limit || error == Error::quota_exceeded)
         return ServiceReason::quota;
@@ -284,7 +287,7 @@ Error Core::startService(std::string_view package, std::string_view component) {
         true, installed.factory};
     if (!generation || (error = authorizeCaller(principal, "app.background.execute")) != Error::ok)
         return generation ? error : Error::integrity_failed;
-    if (platform_.background_low_energy && platform_.background_low_energy())
+    if (backgroundRestricted(powerPolicy().pauseBackground, platform_))
         return Error::invalid_state;
     for (const auto &slot : b.slots)
         if (slot.runtime && std::string_view(b.records[slot.record].info.package.data()) == package)
@@ -493,7 +496,8 @@ uint64_t Core::backgroundNextWake() const {
     if (!background_)
         return UINT64_MAX;
     const auto &b = *background_;
-    if (b.autostartPending || b.flush || foregroundEventsPending())
+    const bool low = backgroundRestricted(powerPolicy().pauseBackground, platform_);
+    if (low != b.low || (b.autostartPending && !low) || b.flush || foregroundEventsPending())
         return 0;
     for (const auto &state : b.shared)
         if (state && state->pending)
@@ -714,7 +718,7 @@ bool Core::backgroundTick(uint64_t at) {
             loadSharedState(state->package.data());
             break;
         }
-    const bool low = platform_.background_low_energy && platform_.background_low_energy();
+    const bool low = backgroundRestricted(powerPolicy().pauseBackground, platform_);
     if (low != b.low) {
         b.low = low;
         for (auto &slot : b.slots)
@@ -751,7 +755,7 @@ bool Core::backgroundTick(uint64_t at) {
                 }
             }
     }
-    if (b.autostartPending) {
+    if (b.autostartPending && !low) {
         b.autostartPending = false;
         // Autostart is never a dependency of begin/recovery. Admission failures remain metadata.
         const auto autostart = [&](const Installed &p) {
@@ -759,6 +763,13 @@ bool Core::backgroundTick(uint64_t at) {
                 if (c.type == Component::service) {
                     const auto gen = installedGeneration(p);
                     if (autoEnabled(settings_, p.manifest.id, gen)) {
+                        // The boot pass can be deferred. Respect this generation's lifecycle
+                        // decisions if the user already operated the service before the pass.
+                        if (std::any_of(b.records.begin(), b.records.end(), [&](const auto &r) {
+                                return r.packageGeneration == gen &&
+                                    std::string_view(r.info.package.data()) == p.manifest.id;
+                            }))
+                            continue;
                         Caller call{&p.manifest, &c,
                             {identityHash(p.manifest.id), identityHash(p.manifest.publisher), gen},
                             {}, true, true, p.factory};
@@ -979,7 +990,7 @@ Error Core::handleBackground(Method method, Reader &input, Writer &output, const
         output.n(platform_.background.instructionsPerWindow);
         output.n(platform_.background.nativeCallsPerWindow);
         output.n(platform_.background.windowMs);
-        output.n(b.low, 1);
+        output.n(backgroundRestricted(powerPolicy().pauseBackground, platform_), 1);
         size_t count = 0;
         bool more = false;
         packages_.visitServices(
@@ -1089,7 +1100,9 @@ Error Core::handleBackground(Method method, Reader &input, Writer &output, const
             if (action == 3) {
                 if (info.state != ServiceState::paused)
                     return Error::invalid_state;
-                if (b.low)
+                // An energy pause ends in backgroundTick, which also sends policy(false).
+                if (info.reason == ServiceReason::energy ||
+                    backgroundRestricted(powerPolicy().pauseBackground, platform_))
                     return Error::invalid_state;
                 if (authorizeCaller(principal, "app.background.execute") != Error::ok)
                     return Error::permission_denied;
