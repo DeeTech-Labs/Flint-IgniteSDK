@@ -83,6 +83,7 @@ The format follows Keep a Changelog.
 
 ### Added
 - Open Brightness under [Settings → Display](docs/en/UI-LAYOUT.md) on Spark. Settings v11 and Status v9 show the applied brightness, saved manual level and profile limit separately. Adjust by five percentage points or use automatic brightness with a light sensor. After wake, Settings shows Fallback if no fresh reading arrives within one second.
+- Check [example upgrades](docs/en/SDK.md#example-upgrades) against the pull request base in Linux CI. Changed package bytes require a higher version for the same ID and publisher, even after a directory rename.
 - Add [session safe mode](docs/en/COMPANION.md#safe-mode-for-one-session) via `Platform::safe_mode`. Boot with the factory clock and Settings, skip custom roles and services, and keep Companion package removal available. `settings_get` reports the mode. Rebuild C++ consumers for the new Platform field.
 - Drag vertically anywhere in the Spark [flashlight](docs/en/UI-LAYOUT.md) to adjust brightness temporarily within the active profile. Tap to exit and restore the current brightness policy. Rebuild Core with factory `system.status` v8.
 - Foreground Lua apps can refresh power and language without polling. Declare `CapPreferenceEvents` (131072) when this behavior is required. Core coalesces changes to subscribed keys in one `preferences_changed` event per tick. An authorized language read also subscribes when the current locale lacks `language_code`.

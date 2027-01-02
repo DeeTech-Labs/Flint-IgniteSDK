@@ -104,6 +104,25 @@ The table shows versions, components, scoped permissions, section offsets and si
 
 Set inclusive limits with `--max-package-bytes`, `--max-resource-bytes`, `--max-internal-bytes`, `--max-external-bytes` and `--max-instructions`. The SDK limits of 1 MiB per package and 4096 bytes per manifest still apply. Exit code 0 indicates success. Exceeding a limit returns 1 with the complete report and an `exceeded` list. Read or validation failures return 1 with an `error` field in JSON. Invalid arguments return 2.
 
+### Example upgrades
+
+When changing a generated `examples/*/sample.ignit`, increase `version` in
+`project.json`. The installer requires a higher version to replace an installed
+package. Even a change to a capability, asset or compiler output counts.
+
+On pull requests the Linux job with Lua builds the base examples using the base
+commit's own generator. Run the same comparison from a current SDK build with
+`python3 -B tools/check_example_upgrades.py build/base/examples build/generated/examples --validator build/ignite-check`.
+The first directory must contain the base generator's `--examples-output`.
+
+The check reads the binary FLM3 identity and compares complete package bytes by
+`(id, publisher)`, even after a directory rename. Identical packages pass.
+A lower version always fails. New and removed identities are listed separately,
+including a publisher change. This does not authorize an in-place publisher change.
+The current Lua-enabled `ignite-check` validates every generated example on both
+sides. A validation error or duplicate ID within either set stops the check.
+Factory comparison remains separate.
+
 ## Lua application
 
 `components[].logic: {"language":"lua","path":"main.lua"}` selects an explicit text Lua section for that component. `budget`, `permissions`, `capabilities`, `app_api`, `sensor_api` and `ipc_api` also belong to the component; the package union grants no implicit runtime privileges. UI app/watchface and at most one service can use distinct sources and separate VMs. Each Lua VM declares 48..144 KiB and 1..100000 instructions, with source limited to 16 KiB; service admission is additionally constrained by the model quantum/pool. FLM3 and exact revision `0x20261115` require rebuilding all packages/consumers. Envelope/API/Companion versions remain 1. See [background services and migration](BACKGROUND-SERVICES.md).
