@@ -273,10 +273,22 @@ After a successful `Platform::brightness_apply` the label shows the profile
 limit. A failed write shows **Brightness error** and retries after one second.
 An idle flashlight adds no timer.
 
-PWR closes the flashlight and returns `false` to let the OS handle the button.
-Deliver `focus_lost` when the display turns off. The next Core tick restores
-the current brightness policy, including changes made while the flashlight
-was open. Pairing and alarms also end the temporary adjustment.
+PWR closes the flashlight and returns `false` so the OS can handle the button.
+After a successful `displayOff()`, including a timeout, call
+`Core::notifyDisplayOff()` on the owner thread. Skip this call if shutdown
+failed. It cancels only the flashlight or its pending gesture. It leaves
+touch guard and app focus intact. Pairing, alarms and foreground changes also
+end the flashlight. On exit Core immediately restores the current policy
+with the latest profile ceiling, automatic reading or manual setting.
+
+Check `Core::brightnessRestorePending()` after `scene()` and before revealing
+the screen. While it returns `true`, withhold ordinary frames. Core also
+skips synchronous `Platform::present` during recovery. After acknowledgement,
+draw a full frame before revealing it. Service `tick()` at `nextWake(display)`.
+The first retry is due after one second. If it fails, an active display
+keeps a one-second retry deadline. An off display waits for an independent
+wake. Use `DisplayState::active` when waiting to show a requested frame,
+even if the backlight is still hidden.
 
 **OS adapter.** Rebuild C++ consumers with the updated `Platform` and factory
 `system.status` v8. The optional `Platform::ble_link_state` callback returns a

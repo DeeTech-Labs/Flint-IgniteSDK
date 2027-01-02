@@ -6,7 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
-- Restore Spark flashlight brightness on display shutdown and owner changes before showing ordinary frames. OS adapters should call `Core::notifyDisplayOff()` after successful shutdown and check `Core::brightnessRestorePending()` before revealing the display.
+- Restore Spark flashlight brightness on display shutdown and owner changes before showing ordinary frames. OS adapters should call `Core::notifyDisplayOff()` after successful shutdown and check `Core::brightnessRestorePending()` before revealing the display. A successful retry requests a [fresh frame](docs/en/UI-LAYOUT.md).
 - Let the OS handle PWR immediately after Companion replaces the clock, even before the next Core tick. The previous touch guard no longer consumes the button press.
 - Show Error in quick settings when Bluetooth is enabled but a failed startup check leaves the radio off. A rejected setting change keeps an active BLE connection or advertising status visible.
 - Honor an active-screen PWR unlock when the display adapter reports focus loss before the next Core tick. Pairing and owner changes still take priority.

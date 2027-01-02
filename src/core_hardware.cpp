@@ -195,15 +195,16 @@ void Core::brightnessTick(uint64_t at) {
             ? unsigned(std::clamp(int(target), int(brightness_) - 5, int(brightness_) + 5))
             : target;
         brightnessError_ = platform_.brightness_apply(value);
-        if (quick_.owner)
+        // The first ordinary frame may have been suppressed after losing the panel.
+        if (quick_.owner || (restoring && brightnessError_ == Error::ok))
             operationDirty_ = true;
         brightnessAt_ = at;
         if (brightnessError_ == Error::ok)
             brightness_ = value;
         else if (!restoring || firstRestore)
             systemNext_ = std::min(systemNext_, at > UINT64_MAX - 1000 ? UINT64_MAX : at + 1000);
-        // One scheduled retry. Persistent failures wait for independent ticks
-        // without releasing the frame gate or reusing a cached policy target.
+        // After the first retry nextWake() only schedules further retries
+        // for an active display. Always recompute the current policy.
         if (restoring)
             lightState_ = brightnessError_ == Error::ok ? LightState::idle
                 : firstRestore                          ? LightState::restoring

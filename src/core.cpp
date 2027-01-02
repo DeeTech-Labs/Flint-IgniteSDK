@@ -767,7 +767,8 @@ uint64_t Core::clockRedrawDeadline(uint64_t at, DisplayState display) const {
 }
 uint64_t Core::nextWake(DisplayState display) const {
     const auto at = platform_.monotonic();
-    if ((chooser_ && chooser_->dirty) || !pendingUiAction_.empty() || install_ || operationDirty_ ||
+    if ((quick_.page == QuickAction::light && !quickValid()) ||
+        (chooser_ && chooser_->dirty) || !pendingUiAction_.empty() || install_ || operationDirty_ ||
         (edge_ && edge_->dirty) || !events_.empty())
         return at;
     auto next = std::min({clockRedrawDeadline(at, display), clockHoldDeadline(),
