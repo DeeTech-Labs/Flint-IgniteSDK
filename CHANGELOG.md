@@ -127,7 +127,7 @@ The format follows Keep a Changelog.
 - Regression coverage for malformed images, clipping, theme/cache invalidation, large catalogs, touch and generation isolation.
 
 ### Changed
-- Reorganize [Spark Settings](docs/en/UI-LAYOUT.md) v10 into Display, Date & time, Power, Bluetooth and Language. Swipe right to go back. Animations shows the saved preference and explains temporary profile restrictions. Leaving a control cancels a tap even within a single input batch.
+- Reorganize [Spark Settings](docs/en/UI-LAYOUT.md) v10 into Display, Date & time, Power, Bluetooth and Language. Swipe right to go back. Animations shows the saved preference and explains temporary profile restrictions. Leaving a control cancels a tap even within a single input batch. Settings now starts and navigates within a 30 KiB Lua heap on the host.
 - Reduce Lua memory pressure in the factory Countdown (`system.timer` version 2). English and Russian views run within a 31 KiB Lua heap in host tests.
 - Let display adapters omit the stock watch face redraw deadline after panel shutdown. Rebuild C++ consumers for the new signature. Calls to `Core::nextWake()` use the visible-screen schedule by default.
 - Reduce Lua memory use when opening and scrolling the Spark Apps list. The launcher now reuses the first row’s node IDs to locate the other rows.

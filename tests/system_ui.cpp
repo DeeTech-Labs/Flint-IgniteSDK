@@ -226,9 +226,9 @@ static int checkMenu(Core &core, uint64_t &now, const std::filesystem::path &exa
     return 0;
 }
 
-// Exercise the package text compiler and event handlers with 1 KiB less VM
-// memory than the normal Spark ceiling. Core renders the same package below.
-static int settingsBudget(Core &core, std::string_view language, bool formats) {
+// Check both reduced heaps: the compiler and GC can reach different high-water
+// marks at different limits. Use the packaged source, including the UI prelude.
+static int settingsBudget(Core &core, std::string_view language, bool formats, unsigned kib) {
     Installed installed;
     File file;
     Package package;
@@ -301,11 +301,13 @@ static int settingsBudget(Core &core, std::string_view language, bool formats) {
     CHECK(FlintRender::decode(ui.data(), ui.size(), scene));
     LuaApp app;
     const auto error = app.load({reinterpret_cast<const char *>(source.data()), source.size()},
-        31 * 1024, component.budget.instructions, scene, host);
+        kib * 1024, component.budget.instructions, scene, host);
     if (error != Error::ok)
-        std::cerr << "Settings " << language << " load: " << app.diagnostic().message.data()
-                  << " peak " << app.diagnostic().peak << '\n';
+        std::cerr << "Settings " << language << " " << kib
+                  << " KiB load: " << app.diagnostic().message.data() << " peak "
+                  << app.diagnostic().peak << '\n';
     CHECK(error == Error::ok);
+    const auto cold = app.peak();
     uint64_t now = 1000;
     const auto tap = [&](int16_t x, int16_t y, int16_t dx = 0) {
         InputEvent touch{};
@@ -338,10 +340,33 @@ static int settingsBudget(Core &core, std::string_view language, bool formats) {
             CHECK(tap(60, 90, 100) && tap(120, 75));
             CHECK(tap(230, 31) && state.action == "offset_up");
         }
-        std::cout << "Settings formats " << language << " peak " << app.peak() << '\n';
+        std::cout << "Settings formats " << language << " " << kib << " KiB cold " << cold
+                  << " peak " << app.peak() << '\n';
         return 0;
     }
     CHECK(tap(112, 120));
+    // A live translation and selection change during a drag must repaint the
+    // active row without rearming a contact that has left its original target.
+    InputEvent finger{};
+    finger.x = 14;
+    finger.y = 120;
+    CHECK(app.event("touch_down", 0, &finger) == Error::ok);
+    finger.x = 13;
+    CHECK(app.event("touch_move", 0, &finger) == Error::ok);
+    state.language = language == "ru" ? "en" : "ru";
+    state.profile = "night";
+    CHECK(app.event("preferences_changed", 0) == Error::ok);
+    finger.x = 14;
+    CHECK(app.event("touch_up", 0, &finger) == Error::ok && app.tick(++now) == Error::ok);
+    CHECK(state.profile == "night" && app.nextWake() == UINT64_MAX);
+    const auto translated = app.values();
+    CHECK(std::any_of(translated.begin(), translated.end(), [&](const auto &entry) {
+        return std::string_view(entry.key) == "r5" &&
+            std::string_view(entry.text.data(), entry.length) ==
+            (state.language == "ru" ? "→ Ночной" : "→ Night");
+    }));
+    state.language = language;
+    CHECK(app.event("preferences_changed", 0) == Error::ok);
     constexpr std::string_view profiles[]{
         "balanced", "performance", "economy", "watch_only", "night"};
     for (int step = 0; step < 500; ++step) {
@@ -354,7 +379,8 @@ static int settingsBudget(Core &core, std::string_view language, bool formats) {
                 std::string_view(entry.text.data(), entry.length).starts_with("→ ");
         }));
     }
-    std::cout << "Settings " << language << " peak " << app.peak() << '\n';
+    std::cout << "Settings " << language << " " << kib << " KiB cold " << cold << " peak "
+              << app.peak() << '\n';
     return 0;
 }
 
@@ -414,8 +440,9 @@ int main(int argc, char **argv) {
         return checkMenu(core, now, fixtures, output.parent_path(), 120, 120);
     for (const auto locale : {"en", "ru"}) {
         if (fixture == "system-ui-previews")
-            for (const bool formats : {false, true})
-                CHECK(settingsBudget(core, locale, formats) == 0);
+            for (const unsigned kib : {30u, 31u})
+                for (const bool formats : {false, true})
+                    CHECK(settingsBudget(core, locale, formats, kib) == 0);
         Writer selection;
         selection.n(unsigned(Role::locale), 1);
         selection.text(std::string(locale) == "ru" ? "system.locale-ru/ru" : "system.locale/en");
