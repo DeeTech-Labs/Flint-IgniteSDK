@@ -527,7 +527,7 @@ int main(int argc, char **argv) {
     epoch.n(1793740000, 8);
     CHECK(request(Method::time_set, epoch.data) == Error::ok);
     CHECK(core.now() == 1793740000);
-    auto beginTransfer = [&](const Bytes &bytes, Bytes *reply = nullptr) {
+    const auto offer = [](const Bytes &bytes) {
         Sha256 sha;
         sha.update(bytes);
         std::string digest;
@@ -539,7 +539,10 @@ int main(int argc, char **argv) {
         Writer w;
         w.n(bytes.size());
         w.text(digest);
-        return request(Method::install_begin, w.data, reply);
+        return w.data;
+    };
+    auto beginTransfer = [&](const Bytes &bytes, Bytes *reply = nullptr) {
+        return request(Method::install_begin, offer(bytes), reply);
     };
     auto begin = [&](const Bytes &bytes) {
         Bytes reply;
@@ -574,16 +577,137 @@ int main(int argc, char **argv) {
     CHECK(request(Method::install_commit) == Error::invalid_state);
     CHECK(!std::filesystem::exists(staging) || std::filesystem::file_size(staging) == 0);
     CHECK(std::filesystem::remove(metadata + ".tmp"));
+    // The metadata temporary can be created, but cannot replace a directory.
+    CHECK(std::filesystem::create_directory(metadata));
+    CHECK(beginTransfer(v1) == Error::io_error);
+    CHECK(!std::filesystem::exists(metadata + ".tmp"));
+    CHECK(std::filesystem::remove(metadata));
     CHECK(begin(v1) == 0);
     CHECK(chunk(v1, 0, 100) == Error::ok);
     CHECK(chunk(v1, 0, 100) == Error::ok);
     // A rejected replacement and an early commit must leave the original upload resumable.
     const auto savedMetadata = file(metadata);
     CHECK(!savedMetadata.empty());
+    const auto replacementBytes = file(root + "/v2.ignit");
+    const Bytes prefix(v1.begin(), v1.begin() + 100);
+    namespace fs = std::filesystem;
+    for (const auto &blocked : {metadata + ".tmp", staging + ".tmp", staging + ".old"}) {
+        CHECK(fs::create_directory(blocked));
+        CHECK(beginTransfer(replacementBytes) == Error::io_error);
+        CHECK(fs::remove(blocked));
+        CHECK(file(metadata) == savedMetadata && file(staging) == prefix);
+        CHECK(begin(v1) == 100);
+    }
+    // An inaccessible metadata destination must not be moved as if it were a file.
+    fs::rename(metadata, metadata + ".held");
+    CHECK(fs::create_directory(metadata));
+    CHECK(beginTransfer(v1) == Error::io_error);
+    CHECK(chunk(v1, 100, 1) == Error::io_error);
+    CHECK(request(Method::install_commit) == Error::io_error);
+    CHECK(beginTransfer(replacementBytes) == Error::io_error);
+    CHECK(fs::remove(metadata));
+    fs::rename(metadata + ".held", metadata);
+    CHECK(file(metadata) == savedMetadata && file(staging) == prefix && begin(v1) == 100);
+    const std::string identity(savedMetadata.begin(), savedMetadata.end());
+    const auto length = std::to_string(v1.size());
+    const auto hash = identity.substr(length.size() + 1);
+    // Neither an empty digest nor a partially parsed size can authorize a chunk or commit.
+    for (const auto &bad :
+        {length + ":", length + "x:" + hash, "0" + identity, length + ":" + hash.substr(1),
+            identity + "0", length + ":Z" + hash.substr(1), std::string(90, '9')}) {
+        CHECK(writeAtomic(metadata, Bytes(bad.begin(), bad.end())));
+        CHECK(chunk(v1, 100, 1) == Error::invalid_state);
+        // Even a complete, valid package must not bypass transfer verification.
+        CHECK(writeAtomic(staging, v1));
+        CHECK(request(Method::install_commit) == Error::invalid_state);
+        CHECK(fs::create_directory(metadata + ".tmp"));
+        CHECK(beginTransfer(v1) == Error::io_error);
+        CHECK(fs::remove(metadata + ".tmp"));
+        CHECK(file(staging) == v1 && readText(metadata, 100) == bad);
+        CHECK(begin(v1) == 0 && fs::file_size(staging) == 0 && file(metadata) == savedMetadata);
+        if (bad == length + ":") {
+            Core recovered(root + "/store", root + "/factory", platform);
+            CHECK(recovered.begin() == Error::ok);
+            Session owner{true, true, 1};
+            const auto response =
+                recovered.handle({Method::install_begin, 1, false, offer(v1)}, owner);
+            Reader offset{response.payload};
+            CHECK(offset.n(2) == 0 && offset.n() == 0 && offset.done());
+            CHECK(fs::file_size(staging) == 0 && file(metadata) == savedMetadata);
+        }
+        CHECK(chunk(v1, 0, 100) == Error::ok);
+    }
+    CHECK(begin(replacementBytes) == 0);
+    const auto newMetadata = file(metadata);
+    CHECK(!newMetadata.empty() && newMetadata != savedMetadata);
+    CHECK(fs::file_size(staging) == 0 && begin(replacementBytes) == 0);
+    CHECK(!fs::exists(staging + ".old") && !fs::exists(metadata + ".old"));
+
+    // Reopen independent stores at each durable boundary. An interrupted rollback
+    // after restoring only the bytes looks just like the first metadata rename.
+    enum class Cut { prepared, savedMeta, savedPart, emptyPart, published, cleanedMeta };
+    for (auto cut : {Cut::prepared, Cut::savedMeta, Cut::savedPart, Cut::emptyPart, Cut::published,
+             Cut::cleanedMeta}) {
+        const auto store = root + "/transfer-" + std::to_string(int(cut));
+        CHECK(fs::create_directory(store));
+        const auto part = store + "/incoming.part", meta = part + ".meta";
+        const bool published = cut >= Cut::published;
+        if (cut < Cut::cleanedMeta)
+            CHECK(writeAtomic(cut == Cut::prepared ? meta : meta + ".old", savedMetadata));
+        CHECK(writeAtomic(cut < Cut::savedPart ? part : part + ".old", prefix));
+        CHECK(writeAtomic(cut < Cut::emptyPart ? part + ".tmp" : part, std::span(prefix).first(0)));
+        CHECK(writeAtomic(published ? meta : meta + ".tmp", newMetadata));
+        Core restarted(store, root + "/factory", platform);
+        CHECK(restarted.begin() == Error::ok);
+        CHECK(file(meta) == (published ? newMetadata : savedMetadata));
+        CHECK(fs::file_size(part) == (published ? 0 : prefix.size()));
+        CHECK(published || file(part) == prefix);
+        CHECK(!fs::exists(part + ".old") && !fs::exists(meta + ".old"));
+        CHECK(!fs::exists(part + ".tmp") && !fs::exists(meta + ".tmp"));
+        Session owner{true, true, 1};
+        const auto response = restarted.handle(
+            {Method::install_begin, 1, false, offer(published ? replacementBytes : v1)}, owner);
+        Reader offset{response.payload};
+        CHECK(offset.n(2) == 0 && offset.n() == (published ? 0 : 100) && offset.done());
+    }
+    // Cancel must not turn a committed replacement with pending cleanup back
+    // into a rollback on the next boot, even when removing old data fails.
+    {
+        const auto store = root + "/cancel-replacement";
+        auto host = platform;
+        host.system_ui = true;
+        Core receiving(store, root + "/factory", host);
+        CHECK(receiving.begin() == Error::ok);
+        Session owner{true, true, 1};
+        const auto response =
+            receiving.handle({Method::install_begin, 1, false, offer(replacementBytes)}, owner);
+        CHECK(Reader{response.payload}.n(2) == 0);
+        const auto part = receiving.packages().staging();
+        Writer block;
+        block.n(0);
+        block.raw(std::span(replacementBytes).first(75));
+        const auto received =
+            receiving.handle({Method::install_chunk, 2, false, block.data}, owner);
+        CHECK(Reader{received.payload}.n(2) == 0 && fs::file_size(part) == 75);
+        CHECK(writeAtomic(part + ".meta.old", savedMetadata));
+        CHECK(fs::create_directory(part + ".old"));
+        for (auto kind : {InputKind::touch_down, InputKind::touch_up})
+            CHECK(receiving.postInput({kind, 0, receiving.runtime().generation(), 140, 212}) ==
+                Error::ok);
+        CHECK(!fs::exists(part) && !fs::exists(part + ".meta"));
+        CHECK(!fs::exists(part + ".meta.old"));
+        CHECK(fs::remove(part + ".old"));
+        CHECK(writeAtomic(part + ".old", prefix));
+        Core rebooted(store, root + "/factory", host);
+        CHECK(rebooted.begin() == Error::ok);
+        CHECK(!fs::exists(part) && !fs::exists(part + ".meta") && !fs::exists(part + ".old"));
+    }
+    CHECK(begin(v1) == 0 && fs::file_size(staging) == 0);
+    CHECK(chunk(v1, 0, 100) == Error::ok);
     freeStorage = 0;
-    CHECK(beginTransfer(file(root + "/v2.ignit")) == Error::quota_exceeded);
+    CHECK(beginTransfer(replacementBytes) == Error::quota_exceeded);
     CHECK(request(Method::install_commit) == Error::invalid_state);
-    CHECK(file(metadata) == savedMetadata && file(staging) == Bytes(v1.begin(), v1.begin() + 100));
+    CHECK(file(metadata) == savedMetadata && file(staging) == prefix);
     CHECK(begin(v1) == 100);
     freeStorage = storageCapacity;
     CHECK(core.tick());

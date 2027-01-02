@@ -744,6 +744,128 @@ void Core::refreshProviders(std::string_view id, PreparedInstall *prepared) {
         activateRole(role);
     }
 }
+static bool transferDigest(std::string_view digest) {
+    return digest.size() == 64 && std::all_of(digest.begin(), digest.end(), [](char c) {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+    });
+}
+
+struct TransferInfo {
+    uint32_t size{};
+    std::string digest;
+};
+
+// A failed or short read must never turn a resume into a fresh upload. Only
+// install_begin may treat a missing record as a new transfer.
+static Error readTransfer(const std::string &path, TransferInfo &info, bool optional = false) {
+    const auto meta = path + ".meta";
+    struct stat st{};
+    if (stat(meta.c_str(), &st)) {
+        if (errno == ENOENT)
+            return optional ? Error::ok : Error::invalid_state;
+        return Error::io_error;
+    }
+    if (!S_ISREG(st.st_mode) || st.st_size < 0)
+        return Error::io_error;
+    // At most ten decimal digits, a colon, and a lowercase SHA-256 digest.
+    std::array<char, 76> bytes{};
+    FILE *file = fopen(meta.c_str(), "rb");
+    if (!file)
+        return Error::io_error;
+    const auto count = fread(bytes.data(), 1, bytes.size(), file);
+    const bool failed = ferror(file) || count != std::min<uint64_t>(st.st_size, bytes.size());
+    if (fclose(file) || failed)
+        return Error::io_error;
+    if (count == bytes.size())
+        return Error::invalid_state;
+    const std::string_view record(bytes.data(), count);
+    const auto colon = record.find(':');
+    if (colon == std::string_view::npos || record.front() == '0' ||
+        !transferDigest(record.substr(colon + 1)))
+        return Error::invalid_state;
+    const auto end = record.data() + colon;
+    const auto parsed = std::from_chars(record.data(), end, info.size);
+    if (parsed.ec != std::errc{} || parsed.ptr != end || info.size < 64 ||
+        info.size > MaxPackageBytes)
+        return Error::invalid_state;
+    info.digest = record.substr(colon + 1);
+    return Error::ok;
+}
+
+// Publishing incoming.part.meta is the commit point. Until then the previous
+// metadata is held separately so no chunk or commit can use the provisional part.
+static bool recoverTransfer(const std::string &path) {
+    const auto meta = path + ".meta";
+    const auto saved = meta + ".old";
+    const auto data = path + ".old";
+    struct stat st{};
+    if (stat(saved.c_str(), &st)) {
+        if (errno != ENOENT)
+            return false;
+        // Without the rollback marker any leftover payload is obsolete.
+        if (stat(data.c_str(), &st) == 0 && S_ISREG(st.st_mode))
+            unlink(data.c_str());
+        return true;
+    }
+    if (!S_ISREG(st.st_mode))
+        return false;
+    if (stat(meta.c_str(), &st) == 0) {
+        // Retire the rollback marker before attempting payload cleanup. A
+        // subsequent cancellation must never make the old upload current.
+        if (!S_ISREG(st.st_mode) || unlink(saved.c_str()))
+            return false;
+        unlink(data.c_str());
+        return true;
+    }
+    if (errno != ENOENT)
+        return false;
+    if (stat(data.c_str(), &st) == 0) {
+        // Remove only the provisional empty file. A restart during rollback
+        // repeats this step or finds the restored bytes already in place.
+        if (!S_ISREG(st.st_mode))
+            return false;
+        if (stat(path.c_str(), &st) == 0) {
+            if (!S_ISREG(st.st_mode) || st.st_size || unlink(path.c_str()))
+                return false;
+        } else if (errno != ENOENT)
+            return false;
+        if (rename(data.c_str(), path.c_str()))
+            return false;
+    } else if (errno != ENOENT)
+        return false;
+    return rename(saved.c_str(), meta.c_str()) == 0;
+}
+
+static bool replaceTransfer(const std::string &path, std::string_view identity, bool paired) {
+    const auto meta = path + ".meta";
+    const auto bytes =
+        std::span(reinterpret_cast<const uint8_t *>(identity.data()), identity.size());
+    PendingWrite metadata, empty;
+    if (metadata.prepare(meta, bytes) != Error::ok ||
+        empty.prepare(path, bytes.first(0)) != Error::ok)
+        return false;
+
+    // Only a pair can be resumed. Keep both files on the same filesystem and
+    // move the potentially large payload without copying it.
+    if (paired) {
+        struct stat st{};
+        const auto backup = path + ".old";
+        if (stat(backup.c_str(), &st) == 0 || errno != ENOENT)
+            return false;
+        if (rename(meta.c_str(), (meta + ".old").c_str()))
+            return false;
+        if (rename(path.c_str(), backup.c_str())) {
+            recoverTransfer(path);
+            return false;
+        }
+    }
+
+    const bool published = empty.publish() == Error::ok && metadata.publish() == Error::ok;
+    if (paired)
+        recoverTransfer(path); // Cleanup or rollback is retryable after an I/O error.
+    return published;
+}
+
 Error Core::begin() {
     bool loaded = false;
     const auto load = [&] {
@@ -780,6 +902,8 @@ Error Core::begin() {
     });
     if (error != Error::ok)
         return error;
+    if (!recoverTransfer(packages_.staging()))
+        return Error::io_error;
     if (const auto sensorsError = sensors_.begin(); sensorsError != Error::ok)
         return sensorsError;
     base_ = platform_.monotonic();
@@ -1606,6 +1730,8 @@ void Core::discardInvalidTransfer(Error error) {
     if (error == Error::integrity_failed || error == Error::invalid_package ||
         error == Error::cancelled) {
         const auto path = packages_.staging();
+        if (!recoverTransfer(path))
+            return;
         unlink((path + ".meta").c_str());
         unlink(path.c_str());
     }
@@ -1620,17 +1746,15 @@ Error Core::beginInstall(const Frame &request, const Session &session) {
         return Error::permission_denied;
     if (!request.payload.empty())
         return Error::invalid_argument;
-    const auto meta = readText(packages_.staging() + ".meta", 100);
-    const auto separator = meta.find(':');
-    if (separator == std::string::npos)
-        return Error::invalid_state;
-    uint32_t total = 0;
-    const auto parsed = std::from_chars(meta.data(), meta.data() + separator, total);
-    if (parsed.ec != std::errc{} || parsed.ptr != meta.data() + separator || !total ||
-        total > MaxPackageBytes)
-        return Error::invalid_state;
-    const auto error =
-        packages_.prepareCommit(install_, std::string_view(meta).substr(separator + 1), total);
+    const auto path = packages_.staging();
+    TransferInfo transfer;
+    if (const auto status = readTransfer(path, transfer); status != Error::ok)
+        return status;
+    // Installation may move incoming.part out of the active pair.
+    if (!recoverTransfer(path))
+        return Error::io_error;
+    const auto total = transfer.size;
+    const auto error = packages_.prepareCommit(install_, transfer.digest, total);
     discardInvalidTransfer(error);
     if (error != Error::ok)
         return error;
@@ -1978,37 +2102,38 @@ Frame Core::handle(const Frame &request, Session &session) {
         case Method::install_begin: {
             auto total = in.n();
             auto digest = in.text(64);
-            if (!in.done() || total < 64 || total > MaxPackageBytes || digest.size() != 64) {
-                fail(Error::invalid_argument);
-                break;
-            }
-            bool hex = true;
-            for (char c : digest)
-                if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
-                    hex = false;
-            if (!hex) {
+            if (!in.done() || total < 64 || total > MaxPackageBytes || !transferDigest(digest)) {
                 fail(Error::invalid_argument);
                 break;
             }
             auto meta = std::to_string(total) + ":" + digest;
             auto path = packages_.staging();
-            auto previous = readText(path + ".meta", 100);
+            if (!recoverTransfer(path)) {
+                fail(Error::io_error);
+                break;
+            }
             struct stat st{};
-            bool resume = previous == meta && stat(path.c_str(), &st) == 0 && st.st_size >= 0 &&
-                uint64_t(st.st_size) <= total;
+            const bool hasData = stat(path.c_str(), &st) == 0;
+            if (hasData ? !S_ISREG(st.st_mode) : errno != ENOENT) {
+                fail(Error::io_error);
+                break;
+            }
+            TransferInfo previous;
+            const auto status = hasData ? readTransfer(path, previous, true) : Error::ok;
+            if (status != Error::ok && status != Error::invalid_state) {
+                fail(status);
+                break;
+            }
+            // A malformed record can be replaced atomically, never resumed.
+            const bool paired = status == Error::invalid_state || previous.size != 0;
+            const bool resume = status == Error::ok && previous.size == total &&
+                previous.digest == digest && st.st_size >= 0 && uint64_t(st.st_size) <= total;
             if (!resume) {
                 if (platform_.free_storage && platform_.free_storage() < total + 8192) {
                     fail(Error::quota_exceeded);
                     break;
                 }
-                FILE *f = fopen(path.c_str(), "wb");
-                if (!f) {
-                    fail(Error::io_error);
-                    break;
-                }
-                fclose(f);
-                if (!writeAtomic(path + ".meta",
-                        {reinterpret_cast<const uint8_t *>(meta.data()), meta.size()})) {
+                if (!replaceTransfer(path, meta, paired)) {
                     fail(Error::io_error);
                     break;
                 }
@@ -2031,13 +2156,12 @@ Frame Core::handle(const Frame &request, Session &session) {
                 break;
             }
             auto path = packages_.staging();
-            auto meta = readText(path + ".meta", 100);
-            auto split = meta.find(':');
-            if (split == std::string::npos) {
-                fail(Error::invalid_state);
+            TransferInfo transfer;
+            if (const auto status = readTransfer(path, transfer); status != Error::ok) {
+                fail(status);
                 break;
             }
-            auto total = strtoul(meta.substr(0, split).c_str(), nullptr, 10);
+            const auto total = transfer.size;
             auto count = in.data.size() - in.pos;
             FILE *f = fopen(path.c_str(), "r+b");
             if (!f) {

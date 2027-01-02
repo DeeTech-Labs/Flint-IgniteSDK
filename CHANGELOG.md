@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Preserve the received bytes and resume offset of a partial package upload when starting its replacement fails. After a restart, Core keeps the previous upload until the new metadata has been published.
 - Preserve the installed package and its existing rollback target if an update fails or stops before publication. After publication, Core and persistent simulator scenarios recover the new rollback target even if cleanup was interrupted.
 - Match the Russian and English setup guides to Flare’s installation, sensor permissions, service controls and CPU/RAM sharing. Clarify where to stop a service on the watch.
 - Restore the same Apps rows and button focus when returning from an app or swiping in from the Spark watch face. The preview matches the reopened list. Restarting Core or changing the catalog resets the position.
