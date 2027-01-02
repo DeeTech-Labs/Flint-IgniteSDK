@@ -72,6 +72,7 @@ struct PermissionRecord {
     uint64_t generation{}, expires{}, session{}, action{};
     bool enabled{};
 };
+enum class DisplayState { active, off };
 class Core {
     struct BackgroundState;
     struct HostBinding {
@@ -244,6 +245,7 @@ class Core {
     bool privateWritten_{};
     bool isSystemClock() const;
     bool clockShowsSeconds() const;
+    uint64_t clockRedrawDeadline(uint64_t at, DisplayState display) const;
     uint64_t renderedTime_{~uint64_t(0)};
     uint64_t startupGeneration_{}, startupUntil_{UINT64_MAX};
     Error calendarCall(bool read, std::string_view request, AppReply &);
@@ -480,7 +482,8 @@ public:
     }
     // Owner thread. Effective motion policy, including the active power profile.
     bool reducedMotion() const;
-    uint64_t nextWake() const;
+    // Pass off only after confirmed panel shutdown. Use active while dimming or restoring.
+    uint64_t nextWake(DisplayState display = DisplayState::active) const;
     Error lastLogicError() const {
         return lastLogicError_;
     }

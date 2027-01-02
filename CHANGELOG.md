@@ -103,6 +103,7 @@ The format follows Keep a Changelog.
 - Regression coverage for malformed images, clipping, theme/cache invalidation, large catalogs, touch and generation isolation.
 
 ### Changed
+- Let display adapters omit the stock watch face redraw deadline after panel shutdown. Rebuild C++ consumers for the new signature. Calls to `Core::nextWake()` use the visible-screen schedule by default.
 - Reduce Lua memory use when opening and scrolling the Spark Apps list. The launcher now reuses the first row’s node IDs to locate the other rows.
 - Show four full rows in Apps with a clear swipe back to the right. Catch a moving list without launching a row and scroll the last row without leaving Apps.
 - Group installed watch faces in one Watch faces app. Open it from Apps or hold the current face. Installing another face no longer adds a separate launcher tile. Rebuild the factory partition alongside Core.
