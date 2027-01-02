@@ -1635,6 +1635,7 @@ void Core::fillBindings(Values &values, const Runtime &source, uint64_t epoch, b
     const auto *snapshot =
         chooser_ && &source == &chooser_->view && source.scripted() ? chooser_.get() : nullptr;
     if (declares("time.read")) {
+        struct tm tm{};
         if (epoch) {
             int offset{};
             if (snapshot)
@@ -1642,7 +1643,6 @@ void Core::fillBindings(Values &values, const Runtime &source, uint64_t epoch, b
             else if (utcOffset(offset) != Error::ok)
                 offset = 0;
             const time_t local = epoch + offset * 60;
-            struct tm tm{};
             gmtime_r(&local, &tm);
             char time[32], date[40];
             std::snprintf(time, sizeof(time), "%02d:%02d", tm.tm_hour, tm.tm_min);
@@ -1658,14 +1658,31 @@ void Core::fillBindings(Values &values, const Runtime &source, uint64_t epoch, b
                                            : std::string_view(localized->second));
         }
         if (systemClock(source)) {
-            // The existing time.read binding remains HH:MM for every consumer.
+            const auto hourFormat = settings_.find("hour_format");
+            const bool twelve =
+                epoch && hourFormat != settings_.end() && hourFormat->second == "12";
             const bool seconds = clockShowsSeconds();
-            const auto &time = values.at("time.read");
+            auto time = values.at("time.read");
+            if (twelve) {
+                const int hour = (tm.tm_hour + 11) % 12 + 1;
+                time[0] = char('0' + hour / 10);
+                time[1] = char('0' + hour % 10);
+            }
+            values.emplace("clock.period", twelve ? (tm.tm_hour < 12 ? "AM" : "PM") : "");
             values.emplace("clock.minutes", seconds ? "" : time);
             char full[9]{};
             if (seconds)
                 std::snprintf(full, sizeof(full), "%.5s:%02u", time.c_str(), unsigned(epoch % 60));
             values.emplace("clock.seconds", seconds && !epoch ? "--:--:--" : full);
+            const auto dateFormat = settings_.find("date_format");
+            char date[40]{};
+            if (epoch && dateFormat != settings_.end() && dateFormat->second == "ymd")
+                std::snprintf(date, sizeof(date), "%04d-%02d-%02d", tm.tm_year + 1900,
+                    tm.tm_mon + 1, tm.tm_mday);
+            else if (epoch && dateFormat != settings_.end() && dateFormat->second == "mdy")
+                std::snprintf(date, sizeof(date), "%02d/%02d/%04d", tm.tm_mon + 1, tm.tm_mday,
+                    tm.tm_year + 1900);
+            values.emplace("clock.date", date[0] ? date : values.at("time.date"));
         }
     }
     if (declares("system.info"))

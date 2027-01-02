@@ -138,6 +138,11 @@ int main(int argc, char **argv) {
     core->tick();
     const auto clock = text();
     CHECK(clock.find("--:--:--") != std::string::npos);
+    CHECK(setting("hour_format", "12") == Error::ok);
+    CHECK(setting("date_format", "ymd") == Error::ok);
+    CHECK(text() == clock); // Neither a period nor a fabricated date before sync.
+    CHECK(setting("hour_format", "24") == Error::ok);
+    CHECK(setting("date_format", "dmy") == Error::ok);
     // Both external entry points can replace the same face without a tick or scene.
     // The first top-edge swipe belongs to the new clock, even during a preview.
     for (bool preview : {false, true}) {
@@ -436,6 +441,61 @@ int main(int argc, char **argv) {
     CHECK(!starter.empty());
     CHECK(select(Role::clock, "test.overflow/face-0") == Error::quota_exceeded);
     CHECK(target() == "demo.clock/main" && savedClock() == target() && text() == starter);
+    CHECK(select(Role::clock, stock) == Error::ok);
+    CHECK(setting("utc_offset", "60") == Error::ok);
+    CHECK(setting("hour_format", "12") == Error::ok);
+    CHECK(setting("date_format", "ymd") == Error::ok);
+    CHECK(setting("show_seconds", "1") == Error::ok);
+    Writer leap;
+    leap.n(1709247600, 8); // 29 February 23:00 UTC, 1 March midnight locally.
+    CHECK(call(Method::time_set, leap) == Error::ok);
+    CHECK(text() == "2024-03-0112:00:00AM");
+    at += 1000;
+    core->tick();
+    CHECK(text() == "2024-03-0112:00:01AM");
+    CHECK(hold());
+    CHECK(tap(140, 150));
+    const auto preview = frame("12h-midnight-preview", false);
+    CHECK(!preview.empty() && text() == "2024-03-0112:00:01AM");
+    CHECK(tap(120, 100) && tap(30, 28));
+    CHECK(frame("12h-midnight", false) == preview);
+    at += 12 * 3600000;
+    core->tick();
+    CHECK(text() == "2024-03-0112:00:01PM");
+    CHECK(setting("power_profile", "watch_only") == Error::ok);
+    CHECK(text() == "2024-03-0112:00PM");
+    CHECK(setting("power_profile", "balanced") == Error::ok);
+    CHECK(text() == "2024-03-0112:00:01PM");
+    CHECK(setting("hour_format", "24") == Error::ok);
+    CHECK(setting("date_format", "mdy") == Error::ok);
+    CHECK(text() == "03/01/202412:00:01");
+#ifdef FLINT_ENABLE_LUA
+    fs::copy_file(root / "settings-probe.ignit", root / "factory/settings.ignit");
+    CHECK(boot());
+    const auto readFormats = [&] {
+        return core->launch("system.settings", "main") == Error::ok ? text() : std::string{};
+    };
+    const auto cycle = [&](int key) {
+        if (core->postInput({InputKind::release, key, core->runtime().generation()}) != Error::ok)
+            return false;
+        core->tick();
+        return core->lastLogicError() == Error::ok;
+    };
+    CHECK(readFormats() == "24/mdy/monday");
+    CHECK(cycle(1) && readFormats() == "12/mdy/monday");
+    CHECK(cycle(2) && readFormats() == "12/ymd/monday");
+    CHECK(cycle(3) && readFormats() == "12/ymd/sunday");
+    CHECK(boot() && readFormats() == "12/ymd/sunday");
+    const auto committed = readText(settingsFile, 8192);
+    CHECK(fs::create_directory(blocked));
+    CHECK(setting("date_format", "mdy") == Error::io_error);
+    CHECK(readFormats() == "12/ymd/sunday" && readText(settingsFile, 8192) == committed);
+    CHECK(fs::remove(blocked));
+    CHECK(cycle(2) && readFormats() == "12/dmy/sunday");
+    CHECK(cycle(2) && readFormats() == "12/mdy/sunday");
+    CHECK(cycle(3) && readFormats() == "12/mdy/monday");
+    CHECK(cycle(1) && readFormats() == "24/mdy/monday");
+#endif
     std::cout << "Checked " << targets.size()
               << " clock faces, holds, previews, confirmation, persistence and recovery\n";
 }

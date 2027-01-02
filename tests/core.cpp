@@ -87,6 +87,20 @@ static void checkScreenTimeout(const std::string &root, const Platform &platform
     }
     CHECK(set("utc_offset", "-345", owner) == Error::ok);
     const auto initial = file(path);
+    struct Preference {
+        const char *key, *initial, *other;
+    };
+    for (const Preference pref :
+        {Preference{"hour_format", "24", "12"}, Preference{"date_format", "dmy", "ymd"},
+            Preference{"week_start", "monday", "sunday"}}) {
+        CHECK(get(core).at(pref.key) == pref.initial);
+        CHECK(set(pref.key, "unknown", owner) == Error::invalid_argument);
+        CHECK(set(pref.key, "", owner) == Error::invalid_argument);
+        CHECK(fs::create_directory(path + ".tmp"));
+        CHECK(set(pref.key, pref.other, owner) == Error::io_error);
+        CHECK(file(path) == initial && get(core).at(pref.key) == pref.initial);
+        CHECK(fs::remove(path + ".tmp"));
+    }
     for (auto name : {"", "Night", "economic", "disabled", " balanced", "watch_only "})
         CHECK(set(profile, name, owner) == Error::invalid_argument);
     CHECK(set(profile, std::string_view("night\0", 6), owner) == Error::invalid_argument);
@@ -1394,10 +1408,22 @@ int main(int argc, char **argv) {
     std::filesystem::copy_file(root + "/user-clock.ignit", restored.packages().staging());
     std::string userClock;
     CHECK(restored.packages().commit(restored.packages().staging(), userClock) == Error::ok);
+    const auto format = [&](const char *key, const char *choice) {
+        Writer w;
+        w.text(key);
+        w.text(choice);
+        const auto reply =
+            restored.handle({Method::settings_set, 4, false, w.data}, calendarSession);
+        CHECK(Error(u16(reply.payload.data())) == Error::ok);
+    };
+    format("hour_format", "12");
+    format("date_format", "mdy");
+    CHECK(restored.scene(scene) == Error::ok);
+    CHECK(text(scene) == "02/29/202411:59:58PM");
     CHECK(restored.launch(userClock, "main") == Error::ok);
     restored.tick();
     CHECK(restored.nextWake() == tick + 2000);
-    CHECK(restored.scene(scene) == Error::ok && text(scene) == "23:59|—|—");
+    CHECK(restored.scene(scene) == Error::ok && text(scene) == "23:59|29.02.2024|—|—");
     CHECK(restored.launch("system.clock", "main") == Error::ok);
     CHECK(setSeconds(restored, "0") == Error::ok);
     restored.tick();
