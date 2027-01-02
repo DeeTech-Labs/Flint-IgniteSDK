@@ -263,6 +263,8 @@ The OS adapter calls `Core::postInput({kind, value, runtime.generation()})`. An 
 
 `Core::nextWake()` returns an absolute monotonic millisecond deadline accounting for input, timers, updates, minute changes and metric expiry; UINT64_MAX means no deadline. Adapters must call tick by that deadline and wake on external events. All callbacks in one Runtime tick share the declared instruction allowance, in addition to queue/timer bounds. At most 32 service calls are allowed per handler/Runtime tick; excess calls return quota_exceeded. This is not a wall-clock guarantee: native calls, filesystem operations, parsing and GC require hardware measurements.
 
+An adapter can call `Core::nextWake(flint::DisplayState::off)` after confirming panel shutdown. When the stock `system.clock/main` face is open, Core then skips its minute or second redraw deadline. Input, transitions, system screens, apps and background work keep their normal deadlines. Use `Core::nextWake()` during dimming and recovery. On wake, request a full frame with `Core::scene()` even if `tick()` reports no change. The frame uses the current time.
+
 ### Services and private state
 
 `ignite.read(service [, key])` returns `value, error`, or nil/error. Implemented names only:

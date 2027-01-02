@@ -45,6 +45,47 @@ static Bytes file(const std::string &path) {
 static std::string text(const FlintRender::Scene &scene) {
     return {reinterpret_cast<const char *>(scene.data), scene.used};
 }
+static void checkHiddenClockDeadlines(const std::string &root) {
+    uint64_t at = 1000;
+    Platform platform;
+    platform.monotonic = [&] { return at; };
+    platform.rtc_read = [](uint64_t &epoch) {
+        epoch = 1793592000; // 07:00:00 at the default UTC+03:00 offset.
+        return Error::ok;
+    };
+    Core core(root + "/hidden-clock", root + "/factory", platform);
+    CHECK(core.begin() == Error::ok);
+    Session owner{true, true, 1};
+    const auto hour = [&](DisplayState display) {
+        const auto end = at + 3600000;
+        unsigned wakes = 0;
+        for (auto due = core.nextWake(display); due <= end; due = core.nextWake(display)) {
+            CHECK(due > at);
+            at = due;
+            core.tick();
+            ++wakes;
+        }
+        at = end;
+        return wakes;
+    };
+    FlintRender::Scene scene;
+    for (bool seconds : {false, true}) {
+        Writer w;
+        w.text("show_seconds");
+        w.text(seconds ? "1" : "0");
+        const auto reply = core.handle({Method::settings_set, 1, false, w.data}, owner);
+        CHECK(Reader{reply.payload}.n(2) == unsigned(Error::ok));
+        core.tick();
+        CHECK(core.scene(scene) == Error::ok);
+        const auto visible = hour(DisplayState::active);
+        const auto hidden = hour(DisplayState::off);
+        std::cout << (seconds ? "Second" : "Minute") << " clock deadlines/hour: " << visible
+                  << " visible, " << hidden << " hidden\n";
+        CHECK(visible == (seconds ? 3600u : 60u) && hidden == 0);
+        CHECK(core.scene(scene) == Error::ok);
+        CHECK(text(scene).find(seconds ? "11:00:00" : "09:00") != std::string::npos);
+    }
+}
 static void checkScreenTimeout(const std::string &root, const Platform &platform) {
     namespace fs = std::filesystem;
     const auto store = root + "/timeout-store", factory = root + "/factory";
@@ -405,6 +446,7 @@ int main(int argc, char **argv) {
     uint64_t freeStorage = storageCapacity;
     platform.free_storage = [&] { return freeStorage; };
     platform.capabilities |= CapResources;
+    checkHiddenClockDeadlines(root);
     checkScreenTimeout(root, platform);
     checkFactoryLookup(root, platform);
     {
@@ -1391,6 +1433,7 @@ int main(int argc, char **argv) {
     CHECK(restored.begin() == Error::ok);
     restored.tick();
     CHECK(restored.nextWake() == tick + 1000);
+    CHECK(restored.nextWake(DisplayState::off) == tick + 60000);
     std::filesystem::copy_file(root + "/user-clock.ignit", restored.packages().staging());
     std::string userClock;
     CHECK(restored.packages().commit(restored.packages().staging(), userClock) == Error::ok);

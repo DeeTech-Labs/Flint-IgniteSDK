@@ -710,14 +710,29 @@ bool Core::clockShowsSeconds() const {
     const auto it = settings_.find("show_seconds");
     return it != settings_.end() && it->second == "1";
 }
+uint64_t Core::clockRedrawDeadline(uint64_t at, DisplayState display) const {
+    if (!epoch_ || at < base_)
+        return UINT64_MAX;
+    if (display == DisplayState::off && !presentation_ && !chooser_ && !edge_ &&
+        !navigationContact_ && !quick_.owner && runtime_.state() == State::active &&
+        !runtime_.scripted() && isSystemClock())
+        return UINT64_MAX;
+    const auto elapsed = at - base_;
+    const auto period = clockShowsSeconds() ? 1u : 60u;
+    const auto delay = (period - (epoch_ + elapsed / 1000) % period) * 1000 - elapsed % 1000;
+    return delay <= UINT64_MAX - at ? at + delay : UINT64_MAX;
+}
 uint64_t Core::nextWake() const {
+    return nextWake(DisplayState::active);
+}
+uint64_t Core::nextWake(DisplayState display) const {
     const auto at = platform_.monotonic();
     if ((chooser_ && chooser_->dirty) || !pendingUiAction_.empty() || install_ || operationDirty_ ||
         (edge_ && edge_->dirty) || !events_.empty())
         return at;
-    auto next = std::min({clockHoldDeadline(), runtime_.nextWake(),
-        sensors_.nextWake(foregroundBinding_.key), backgroundNextWake(), systemNext_, alarmNext_,
-        timer_.deadline, nextEpochSave_, startupUntil_, operationUntil_});
+    auto next = std::min({clockRedrawDeadline(at, display), clockHoldDeadline(),
+        runtime_.nextWake(), sensors_.nextWake(foregroundBinding_.key), backgroundNextWake(),
+        systemNext_, alarmNext_, timer_.deadline, nextEpochSave_, startupUntil_, operationUntil_});
     // Backend conversion/sampling deadlines must wake an otherwise idle Core. Do not use
     // Broker's combined wake here: a throttled service's pending event must wait for tokens.
     if (platform_.sensors)
@@ -728,13 +743,6 @@ uint64_t Core::nextWake() const {
         next = std::min(next, edge_->nextFrame);
     if (boundProvider_ && boundAt_ <= UINT64_MAX - CompanionTtlMs)
         next = std::min(next, boundAt_ + CompanionTtlMs);
-    if (epoch_ && at >= base_) {
-        const auto elapsed = at - base_;
-        const auto period = clockShowsSeconds() ? 1u : 60u;
-        const auto delay = (period - (epoch_ + elapsed / 1000) % period) * 1000 - elapsed % 1000;
-        if (delay <= UINT64_MAX - at)
-            next = std::min(next, at + delay);
-    }
     if (companion_.valid && companion_.at <= UINT64_MAX - 10000)
         next = std::min(next, companion_.at + 10000);
     return next;
