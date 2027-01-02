@@ -516,6 +516,31 @@ int main(int argc, char **argv) {
     CHECK(cycle(2) && readFormats() == "12/mdy/sunday");
     CHECK(cycle(3) && readFormats() == "12/mdy/monday");
     CHECK(cycle(1) && readFormats() == "24/mdy/monday");
+
+    // A user app can distinguish approximate time without a time.read grant.
+    CHECK(core->launch("test.interactive", "denied") == Error::ok);
+    CHECK(text() == std::to_string(unsigned(Error::permission_denied)));
+    CHECK(setting("time_source", "rtc") == Error::invalid_argument);
+    CHECK(core->launch("test.interactive", "source") == Error::ok);
+    CHECK(text() == "checkpoint");
+    uint64_t rtc{};
+    platform.rtc_read = [&](uint64_t &utc) {
+        utc = rtc;
+        return rtc ? Error::ok : Error::source_unavailable;
+    };
+    platform.rtc_set = [](uint64_t, uint64_t &) { return Error::io_error; };
+    CHECK(boot() && core->launch("test.interactive", "source") == Error::ok);
+    CHECK(text() == "unset");
+    const auto refreshSource = [&] {
+        at += 100;
+        core->tick();
+        return text();
+    };
+    rtc = 1700000000;
+    CHECK(refreshSource() == "rtc");
+    // Companion is the current source even when the RTC write failed.
+    CHECK(call(Method::time_set, leap) == Error::ok);
+    CHECK(refreshSource() == "companion");
 #endif
     std::cout << "Checked " << targets.size()
               << " clock faces, holds, previews, confirmation, persistence and recovery\n";

@@ -243,6 +243,10 @@ git submodule update --init --recursive
 - `system.power.status` — key передаётся read-only адаптеру `Platform::power`; без адаптера `not_supported`. Доступные поля определяет профиль устройства; SDK не подставляет измерения.
 - `system.locale.read`, `system.theme.read`, `system.settings.read` — строка по ключу активной локали, темы или системных настроек; отсутствующий ключ — `source_unavailable`.
 
+Чтобы отличить приблизительное время после перезапуска от времени RTC или Companion,
+экранный компонент может прочитать `ignite.read('system.settings.read', 'time_source')`.
+Значения и ограничения описаны в [справочнике Lua](LUA-API.md).
+
 Каждой службе нужна одноимённая декларация разрешения с пустым scope. Runtime проверяет capability, активное состояние/инициализацию и канонический класс разрешения перед вызовом Core. Перечисленные read-службы проверяются по component declaration; narrow outputs дополнительно используют текущую Core authorization, включая session `ui.brightness`. Регистрация произвольного permission не открывает новый API. Неизвестные имена возвращают `not_supported`. Регистрация разрешения не означает реализации службы. Никакие переданные приложением principals или grants не принимаются.
 
 - `ignite.storage_get(key)` возвращает `string, error` или `nil, error`.

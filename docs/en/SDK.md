@@ -278,6 +278,10 @@ An adapter can call `Core::nextWake(flint::DisplayState::off)` after confirming 
 - `system.power.status`: passes the key to the read-only `Platform::power` adapter; absent adapter means not_supported. Device profiles define supported fields; SDK supplies no fake measurements.
 - `system.locale.read`, `system.theme.read`, `system.settings.read`: string by key from active locale/theme/system settings; missing key means source_unavailable.
 
+To distinguish approximate time after a restart from time supplied by the RTC or Companion,
+a UI component can read `ignite.read('system.settings.read', 'time_source')`.
+See the [Lua reference](LUA-API.md) for values and restrictions.
+
 Each requires its same-named empty-scope declaration. Runtime checks capability, active/initializing state and the canonical permission class before calling Core. The listed reads check component declarations; narrow outputs additionally use current Core authorization, including session ui.brightness. Registry entries do not expose arbitrary services. Unknown names return not_supported. Registry membership does not implement a service. App-supplied principals/grants are never accepted.
 
 - `ignite.storage_get(key)` returns string/error or nil/error.
