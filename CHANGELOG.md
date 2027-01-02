@@ -8,6 +8,8 @@ The format follows Keep a Changelog.
 ### Fixed
 - Schedule the Events month view at local midnight instead of polling every second. Rebuild Core together with the version 4 `system.calendar` factory package.
 - Skip minute redraw deadlines for idle declarative watch faces such as Dusk when the adapter confirms the display is off. Lua schedules and time checkpoints are unchanged.
+- Make the Sensors example readable on Spark. Version 2 shows the last successful temperature in °C, including cached readings on button presses. It keeps the value across errors and displays the status code and dropped notifications separately.
+- Prevent `ignite storage` from reporting unchanged Windows files as modified when Python returns different creation and metadata change times for the path and open handle.
 - Keep taps and holds next to the Apps scroll indicator consistent when moves arrive together. Entering the visible track still cancels selection. Update Core and Launcher v9 together.
 - Show the complete package ID before removal, even when two IDs differ only in the middle. Keep both ends of long IDs visible in Apps details and results. Repeating a tap anywhere on the original removal button now cancels.
 - Consume the entire PWR click when dismissing a launcher card, confirmation or result so the selected app stays closed.
@@ -94,6 +96,9 @@ The format follows Keep a Changelog.
 ### Added
 - Install [Notes](docs/en/NOTES.md) to keep four local notes, enter Russian and English text and digits, and review the full text before confirming deletion on the watch. Editing works across host locales. Unreadable notes are protected from changes and deletion.
 - Read one Unicode scalar at a time with [`ignite.utf8_next`](docs/en/LUA-API.md#reading-utf-8) in Lua apps and watch faces that request `CapUtf8Cursor` (262144) and App API.
+- Include Sensors and PC Monitor sources in the installed SDK and add [verified previews](docs/en/VISUAL-EXAMPLES.md) for Sensors, Thermometer Service and PC Monitor.
+- Ship Counter and Icons sources with the SDK and add [illustrated guides](docs/en/VISUAL-EXAMPLES.md) for Counter, Icons and Text Layout. Installation tests compare the rendered frames with the guide images.
+- Use `ignite storage` to count logical bytes by package in offline factory and user directories. The report separates active and rollback objects, data, incoming transfers and unassigned files without launching apps or recovering storage. An incomplete factory scan marks uncertain user package priority as `priority_unknown`.
 - Start with [Hello World](docs/en/HELLO-WORLD.md), a static Spark app included in SDK installations with or without Lua.
 - Add [Ignite Steps](docs/en/MULTI-SCREEN.md), a bilingual Lua example with list and detail screens, touch cancellation and a runnable navigation scenario.
 - Open Brightness under [Settings → Display](docs/en/UI-LAYOUT.md) on Spark. Settings v11 and Status v10 show the applied brightness, saved level and profile limit separately. In automatic mode the buttons adjust the fallback for missing sensor readings without changing manual brightness. Adjust by five percentage points or use automatic brightness with a light sensor. After wake, Settings shows Fallback if no fresh reading arrives within one second.

@@ -1,6 +1,22 @@
 {
     "steps": [
         {
+            "op": "expect_text",
+            "text": "Last reading (°C)"
+        },
+        {
+            "op": "expect_text",
+            "text": "unavailable"
+        },
+        {
+            "op": "expect_text",
+            "text": "Waiting for reading"
+        },
+        {
+            "op": "expect_text",
+            "text": "Drops: 0"
+        },
+        {
             "op": "permission",
             "permission": "sensors.temperature",
             "enabled": true
@@ -15,7 +31,11 @@
         },
         {
             "op": "expect_text",
-            "text": "temperature=23.5"
+            "text": "23.5"
+        },
+        {
+            "op": "expect_text",
+            "text": "OK (0)"
         },
         {
             "op": "permission",
@@ -29,7 +49,23 @@
         },
         {
             "op": "expect_text",
-            "text": "error=5"
+            "text": "Permission denied (5)"
+        },
+        {
+            "op": "expect_text",
+            "text": "23.5"
+        },
+        {
+            "op": "advance",
+            "ms": 5000
+        },
+        {
+            "op": "expect_text",
+            "text": "Permission denied (5)"
+        },
+        {
+            "op": "expect_text",
+            "text": "23.5"
         }
     ]
 }

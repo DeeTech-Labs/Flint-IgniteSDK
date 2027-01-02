@@ -29,6 +29,7 @@ checkouts; that does not assert that the new pages have been published on GitHub
 1. Follow [Your first Ignite application](APP-QUICKSTART.md) to set up the tools.
 2. Build [Hello World](HELLO-WORLD.md) and change the greeting. This example runs without Lua.
 3. With Lua enabled, try [Ignite Steps](MULTI-SCREEN.md) to open a detail screen and return to the selected row.
+4. Compare your frames with the [Counter, Icons and Text Layout](VISUAL-EXAMPLES.md) previews. Icons runs without Lua.
 
 ## Task guides
 

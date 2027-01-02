@@ -210,6 +210,8 @@ if(FLINT_PLATFORM_TESTS AND FLINT_SDK_TOOLS)
         set(_flint_sdk_lua_arg --without-lua)
         set(_flint_profile_filter -k declarative)
     endif()
+    add_test(NAME sdk_storage COMMAND ${Python3_EXECUTABLE} -B
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_storage.py $<TARGET_FILE:ignite-check>)
     add_test(NAME sdk_inspect COMMAND ${Python3_EXECUTABLE} -B
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_inspect.py $<TARGET_FILE:ignite-check>
         ${FLINT_EXAMPLES_DIR} ${_flint_sdk_lua_arg})
@@ -252,7 +254,7 @@ if(FLINT_SDK_TOOLS)
     install(TARGETS ignite-check ignite-run RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
     install(FILES ${_ignite_preview_packages} DESTINATION ${CMAKE_INSTALL_BINDIR}/ignite-preview)
     install(PROGRAMS tools/ignite.py DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME ignite)
-    install(FILES tools/ignite_doctor.py tools/ignite_inspect.py tools/ui_profile.py
+    install(FILES tools/ignite_doctor.py tools/ignite_inspect.py tools/ignite_storage.py tools/ui_profile.py
         tools/compile_ignite.py tools/build_package.py tools/flim.py
         DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
@@ -356,7 +358,8 @@ foreach(_source IN LISTS _factory_sources)
         DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/factory)
 endforeach()
 
-install(DIRECTORY examples/text-layout examples/thermometer-service
+install(DIRECTORY examples/counter examples/icons examples/pc-monitor examples/sensors
+    examples/text-layout examples/thermometer-service
     DESTINATION ${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/examples
     FILES_MATCHING PATTERN "project.json" PATTERN "scenario.json" PATTERN "*.lua" PATTERN "*.png")
 

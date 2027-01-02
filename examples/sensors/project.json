@@ -2,7 +2,7 @@
     "id": "demo.sensors",
     "name": "Sensor temperature",
     "publisher": "demo",
-    "version": 1,
+    "version": 2,
     "components": [
         {
             "id": "main",
@@ -11,13 +11,39 @@
                 {
                     "kind": "rect",
                     "w": 280,
-                    "h": 240
+                    "h": 240,
+                    "color": "#102030"
                 },
                 {
                     "kind": "text",
-                    "x": 12,
-                    "y": 30,
-                    "text": "temperature=${app.temperature};error=${app.error};drops=${app.drops};"
+                    "x": 20,
+                    "y": 48,
+                    "text": "Last reading (°C)",
+                    "color": "#ffffff"
+                },
+                {
+                    "kind": "text",
+                    "x": 20,
+                    "y": 64,
+                    "w": 240,
+                    "h": 54,
+                    "overflow": "wrap",
+                    "text": "${app.temperature}",
+                    "color": "#ffffff"
+                },
+                {
+                    "kind": "text",
+                    "x": 20,
+                    "y": 148,
+                    "text": "${app.status}",
+                    "color": "#ffffff"
+                },
+                {
+                    "kind": "text",
+                    "x": 20,
+                    "y": 188,
+                    "text": "Drops: ${app.drops}",
+                    "color": "#ffffff"
                 }
             ],
             "app_api": 1,
