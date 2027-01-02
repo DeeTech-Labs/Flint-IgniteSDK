@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Keep the complete event time inside Spark agenda rows and ellipsize wide titles to fit the card. The editor shows the full title.
 - Correct the Watch only exit instructions in both UI guides. Tapping Exit in Quick settings immediately selects Balanced.
 - Refresh the open Settings page after a successful change from Flare, without restarting the page or polling for changes.
 - Restore the previous app or watch face when a Companion clock selection fails after launch. Both Companion and the on-watch chooser check the first frame before saving the choice.
