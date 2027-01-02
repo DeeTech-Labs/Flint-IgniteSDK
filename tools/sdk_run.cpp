@@ -32,9 +32,13 @@ namespace {
 namespace fs = std::filesystem;
 
 bool stateFile(std::string_view name) {
+    // Core retires or restores these two files after a replacement upload.
+    if (name == "incoming.part.old" || name == "incoming.part.meta.old")
+        return true;
     if (name.ends_with(".removing"))
         return flint::identifier(name.substr(0, name.size() - 9));
-    if (name.ends_with(".tmp"))
+    const bool stagedPrevious = name.ends_with(".r.tmp");
+    if (!stagedPrevious && name.ends_with(".tmp"))
         name.remove_suffix(4);
     if (name == "epoch" || name == "alarms.bin" || name == "settings.bin" || name == "grants.bin" ||
         name == "incoming.part" || name == "incoming.part.meta")
@@ -47,7 +51,7 @@ bool stateFile(std::string_view name) {
         return flint::identifier(name.substr(4, name.size() - 7));
     if (name.starts_with("shared-") && name.ends_with(".bin"))
         return flint::identifier(name.substr(7, name.size() - 11));
-    return name.size() == 70 && name.ends_with(".ignit") &&
+    return name.size() == 70 && (name.ends_with(".ignit") || stagedPrevious) &&
         std::all_of(name.begin(), name.begin() + 64, [](char c) {
             return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
         });

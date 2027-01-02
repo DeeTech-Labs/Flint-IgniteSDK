@@ -39,6 +39,16 @@ with tempfile.TemporaryDirectory() as directory:
     updated["publisher"] = "other"
     foreign = root / "counter-foreign.ignit"
     foreign.write_bytes(compile_project(updated, ROOT / "examples/counter"))
+    service = ROOT / "examples/thermometer-service"
+    worker = json.loads((service / "project.json").read_text(encoding="utf-8"))
+    worker["version"] = 2
+    service_update = root / "service-update.ignit"
+    service_update.write_bytes(compile_project(worker, service))
+    worker["id"] = "test.other"
+    other = root / "other.ignit"
+    other.write_bytes(compile_project(worker, service))
     subprocess.run([sys.argv[1], str(root / "store"), str(FACTORY_DIR),
-                    str(counter), str(bulk), str(counter_update), str(compatible), str(foreign)],
+                    str(counter), str(bulk), str(counter_update), str(compatible), str(foreign),
+                    str(EXAMPLES_DIR / "thermometer-service/sample.ignit"), str(service_update),
+                    str(other)],
                    check=True, timeout=30)

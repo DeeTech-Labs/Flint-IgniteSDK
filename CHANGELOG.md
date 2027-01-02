@@ -8,6 +8,10 @@ The format follows Keep a Changelog.
 ### Fixed
 - Restore the previous app or watch face when a Companion clock selection fails after launch. Both Companion and the on-watch chooser check the first frame before saving the choice.
 - Prevent taps on the Spark Apps scroll indicator from opening a row. Show the package ID when the built-in font can display only replacement glyphs or spaces for an app name.
+- Reopen simulator storage after a package transfer was interrupted during replacement. Reject unrelated backup files before starting Core.
+- Keep live grants and running services when installation fails before publication. Restore the current grants on disk and report restoration failures in `install_grant_restore_error`. Power loss between writes can leave the previous version without grants after restart.
+- Preserve the received bytes and resume offset of a partial package upload when starting its replacement fails. After a restart, Core keeps the previous upload until the new metadata has been published.
+- Preserve the installed package and its existing rollback target if an update fails or stops before publication. After publication, Core and persistent simulator scenarios recover the new rollback target even if cleanup was interrupted.
 - Match the Russian and English setup guides to Flare’s installation, sensor permissions, service controls and CPU/RAM sharing. Clarify where to stop a service on the watch.
 - Restore the same Apps rows and button focus when returning from an app or swiping in from the Spark watch face. The preview matches the reopened list. Restarting Core or changing the catalog resets the position.
 - Keep the UTC offset shown in a Lua watch face preview in sync with its captured time and date. Reopening the preview picks up any offset change.
