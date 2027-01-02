@@ -673,6 +673,7 @@ static void brightnessEditor(
     Platform p;
     p.system_ui = true;
     p.monotonic = [&] { return now; };
+    p.mute_apply = [](bool) { return Error::ok; };
     p.brightness_apply = [&](unsigned percent) {
         ++writes;
         if (reject)
@@ -719,6 +720,29 @@ static void brightnessEditor(
         tap(c, 100, 40);
         CHECK(c.lastLogicError() == Error::ok);
     };
+    {
+        Platform timed = p;
+        timed.rtc_read = [](uint64_t &utc) {
+            utc = 1735689659; // 00:00:59 UTC, 03:00:59 local.
+            return Error::ok;
+        };
+        Core c(store.string() + "-timed", factory, timed);
+        CHECK(c.begin() == Error::ok);
+        c.tick();
+        CHECK(text(c).find("03:00") != std::string::npos);
+        open(c);
+        CHECK(!c.tick());
+        CHECK(c.nextWake() > now + 1000);
+        now += 1000;
+        CHECK(!c.tick());
+        input(c, InputKind::touch_down, 220, 212);
+        input(c, InputKind::touch_up, 220, 164);
+        CHECK(c.tick() && c.runtime().manifest().id == "system.clock");
+        CHECK(text(c).find("03:01") != std::string::npos);
+        CHECK(!c.tick() && c.nextWake() == now + 60000);
+        now += 60000;
+        CHECK(c.tick() && text(c).find("03:02") != std::string::npos);
+    }
     const auto save = [&](Core &c, const std::string &name) {
         capture(c, output / ((ru ? "brightness-ru-" : "brightness-en-") + name + ".ppm"));
     };
@@ -776,6 +800,19 @@ static void brightnessEditor(
         c.tick();
         CHECK(settings(c).at("brightness_manual") == "85" && applied == 40);
         // Remote updates outrank held and released button actions.
+        const auto plusColor = [&] {
+            FlintRender::Scene scene;
+            CHECK(c.scene(scene) == Error::ok && scene.count == 13);
+            return scene.ops[11].color;
+        };
+        const auto idle = plusColor();
+        input(c, InputKind::touch_down, 210, 190);
+        CHECK(plusColor() != idle);
+        change(c, "brightness_manual", "75");
+        CHECK(c.tick() && plusColor() == idle && contains("75%"));
+        input(c, InputKind::touch_up, 210, 190);
+        c.tick();
+        CHECK(settings(c).at("brightness_manual") == "75");
         input(c, InputKind::touch_down, 210, 190);
         input(c, InputKind::touch_up, 210, 190);
         change(c, "brightness_manual", "7");
@@ -792,16 +829,30 @@ static void brightnessEditor(
             contains(ru ? "Ошибка записи" : "Save failed"));
         save(c, "storage");
         CHECK(fs::remove(blocked));
+        change(c, "audio_muted", "1");
+        c.tick();
+        CHECK(settings(c).at("audio_muted") == "1");
+        CHECK(contains(ru ? "Ошибка записи" : "Save failed"));
         tap(c, 265, 225);
         CHECK(settings(c).at("brightness_manual") == "10");
         reject = true;
         now += 1000;
-        c.tick();
+        CHECK(c.tick());
         CHECK(contains(ru ? "Сейчас —" : "Current —") && contains("10%"));
         save(c, "error");
+        const auto failed = text(c);
+        for (int i = 0; i < 2; ++i) {
+            const auto attempts = writes;
+            CHECK(c.nextWake() == now + 1000);
+            now += 999;
+            CHECK(!c.tick() && writes == attempts);
+            ++now;
+            CHECK(!c.tick());
+            CHECK(writes == attempts + 1 && text(c) == failed);
+        }
         reject = false;
         now += 1000;
-        c.tick();
+        CHECK(c.tick());
         CHECK(applied == 10 && contains(ru ? "Сейчас 10%" : "Current 10%"));
         swipe(c, 60, 120, 108, 120);
         CHECK(c.runtime().generation() == gen && contains(ru ? "Тайм-аут" : "Screen timeout"));

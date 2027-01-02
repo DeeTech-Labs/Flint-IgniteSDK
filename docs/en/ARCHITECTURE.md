@@ -304,6 +304,8 @@ After release, the [transition from Clock to Apps](../../src/core_touch.cpp) req
 
 Factory `system.settings/main` v11 and `system.status/brightness` v9 work together. The internal `brightness` action opens a system editor over the running Settings instance. It uses the quick panel presentation mechanism and checks ownership, modal priority and release inside the button before saving through `systemSetting`. Driver acknowledgements update the view without an extra Lua timer. Third-party apps cannot invoke this action.
 
+While the brightness editor is open, a minute change does not schedule a redraw. Core retries a failed brightness request once a second without requesting another frame for the same failure. Recovery refreshes the displayed level. Changing sound leaves any brightness save error visible.
+
 Display reads `${settings:screen_timeout_s}` at render time without polling. It also controls seconds and animations. Animations shows the inverse of the saved `reduce_motion` flag and reports a temporary profile restriction separately. Date & time contains the UTC offset (−/+ in 15-minute steps), time and date formats, week start and last sync date. The app uses `CapTouchBounds` to cancel taps that leave their target and `CapPreferenceEvents` to refresh when preferences change.
 
 With `reduce_motion=1` the clock stays still until release. Core skips preview loading, and the list scrolls without inertia or overscroll. The boot mark appears immediately. Only factory Settings can write these values, only during a successful release/up callback. Core applies queued actions after Lua returns through its existing validated handlers.

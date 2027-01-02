@@ -235,7 +235,9 @@ void Core::brightnessTick(uint64_t at) {
             : target;
         brightnessError_ = platform_.brightness_apply(value);
         // The first ordinary frame may have been suppressed after losing the panel.
-        if (quick_.owner || (restoring && brightnessError_ == Error::ok))
+        // The editor follows the settings state changes below, including PWM recovery.
+        if ((quick_.owner && !brightnessEditorVisible()) ||
+            (restoring && brightnessError_ == Error::ok))
             operationDirty_ = true;
         brightnessAt_ = at;
         if (brightnessError_ == Error::ok)

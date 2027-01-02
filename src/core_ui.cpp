@@ -442,6 +442,10 @@ bool Core::quickValid() const {
         runtime_.state() == State::active;
 }
 
+bool Core::brightnessEditorVisible() const {
+    return quick_.page == QuickAction::brightness && quickValid();
+}
+
 void Core::closeQuick() {
     if (!quick_.owner)
         return;
@@ -494,10 +498,11 @@ bool Core::brightnessRestorePending() const {
 void Core::quickSettingChanged(QuickAction first, QuickAction second) {
     if (!quick_.owner)
         return;
-    if (quick_.page == QuickAction::brightness &&
-        (first == QuickAction::level || first == QuickAction::economy)) {
-        cancelQuickContact();
-        quick_.error = Error::ok;
+    if (quick_.page == QuickAction::brightness) {
+        if (first == QuickAction::level || first == QuickAction::economy) {
+            cancelQuickContact();
+            quick_.error = Error::ok;
+        }
         return;
     }
     for (auto *action : {&quick_.pressed, &quick_.pending})

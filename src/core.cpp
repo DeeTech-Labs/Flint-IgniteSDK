@@ -768,7 +768,7 @@ bool Core::clockShowsSeconds() const {
     return it != settings_.end() && it->second == "1";
 }
 uint64_t Core::clockRedrawDeadline(uint64_t at, DisplayState display) const {
-    if (!epoch_ || at < base_)
+    if (!epoch_ || at < base_ || brightnessEditorVisible())
         return UINT64_MAX;
     if (display == DisplayState::off && !presentation_ && !chooser_ && !edge_ &&
         !navigationContact_ && !quick_.owner && runtime_.state() == State::active &&
@@ -1780,7 +1780,9 @@ bool Core::tick() {
     const auto time = now() / (clockShowsSeconds() ? 1 : 60);
     if (time != renderedTime_) {
         renderedTime_ = time;
-        events_.post({1, time, runtime_.generation()});
+        // The editor has no clock binding. Closing it already requests a fresh frame.
+        if (!brightnessEditorVisible())
+            events_.post({1, time, runtime_.generation()});
     }
     if (companion_.valid &&
         (companion_.consumerGeneration != runtime_.consumerGeneration() ||
