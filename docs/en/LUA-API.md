@@ -87,12 +87,12 @@ the isolated watch face chooser preview receive no such events.
 
 ## Power profile and language
 
-A foreground Lua component with `app_api:1` subscribes separately to each key it
-successfully reads, including at load time. Declare the corresponding automatic
-permission with empty scope for each read.
+A foreground Lua component with `app_api:1` can subscribe to each key separately,
+including at load time. Declare the corresponding automatic permission with empty
+scope. A denied read creates no subscription.
 
-- `ignite.read('system.settings.read', 'power_profile')` tracks the effective power profile.
-- `ignite.read('system.locale.read', 'language_code')` tracks the active locale's language code.
+- A successful `ignite.read('system.settings.read', 'power_profile')` tracks the effective power profile.
+- An authorized `ignite.read('system.locale.read', 'language_code')` tracks the language code and its availability. If the locale omits the key, the call returns `nil, source_unavailable` and still subscribes. Core notifies the component when the code appears, changes or disappears.
 
 When either subscribed value changes, Core wakes the component even with
 `ignite.schedule(0)`. All such changes before dispatch produce one

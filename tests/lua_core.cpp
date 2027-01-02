@@ -309,11 +309,41 @@ int main(int argc, char **argv) {
     selectLocale("test.time/partial");
     core.tick();
     expect("[-/en][-/-]");
+
+    // Reading a different locale key must not watch the language code.
+    launch("quiet");
+    locale(true);
+    core.tick();
+    expect("idle");
+
+    // Start with an incomplete locale. A denied read must not watch availability.
+    selectLocale("test.time/partial");
+    launch("profile");
+    expect("balanced/-");
+    locale(true);
+    core.tick();
+    expect("balanced/-");
+
+    // Authorized reads must notice the first available code without a profile change.
+    selectLocale("test.time/partial");
     launch("language");
     expect("-/-");
+    selectLocale("test.time/partial");
+    CHECK(std::filesystem::create_directory(store / "settings.bin.tmp"));
+    locale(true, Error::io_error);
+    CHECK(std::filesystem::remove(store / "settings.bin.tmp"));
+    core.tick();
+    expect("-/-");
+    locale(true);
+    core.tick();
+    expect("[-/ru]");
+    CHECK(core.runtime().nextWake() == UINT64_MAX);
+    selectLocale("test.time/partial");
+    core.tick();
+    expect("[-/ru][-/-]");
     locale(false);
     core.tick();
-    expect("-/-"); // An unavailable key at launch did not subscribe this instance.
+    expect("[-/ru][-/-][-/en]");
 
     launch("both");
     expect("balanced/en");
