@@ -58,6 +58,7 @@ On success, the second result is `0` and the first is a string.
 | `unset` | The current time is unknown. |
 | `checkpoint` | Core restored an approximate time from a saved timestamp. |
 | `rtc` | Core obtained the time from the hardware clock. |
+| `manual` | The user set the time on the watch. RTC confirmation does not change this source. |
 | `companion` | Core accepted a `time_set` request. The RTC write may still be pending or may have failed. |
 
 Reading the time itself requires the separate `time.read` permission. Without
@@ -75,7 +76,7 @@ an ID replaces that instance's timer. Both require `time.timer.create`.
 
 A successful `time_source` read, including during load, subscribes this UI instance
 to `event('time_changed', 0)`. Repeated reads keep one subscription. Core queues the
-event when it accepts a Companion `time_set`, obtains its first valid RTC reading or
+event when it accepts a manual clock adjustment or a Companion `time_set`, obtains its first valid RTC reading or
 successfully changes `utc_offset`, `hour_format`, `date_format` or `week_start`.
 Saving an unchanged preference, a rejected request and the later RTC write result
 do not trigger an event.

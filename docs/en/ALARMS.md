@@ -16,7 +16,7 @@ Open **Apps → Alarms**. Core stores up to three alarms. After saving, you can 
 
 ## Time and troubleshooting
 
-- If **Set time first** appears, check clock synchronization. After startup Core needs a valid RTC reading or a successful time sync. A saved timestamp alone is insufficient. You can still disable or delete an alarm.
+- If **Set time first** appears, set the time manually or sync the watch through Companion. A valid RTC reading at startup also enables alarms. A saved timestamp alone is insufficient. You can still disable or delete an alarm.
 - **Silent** indicates muted or unavailable audio. A failed snooze leaves the alert active until stopped or timed out.
 - A failed write leaves the previous schedule intact. If Core cannot save the next occurrence, it retries after five seconds. It can only alert within the due minute. On a read error Core preserves the file and blocks edits until storage is restored and Core restarts.
 
@@ -42,7 +42,7 @@ even while the display is off. A notification that arrives before the thread
 starts waiting must remain pending until handled.
 
 Core checks the RTC on startup and on each `tick()` until it accepts a valid
-reading or an explicit time sync. With the flag enabled, alarms schedule no
+reading, a manual adjustment or a Companion sync. With the flag enabled, alarms schedule no
 extra polls while waiting for the RTC. The flag defaults to false. When
 `rtc_read` is available and an alarm is armed or snoozed, the default behavior
 schedules another check after one second. The first valid reading triggers

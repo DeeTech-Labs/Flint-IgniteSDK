@@ -156,6 +156,48 @@ void coreOnly(Device d) {
     d.history(First, "rtc");
 }
 
+void explicitUtc(Device d) {
+    constexpr uint64_t minimum = 1700000000, maximum = 4102444800;
+    d.boot(true);
+    Writer request;
+    request.n(minimum, 8);
+    request.n(0, 1); // Trailing bytes cannot select a different origin.
+    d.call(Method::time_set, request, Error::invalid_argument);
+    request.data.resize(7);
+    d.call(Method::time_set, request, Error::invalid_argument);
+    d.set(minimum - 1, Error::invalid_argument);
+    d.set(maximum + 1, Error::invalid_argument);
+    d.status(0, CoreOnly);
+    d.history(0, "unset");
+    CHECK(!d.token && !fs::exists(d.root / "epoch"));
+
+    d.set(minimum);
+    d.rtc = First; // A late startup sample cannot overwrite an explicit adjustment.
+    d.tick(1000);
+    d.set(maximum + 1, Error::invalid_argument);
+    d.set(maximum, Error::invalid_state);
+    d.status(minimum + 1, Pending);
+    d.history(0, "companion");
+    CHECK(d.token == 1);
+    d.complete = true;
+    d.tick(50);
+    d.history(minimum, "companion");
+
+    // Failure before publication preserves the running clock, RTC result and history.
+    CHECK(fs::create_directory(d.root / "epoch.tmp"));
+    d.set(maximum, Error::io_error);
+    CHECK(fs::remove(d.root / "epoch.tmp"));
+    d.tick(950);
+    d.status(minimum + 2, Confirmed);
+    d.history(minimum, "companion");
+    CHECK(d.token == 1 && readText((d.root / "epoch").string()) == std::to_string(minimum));
+    d.set(maximum);
+    d.tick(50);
+    d.status(maximum, Confirmed);
+    d.history(maximum, "companion");
+    CHECK(d.token == 2);
+}
+
 void withRtc(Device d) {
     d.boot(true, First - 60);
     d.status(d.rtc, Confirmed);
@@ -360,6 +402,7 @@ int main(int argc, char **argv) {
     const fs::path root = fs::path(argv[2]) / ("sync-history-" + std::to_string(unique));
     CHECK(fs::create_directories(root));
     coreOnly({root / "core", argv[1]});
+    explicitUtc({root / "explicit", argv[1]});
     withRtc({root / "rtc", argv[1]});
     invalidRtcReboots({root / "rtc-reboots", argv[1]});
     storage({root / "storage-core", argv[1]}, false);

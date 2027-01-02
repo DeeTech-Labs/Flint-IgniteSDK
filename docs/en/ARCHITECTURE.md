@@ -235,7 +235,7 @@ Diagnostics distinguish `runtime_resident_bytes` (fixed Runtime, including Resou
 
 ## Time checkpoints and repeated validation
 
-On a platform with `rtc_read`, a saved instant cannot establish the time after power loss. Core starts with an unset clock and the factory face prompts for synchronization. A valid RTC reading may arrive after boot. An explicit time sync takes precedence over late RTC reads. Core skips periodic Flash checkpoints on these platforms. Diagnostics report `time_source` as `unset`, `rtc`, `companion` or `checkpoint`. The RTC write status is reported separately by `time_status`.
+On a platform with `rtc_read`, a saved instant cannot establish the time after power loss. Core starts with an unset clock and the factory face prompts for synchronization. A valid RTC reading may arrive after boot. Manual clock adjustments and Companion sync take precedence over late RTC reads. Core skips periodic Flash checkpoints on these platforms. Diagnostics report `time_source` as `unset`, `rtc`, `companion`, `manual` or `checkpoint`. The RTC write status is reported separately by `time_status`.
 
 The `rtc_read` adapter returns cached UTC seconds without blocking the Core owner thread.
 Core accepts readings from 1700000000 through 4102444800 inclusive. If the adapter wakes
@@ -249,14 +249,16 @@ An authenticated client can read two fields through `settings_get`. Both are rea
 
 | Field | Value |
 |---|---|
-| `time_source` | Current time source. `unset` means no time is available, `checkpoint` indicates approximate time after restart, `rtc` indicates a hardware clock reading and `companion` means Core accepted a `time_set` request |
+| `time_source` | Current time source. `unset` means no time is available, `checkpoint` indicates approximate time after restart, `rtc` indicates a hardware clock reading, `companion` means Core accepted a `time_set` request and `manual` indicates a manual adjustment on the watch |
 | `last_sync_utc` | Decimal Unix UTC seconds from the last successful `time_set` request. The string `0` means there is no confirmed history |
 
 UI components declaring `system.settings.read` can read the same `time_source` through the [Lua API](LUA-API.md). Core computes its value on every read. A `settings_set` request for this key returns `invalid_argument`.
 
 For an active UI component that read `time_source`, Runtime tracks a single pending `time_changed` flag. While it is set, `nextWake()` requests an immediate tick. This adds no RTC polling. Adapters advertising `rtc_wakes_core` must wake Core when a valid reading becomes available.
 
-On platforms with `rtc_set`, Core records a sync once `rtc_result` confirms the write. While the operation is pending, after a failure or after a timeout, the previous date remains visible. The current `time_source` can already be `companion`. Core must observe confirmation within the first 5,000 ms of the request. An acknowledgement first observed at or after the deadline counts as a timeout, even if the adapter already reports success. Without `rtc_set`, saving the time in Core completes the sync. Boot RTC readings and periodic checkpoints leave the history unchanged.
+Manual adjustments and `time_set` requests accept the same UTC range from 1700000000 through 4102444800 seconds inclusive. While an RTC write is pending, Core rejects the next adjustment with `invalid_state`. If saving `epoch` fails, the clock and its source remain unchanged. Once the save succeeds, Core accepts the new time, notifies subscribers and recalculates alarms. An RTC failure does not undo the change. Core determines the time source anew on restart.
+
+Only a confirmed Companion request updates `last_sync_utc` and the last sync date. Manual adjustments preserve this history even when the RTC confirms the write. On platforms with `rtc_set`, Core records a Companion sync once `rtc_result` confirms the write. While the operation is pending, after a failure or after a timeout, the previous date remains visible. The current `time_source` can already be `companion`. Core must observe confirmation within the first 5,000 ms of the request. An acknowledgement first observed at or after the deadline counts as a timeout, even if the adapter already reports success. Without `rtc_set`, saving the time in Core completes the sync. Boot RTC readings and periodic checkpoints leave the history unchanged.
 
 Core atomically replaces a single 16-byte record in `last-sync.bin`. The `FTS1` signature precedes UTC (`u64`) and the CRC32 of the first 12 bytes (`u32`), both little-endian. Core ignores damaged records. If the history write fails, the current session keeps the confirmed sync in memory. After restart, Core can only report the last saved record. Diagnostics include `last_sync_storage_error` on read or write failure and omit it again after a successful write.
 
@@ -266,7 +268,7 @@ For the settings role with `system.settings.read`, the `settings:last_sync_date`
 
 The following checkpoint policy applies to platforms without `rtc_read`.
 
-`scene()` never writes `epoch`. The Core owner saves it in `tick()` every 60 seconds; `nextWake()` accounts for the checkpoint independently of frame rate. Successful `time_set` persists immediately and schedules the next checkpoint 60 seconds later. Storage failure preserves the running clock in RAM; `epoch_write_errors` and `epoch_checkpoint_disabled` expose the problem. Automatic retries stop after three failures (60 then 120 second delays) until a successful `time_set` or reboot. `epoch_durable_writes` counts successful writes by the current Core.
+`scene()` never writes `epoch`. The Core owner saves it in `tick()` every 60 seconds; `nextWake()` accounts for the checkpoint independently of frame rate. A successful manual adjustment or `time_set` request persists immediately and schedules the next checkpoint 60 seconds later. Storage failure preserves the running clock in RAM; `epoch_write_errors` and `epoch_checkpoint_disabled` expose the problem. Automatic retries stop after three failures (60 then 120 second delays) until a successful manual adjustment, `time_set` or reboot. `epoch_durable_writes` counts successful writes by the current Core.
 
 During successful operation, persisted time trails by less than one checkpoint interval. Powered-off duration is unknown without RTC or synchronization; storage errors invalidate that interval guarantee. Decimal epoch and other persistent formats are unchanged; no migration is required.
 

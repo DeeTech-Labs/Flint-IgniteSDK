@@ -308,7 +308,7 @@ An adapter can call `Core::nextWake(flint::DisplayState::off)` after confirming 
 - `system.power.status`: passes the key to the read-only `Platform::power` adapter; absent adapter means not_supported. Device profiles define supported fields; SDK supplies no fake measurements.
 - `system.locale.read`, `system.theme.read`, `system.settings.read`: string by key from active locale/theme/system settings; missing key means source_unavailable.
 
-To distinguish approximate time after a restart from time supplied by the RTC or Companion,
+To distinguish approximate time after a restart from manual adjustments, RTC readings or Companion sync,
 a UI component can read `ignite.read('system.settings.read', 'time_source')`.
 A successful read also subscribes the active component to `event('time_changed', 0)`.
 
