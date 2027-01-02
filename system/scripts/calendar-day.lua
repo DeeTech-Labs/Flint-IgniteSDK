@@ -1,27 +1,34 @@
-local slots, rows = {}, {}
+local rows = {}
 local free,failed
+local function refresh()
+    if failed or not selected then return end
+    twelve = setting('hour_format') == '12'
+    value('title',heading())
+    for i=1,#rows do
+        local row = rows[i]
+        value('b' .. i,clock(row.minute) .. '   ' .. row.title)
+    end
+end
 local function agenda()
     for i=ui.box,ui.label+4 do set(i,'visible',0) end
     if failed or not selected then return end
-    value('title',heading())
     for i=1,16 do
-        local t = slots[i]
+        local t,err = read('when.' .. i)
+        if err ~= 0 and err ~= 7 then failed = true return end
         if not t then free = free or i
         elseif t//10000 == selected then
             if #rows >= 3 then failed = true return end
+            local title = read('name.' .. i)
+            if not title then failed = true return end
+            local minute = t//100%100*60+t%100
             local j = #rows+1
-            while j > 1 and slots[rows[j-1]] > t do rows[j] = rows[j-1] j = j-1 end
-            rows[j] = i
+            while j > 1 and rows[j-1].minute > minute do rows[j] = rows[j-1] j = j-1 end
+            rows[j] = {slot=i,minute=minute,title=title}
         end
     end
     for i=1,#rows do
-        local k = rows[i]
-        local title = read('name.' .. k)
-        if not title then failed = true return end
-        local t = slots[k]
         set(ui.box+i-1,'visible',1)
         set(ui.label+i-1,'visible',1)
-        value('b' .. i,clock(t//100%100*60+t%100) .. '   ' .. title)
     end
     if #rows == 0 then
         set(ui.label+4,'visible',1)
@@ -68,15 +75,8 @@ local function event(kind,amount,x,y,id)
             pointer,held = nil,nil
             paint(i,false)
             if i == 0 then ignite.action('launch','system.calendar/main')
-            elseif i then ignite.action('system','calendar.edit.' .. (rows[i] or free)) end
+            elseif i then ignite.action('system','calendar.edit.' .. (rows[i] and rows[i].slot or free)) end
         end
-    end
-end
-if selected then
-    for i=1,16 do
-        local t,err = read('when.' .. i)
-        if err ~= 0 and err ~= 7 then failed = true break end
-        slots[i] = t
     end
 end
 agenda()
@@ -85,4 +85,4 @@ if failed or not selected then
     value('title',ru and 'Ошибка чтения' or 'Read failed')
 end
 ignite.schedule(0)
-return {event=event,update=function() end}
+return {event=event,update=refresh}

@@ -38,15 +38,20 @@ static bool exercise(const char *path, std::string_view language) {
     FlintRender::Scene scene;
     CHECK(FlintRender::decode(ui.data(), ui.size(), scene));
 
+    struct Preferences {
+        std::string_view language;
+        bool twelve;
+    } preferences{language, true};
     AppHost host;
     host.enabled = true;
-    host.context = &language;
+    host.context = &preferences;
     host.call = [](void *context, AppService service, std::string_view key, std::string_view,
                     AppReply &out) {
+        const auto &settings = *static_cast<Preferences *>(context);
         if (service == AppService::locale && key == "language_code")
-            return out.assign(*static_cast<std::string_view *>(context));
+            return out.assign(settings.language);
         if (service == AppService::settings && key == "hour_format")
-            return out.assign("12");
+            return out.assign(settings.twelve ? "12" : "24");
         if (service == AppService::settings && key == "date_format")
             return out.assign("ymd");
         if (service == AppService::timer)
@@ -81,6 +86,16 @@ static bool exercise(const char *path, std::string_view language) {
     std::string_view title;
     if (editor) {
         InputEvent input{};
+        input.x = 245;
+        input.y = 111;
+        CHECK(app.event("touch_down", 0, &input) == Error::ok);
+        CHECK(app.tick(449) == Error::ok);
+        preferences.twelve = false;
+        CHECK(app.update(0, false) == Error::ok);
+        CHECK(app.nextWake() == 450);
+        CHECK(app.tick(450) == Error::ok);
+        CHECK(app.event("touch_up", 0, &input) == Error::ok);
+        CHECK(app.nextWake() == UINT64_MAX);
         input.x = 60;
         input.y = 200;
         CHECK(app.event("touch_down", 0, &input) == Error::ok);

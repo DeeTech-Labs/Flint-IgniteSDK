@@ -2,7 +2,7 @@
     "id": "system.calendar",
     "name": "Events",
     "publisher": "deetech",
-    "version": 2,
+    "version": 3,
     "components": [
         {
             "id": "main",
