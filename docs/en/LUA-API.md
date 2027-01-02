@@ -44,6 +44,23 @@ The required permission has the same name. Unsupported names/backends return `no
 missing supported keys may return `source_unavailable`. Do not infer charging/SOC. Service
 read supports only time from this table; it does not expose Companion data.
 
+In Core, a UI component declaring `system.settings.read` can call
+`ignite.read('system.settings.read', 'time_source')`. This key is read-only.
+On success, the second result is `0` and the first is a string.
+
+| Value | Time source |
+| --- | --- |
+| `unset` | The current time is unknown. |
+| `checkpoint` | Core restored an approximate time from a saved timestamp. |
+| `rtc` | Core obtained the time from the hardware clock. |
+| `companion` | Core accepted a `time_set` request. The RTC write may still be pending or may have failed. |
+
+Reading the time itself requires the separate `time.read` permission. Without
+`system.settings.read`, the source query returns `nil, 5` (`permission_denied`).
+The watch face chooser's isolated preview returns `nil, 4` (`not_supported`) even with
+that permission. Older Core versions may lack this key. Handle read errors separately
+from `unset`.
+
 `ignite.schedule(interval_ms) -> error`: 0 disables update, otherwise 1..86400000 for UI,
 subject to service model minimum (default 100 ms). `ignite.timer(id,delay_ms,repeat_boolean)
 -> error`: IDs 1..8, delay 0 cancels, otherwise up to 86400000 and model minimum. Reusing
