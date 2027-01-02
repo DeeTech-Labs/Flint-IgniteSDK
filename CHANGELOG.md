@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Honor an active-screen PWR unlock when the display adapter reports focus loss before the next Core tick. Pairing and owner changes still take priority.
 - Preview Lua watch faces and apps with `ignite run` without simulated presses by default. Use `--press-every 24` to restore the previous input schedule. Unsupported presses now report the component requirements.
 - Report a Core-only time update on platforms with a read-only RTC. An earlier RTC boot reading no longer counts as confirmation of a subsequent write.
 - Apply date, hour and week-start changes from Companion to the open Events screen. Unsaved titles and times stay in place, including while holding a time button. Rebuild Core and the factory calendar together.
@@ -74,8 +75,9 @@ The format follows Keep a Changelog.
 - Lua screens that read `time_source` receive one `time_changed` event for pending changes to UTC, offset or time preferences. Refresh on resume to subscribe again. Rebuild C++ consumers with the updated Runtime.
 - Lua apps and watch faces declaring `system.settings.read` can read `time_source` to distinguish approximate time after a restart from RTC or Companion time and detect an unset clock.
 - Add World Clock as an installable Ignite app with three saved UTC offsets, local day differences, 12/24-hour display and a warning for restored time.
+- Swipe left in Spark quick settings for a white-screen flashlight, a temporary touch guard and the local Bluetooth setting. Both pages work without Lua. Rebuild Core and factory `system.status` v6 together. [OS adapters](docs/en/UI-LAYOUT.md#second-quick-settings-page) can use `Core::consumePowerButton` to release the guard on an active display while preserving wake from screen off.
 - Show when Spark last synchronized its clock and warn when the factory face is running from a saved checkpoint. Companion can read `last_sync_utc` and `time_source` with `settings_get`. Rebuild Core and factory packages together.
-- Open Quick settings from the Spark watch face to see the active power profile and switch directly to Economy. Turning Economy off selects Balanced. Watch only has distinct Exit and Economy actions. Rebuild Core and factory `system.status` v5 together.
+- Open Quick settings from the Spark watch face to see the active power profile and switch directly to Economy. Turning Economy off selects Balanced. Watch only has distinct Exit and Economy actions.
 - Choose the hour format, date order and first day of the week in [Settings → Formats](docs/en/UI-LAYOUT.md#time-and-date-formats) or through Companion. The stock clock and its preview show the chosen date and hour format, including AM/PM for 12-hour time. Events v2 follows the first weekday and local date and time formats without changing stored events.
 - Check candidate SDK revisions in ESP32-S3 and Linux Flare builds, compare their factory packages and report proposed submodule updates in GitHub Actions.
 - Add five persistent Spark power profiles. Factory Settings and Flare select a profile directly, preserving the user's display, motion and sound preferences.

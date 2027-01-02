@@ -55,6 +55,7 @@ with tempfile.TemporaryDirectory(dir=ROOT / "temp") as store, \
 screens = {"en": "en", "ru": "ru", "automatic": "automatic"} if sys.argv[3] == "1" else {"manual": "no-lua"}
 if sys.argv[3] == "1":
     screens.update({"ru-watch-only": "watch-only-ru", "economy": "economy-en"})
+screens.update({name: name for name in ("tools-en", "tools-ru", "lock-en", "lock-ru")})
 for name, asset in screens.items():
     documented = ROOT / ".github" / "assets" / f"quick-{asset}.png"
     with Image.open(output / f"{name}.ppm") as actual, Image.open(documented) as expected:
@@ -70,3 +71,16 @@ check_ink(output, "en", (12, 56, 268, 100), "background", "accent")
 check_ink(output, "economy-pressed", (12, 56, 268, 100), "text", "pressed")
 check_ink(output, "ru-watch-only", (144, 172, 268, 226), "muted", "surface")
 check_ink(output, "limited", (12, 172, 136, 226), "muted", "surface")
+
+for folder in (output, output / "probe"):
+    with Image.open(folder / "white.ppm") as white:
+        assert white.getcolors() == [(280 * 240, (255, 255, 255))]
+for language in ("ru", "en"):
+    check_ink(output, "tools-" + language, (155, 17, 267, 38), "muted", "background")
+    check_ink(output, "tools-" + language, (12, 56, 136, 216), "text", "surface")
+    check_ink(output, "tools-" + language, (144, 56, 268, 216), "text", "surface")
+    check_ink(output, "lock-" + language, (24, 148, 256, 216), "text", "surface")
+check_ink(output, "light-pressed", (12, 56, 136, 216), "text", "pressed")
+check_ink(output, "lock-pressed", (144, 56, 268, 216), "text", "pressed")
+check_ink(output, "holding", (24, 148, 256, 216), "text", "pressed")
+check_ink(output, "release", (24, 148, 256, 216), "background", "accent")
