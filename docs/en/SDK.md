@@ -283,6 +283,16 @@ The OS adapter calls `Core::postInput({kind, value, runtime.generation()})`. An 
 - `ignite.timer(id, delay_ms, repeating)` returns an error code. Eight slots, IDs 1..8, delay 1..86400000 ms, boolean third argument. Reusing an ID replaces it; delay=0 cancels it. Delivery is `event('timer', id)`.
 - Both require empty-scope `time.timer.create`. Timers belong to the current run, are not delivered during suspension, are cancelled on resume, and are destroyed on stop/restart. The resume event can rearm them. Missed repeating periods coalesce to one delivery per tick, with no catch-up loop.
 
+In the factory Launcher, `Core::frameAcknowledgementPending()` indicates that
+the user app card, confirmation or result needs its first displayed frame.
+On the Core owner thread, call `Core::notifyFramePresented(scene)` with that
+exact scene after successful display, including panel activation. Rendering or
+calling `paint()` alone leaves the controls locked. Core retains no scene reference.
+On any display failure, including a later frame, call `Core::notifyFrameFailed()`
+before forwarding input. This dismisses the card and cancels pending launcher
+actions. Use the same monotonic millisecond clock for input and Core. Each
+action requires a new press strictly after acknowledgment.
+
 `Core::nextWake()` returns an absolute monotonic millisecond deadline accounting for input, timers, updates, minute changes and metric expiry; UINT64_MAX means no deadline. Adapters must call tick by that deadline and wake on external events. All callbacks in one Runtime tick share the declared instruction allowance, in addition to queue/timer bounds. At most 32 service calls are allowed per handler/Runtime tick; excess calls return quota_exceeded. This is not a wall-clock guarantee: native calls, filesystem operations, parsing and GC require hardware measurements.
 
 An adapter can call `Core::nextWake(flint::DisplayState::off)` after confirming panel shutdown. When the stock `system.clock/main` face is open, Core then skips its minute or second redraw deadline. Input, transitions, system screens, apps and background work keep their normal deadlines. Use `Core::nextWake()` during dimming and recovery. Its argument defaults to `DisplayState::active`. Rebuild C++ adapters when adopting the new signature. On wake, request a full frame with `Core::scene()` even if `tick()` reports no change. The frame uses the current time.
