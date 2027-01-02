@@ -45,6 +45,10 @@ static bool exercise(const char *path, std::string_view language) {
                     AppReply &out) {
         if (service == AppService::locale && key == "language_code")
             return out.assign(*static_cast<std::string_view *>(context));
+        if (service == AppService::settings && key == "hour_format")
+            return out.assign("12");
+        if (service == AppService::settings && key == "date_format")
+            return out.assign("ymd");
         if (service == AppService::timer)
             return Error::ok;
         if (service == AppService::time)

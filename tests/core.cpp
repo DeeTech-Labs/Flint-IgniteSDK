@@ -45,6 +45,47 @@ static Bytes file(const std::string &path) {
 static std::string text(const FlintRender::Scene &scene) {
     return {reinterpret_cast<const char *>(scene.data), scene.used};
 }
+static void checkHiddenClockDeadlines(const std::string &root) {
+    uint64_t at = 1000;
+    Platform platform;
+    platform.monotonic = [&] { return at; };
+    platform.rtc_read = [](uint64_t &epoch) {
+        epoch = 1793592000; // 07:00:00 at the default UTC+03:00 offset.
+        return Error::ok;
+    };
+    Core core(root + "/hidden-clock", root + "/factory", platform);
+    CHECK(core.begin() == Error::ok);
+    Session owner{true, true, 1};
+    const auto hour = [&](DisplayState display) {
+        const auto end = at + 3600000;
+        unsigned wakes = 0;
+        for (auto due = core.nextWake(display); due <= end; due = core.nextWake(display)) {
+            CHECK(due > at);
+            at = due;
+            core.tick();
+            ++wakes;
+        }
+        at = end;
+        return wakes;
+    };
+    FlintRender::Scene scene;
+    for (bool seconds : {false, true}) {
+        Writer w;
+        w.text("show_seconds");
+        w.text(seconds ? "1" : "0");
+        const auto reply = core.handle({Method::settings_set, 1, false, w.data}, owner);
+        CHECK(Reader{reply.payload}.n(2) == unsigned(Error::ok));
+        core.tick();
+        CHECK(core.scene(scene) == Error::ok);
+        const auto visible = hour(DisplayState::active);
+        const auto hidden = hour(DisplayState::off);
+        std::cout << (seconds ? "Second" : "Minute") << " clock deadlines/hour: " << visible
+                  << " visible, " << hidden << " hidden\n";
+        CHECK(visible == (seconds ? 3600u : 60u) && hidden == 0);
+        CHECK(core.scene(scene) == Error::ok);
+        CHECK(text(scene).find(seconds ? "11:00:00" : "09:00") != std::string::npos);
+    }
+}
 static void checkScreenTimeout(const std::string &root, const Platform &platform) {
     namespace fs = std::filesystem;
     const auto store = root + "/timeout-store", factory = root + "/factory";
@@ -87,6 +128,20 @@ static void checkScreenTimeout(const std::string &root, const Platform &platform
     }
     CHECK(set("utc_offset", "-345", owner) == Error::ok);
     const auto initial = file(path);
+    struct Preference {
+        const char *key, *initial, *other;
+    };
+    for (const Preference pref :
+        {Preference{"hour_format", "24", "12"}, Preference{"date_format", "dmy", "ymd"},
+            Preference{"week_start", "monday", "sunday"}}) {
+        CHECK(get(core).at(pref.key) == pref.initial);
+        CHECK(set(pref.key, "unknown", owner) == Error::invalid_argument);
+        CHECK(set(pref.key, "", owner) == Error::invalid_argument);
+        CHECK(fs::create_directory(path + ".tmp"));
+        CHECK(set(pref.key, pref.other, owner) == Error::io_error);
+        CHECK(file(path) == initial && get(core).at(pref.key) == pref.initial);
+        CHECK(fs::remove(path + ".tmp"));
+    }
     for (auto name : {"", "Night", "economic", "disabled", " balanced", "watch_only "})
         CHECK(set(profile, name, owner) == Error::invalid_argument);
     CHECK(set(profile, std::string_view("night\0", 6), owner) == Error::invalid_argument);
@@ -405,6 +460,7 @@ int main(int argc, char **argv) {
     uint64_t freeStorage = storageCapacity;
     platform.free_storage = [&] { return freeStorage; };
     platform.capabilities |= CapResources;
+    checkHiddenClockDeadlines(root);
     checkScreenTimeout(root, platform);
     checkFactoryLookup(root, platform);
     {
@@ -1391,13 +1447,26 @@ int main(int argc, char **argv) {
     CHECK(restored.begin() == Error::ok);
     restored.tick();
     CHECK(restored.nextWake() == tick + 1000);
+    CHECK(restored.nextWake(DisplayState::off) == tick + 60000);
     std::filesystem::copy_file(root + "/user-clock.ignit", restored.packages().staging());
     std::string userClock;
     CHECK(restored.packages().commit(restored.packages().staging(), userClock) == Error::ok);
+    const auto format = [&](const char *key, const char *choice) {
+        Writer w;
+        w.text(key);
+        w.text(choice);
+        const auto reply =
+            restored.handle({Method::settings_set, 4, false, w.data}, calendarSession);
+        CHECK(Error(u16(reply.payload.data())) == Error::ok);
+    };
+    format("hour_format", "12");
+    format("date_format", "mdy");
+    CHECK(restored.scene(scene) == Error::ok);
+    CHECK(text(scene) == "02/29/202411:59:58PM");
     CHECK(restored.launch(userClock, "main") == Error::ok);
     restored.tick();
     CHECK(restored.nextWake() == tick + 2000);
-    CHECK(restored.scene(scene) == Error::ok && text(scene) == "23:59|—|—");
+    CHECK(restored.scene(scene) == Error::ok && text(scene) == "23:59|29.02.2024|—|—");
     CHECK(restored.launch("system.clock", "main") == Error::ok);
     CHECK(setSeconds(restored, "0") == Error::ok);
     restored.tick();

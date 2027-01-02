@@ -6,7 +6,9 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Keep the complete event time inside Spark agenda rows and ellipsize wide titles to fit the card. The editor shows the full title.
 - Correct the Watch only exit instructions in both UI guides. Tapping Exit in Quick settings immediately selects Balanced.
+- Keep Companion settings readable when many packages have saved service autostart preferences. Core omits those internal records from `settings_get`.
 - Refresh the open Settings page after a successful change from Flare, without restarting the page or polling for changes.
 - Restore the previous app or watch face when a Companion clock selection fails after launch. Both Companion and the on-watch chooser check the first frame before saving the choice.
 - Prevent taps on the Spark Apps scroll indicator from opening a row. Show the package ID when the built-in font can display only replacement glyphs or spaces for an app name.
@@ -66,6 +68,7 @@ The format follows Keep a Changelog.
 - Keep revocation denied in RAM if durable persistence fails, suppress pending readings after revoke, and distinguish saved output policy from failed hardware acknowledgement.
 
 ### Added
+- Choose the hour format, date order and first day of the week in [Settings → Formats](docs/en/UI-LAYOUT.md#time-and-date-formats) or through Companion. The stock clock and its preview show the chosen date and hour format, including AM/PM for 12-hour time. Events v2 follows the first weekday and local date and time formats without changing stored events.
 - Check candidate SDK revisions in ESP32-S3 and Linux Flare builds, compare their factory packages and report proposed submodule updates in GitHub Actions.
 - Add five persistent Spark power profiles. Factory Settings and Flare select a profile directly, preserving the user's display, motion and sound preferences.
 - Browse months and manage up to 16 local events in [Events](docs/en/SYSTEM-CALENDAR.md). The optional [Calendar example](docs/en/CALENDAR.md) keeps its own launcher entry. Rebuild Core and factory packages together.
@@ -104,6 +107,7 @@ The format follows Keep a Changelog.
 - Regression coverage for malformed images, clipping, theme/cache invalidation, large catalogs, touch and generation isolation.
 
 ### Changed
+- Let display adapters omit the stock watch face redraw deadline after panel shutdown. Rebuild C++ consumers for the new signature. Calls to `Core::nextWake()` use the visible-screen schedule by default.
 - Reduce Lua memory use when opening and scrolling the Spark Apps list. The launcher now reuses the first row’s node IDs to locate the other rows.
 - Show four full rows in Apps with a clear swipe back to the right. Catch a moving list without launching a row and scroll the last row without leaving Apps.
 - Group installed watch faces in one Watch faces app. Open it from Apps or hold the current face. Installing another face no longer adds a separate launcher tile. Rebuild the factory partition alongside Core.

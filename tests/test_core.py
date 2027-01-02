@@ -208,7 +208,7 @@ def main():
             "components": [{
                 "id": "main", "type": "watchface", "role": "clock",
                 "ui": [{"kind": "rect", "w": 280, "h": 240},
-                       {"kind": "text", "text": "${time.read}|${clock.minutes}|${clock.seconds}"}],
+                       {"kind": "text", "text": "${time.read}|${time.date}|${clock.minutes}|${clock.seconds}"}],
                 "permissions": ["ui.render", "time.read"], "capabilities": 1,
                 "budget": {"internal": 24576, "external": 0, "instructions": 4096}
             }]

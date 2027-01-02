@@ -2,7 +2,7 @@
     "id": "system.clock",
     "name": "Clock",
     "publisher": "deetech",
-    "version": 6,
+    "version": 7,
     "components": [
         {
             "id": "main",
@@ -21,7 +21,7 @@
                     "kind": "text",
                     "x": 21,
                     "y": 37,
-                    "text": "${time.date}",
+                    "text": "${clock.date}",
                     "color": "theme.accent",
                     "font": 0,
                     "center": true,
@@ -46,6 +46,18 @@
                     "color": "theme.text",
                     "font": 2,
                     "center": true
+                },
+                {
+                    "kind": "text",
+                    "x": 40,
+                    "y": 167,
+                    "w": 200,
+                    "h": 21,
+                    "text": "${clock.period}",
+                    "color": "theme.accent",
+                    "font": 0,
+                    "center": true,
+                    "overflow": "ellipsis"
                 },
                 {
                     "kind": "rounded",

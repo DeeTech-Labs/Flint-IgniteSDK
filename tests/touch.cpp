@@ -812,6 +812,9 @@ int main(int argc, char **argv) {
     frames(1);
     CHECK(touch(InputKind::touch_down, 234, 26));
     CHECK(touch(InputKind::touch_up, 234, 26));
+    CHECK(text(core).find("31.12.2026") != std::string::npos);
+    CHECK(touch(InputKind::touch_down, 234, 26));
+    CHECK(touch(InputKind::touch_up, 234, 26));
     frames(1);
     CHECK(text(core).find("Секунды") != std::string::npos);
     CHECK(text(core).find("Тайм-аут экрана") != std::string::npos);
@@ -819,6 +822,9 @@ int main(int argc, char **argv) {
     CHECK(touch(InputKind::touch_up, 214, 142));
     CHECK(core.screenTimeoutSeconds() == 30 && text(core).find("30 с") != std::string::npos);
     CHECK(image(core, output / "settings-timeout-ru.ppm"));
+    CHECK(touch(InputKind::touch_down, 234, 26));
+    CHECK(touch(InputKind::touch_up, 234, 26));
+    CHECK(text(core).find("31.12.2026") != std::string::npos);
     CHECK(touch(InputKind::touch_down, 234, 26));
     CHECK(touch(InputKind::touch_up, 234, 26));
     frames(1);

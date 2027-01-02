@@ -263,6 +263,8 @@ The OS adapter calls `Core::postInput({kind, value, runtime.generation()})`. An 
 
 `Core::nextWake()` returns an absolute monotonic millisecond deadline accounting for input, timers, updates, minute changes and metric expiry; UINT64_MAX means no deadline. Adapters must call tick by that deadline and wake on external events. All callbacks in one Runtime tick share the declared instruction allowance, in addition to queue/timer bounds. At most 32 service calls are allowed per handler/Runtime tick; excess calls return quota_exceeded. This is not a wall-clock guarantee: native calls, filesystem operations, parsing and GC require hardware measurements.
 
+An adapter can call `Core::nextWake(flint::DisplayState::off)` after confirming panel shutdown. When the stock `system.clock/main` face is open, Core then skips its minute or second redraw deadline. Input, transitions, system screens, apps and background work keep their normal deadlines. Use `Core::nextWake()` during dimming and recovery. Its argument defaults to `DisplayState::active`. Rebuild C++ adapters when adopting the new signature. On wake, request a full frame with `Core::scene()` even if `tick()` reports no change. The frame uses the current time.
+
 ### Services and private state
 
 `ignite.read(service [, key])` returns `value, error`, or nil/error. Implemented names only:
@@ -327,9 +329,21 @@ Touch packages declare `app_api: 1`, `CapTouchEvents=2048` and `CapInteractiveUi
 - `ignite.read('packages.list', 'count')` returns the app count and error. `revision` detects catalogue changes.
 - `ignite.catalog(index)` returns `name, target, error`, with zero-based indices matching catalogue icons. Names fit the 164 px label in each row. Targets are validated `package/component` strings.
 - `ignite.action('role', 'clock'|'launcher'|'settings')` and `ignite.action('launch', target)` return an error and queue navigation after Lua returns. A focused release/up callback is required; load/update/timer calls return `user_interaction_required`. Deferred actions are generation-bound.
-- `ignite.action('system', command)` additionally requires a factory package with the active Settings role. Commands are `ble_toggle`, `offset_up`, `offset_down`, `language`, `screen_timeout`, `seconds`, `motion`, `power:<profile>`. Claiming Settings metadata does not grant a user package this authority.
+- `ignite.action('system', command)` additionally requires a factory package with the active Settings role. Commands are `ble_toggle`, `offset_up`, `offset_down`, `language`, `screen_timeout`, `seconds`, `motion`, `power:<profile>`, `hour_format`, `date_format`, `week_start`. Claiming Settings metadata does not grant a user package this authority.
 
 Host compilation supports `components[].logic.includes`: at most eight relative UTF-8 Lua sources within the project root, concatenated before `components[].logic.path`. The original 16 KiB source bound includes generated UI IDs. Runtime gains neither `require` nor filesystem access. Base Lua screens declare 48 KiB internal memory and 4096 instructions; platform limits are unchanged.
+
+Time and calendar preferences use strings. The values in each row are in the order used by the factory Settings action. The first value is the default.
+
+| Key and action | Values | Effect |
+| --- | --- | --- |
+| `hour_format` | `24`, `12` | The stock clock uses 24-hour time or 12-hour time with an AM/PM indicator. |
+| `date_format` | `dmy`, `mdy`, `ymd` | The stock clock shows DD.MM.YYYY, MM/DD/YYYY or YYYY-MM-DD. |
+| `week_start` | `monday`, `sunday` | First weekday for calendar views. |
+
+Companion clients read and write these keys with `settings_get` and `settings_set`. Apps declaring `system.settings.read` can use `ignite.read('system.settings.read', key)`. Unknown values return `invalid_argument`. A failed settings write preserves the previous preferences.
+
+Rebuild Core and the factory `system.clock` package together. The stock clock and its chooser preview apply the UTC offset before formatting. Power profiles can hide seconds while retaining the chosen hour and date format. Other watch faces receive HH:MM and DD.MM.YYYY from `${time.read}` and `${time.date}` and can use the preferences for their own layout.
 
 In [factory Settings](UI-LAYOUT.md), the `screen_timeout` action selects the next idle interval. In an authenticated, compatible session, `settings_get` returns `screen_timeout_s` and `settings_set` accepts only the strings `5`, `10`, `15`, `30` or `60` for that key. Other values return `invalid_argument`. A failed write (`io_error`) preserves the previous interval and all other settings. If the key is missing or invalid at startup, Core uses 15 seconds.
 

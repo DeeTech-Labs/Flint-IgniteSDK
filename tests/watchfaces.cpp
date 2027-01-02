@@ -141,6 +141,7 @@ int main(int argc, char **argv) {
     core.tick();
     CHECK(capture(core, output / "before.ppm", "23:59", "29.02.2024") == 0);
     CHECK(core.nextWake() == now + (scripted ? 1000 : 2000));
+    CHECK(core.nextWake(DisplayState::off) == core.nextWake());
     if (scripted)
         CHECK(geometry(core, classic, 719, 58) == 0);
     now += 2000;

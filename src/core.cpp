@@ -1,5 +1,6 @@
 #include "core_background_state.h"
 #include "private_storage.h"
+#include "time_preferences.h"
 #include <cerrno>
 #include <charconv>
 #include <cmath>
@@ -476,7 +477,7 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
                     return Error::invalid_argument;
             } else if (value != "ble_toggle" && value != "offset_up" && value != "offset_down" &&
                 value != "language" && value != "motion" && value != "seconds" &&
-                value != "screen_timeout")
+                value != "screen_timeout" && !timePreference(value))
                 return Error::invalid_argument;
         } else if (key == "role") {
             if (value != "clock" && value != "launcher" && value != "settings")
@@ -527,6 +528,10 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
     }
     if (service == AppService::power)
         return platform_.power ? platform_.power(key, reply) : Error::not_supported;
+    if (service == AppService::settings && !settings_.contains(key)) {
+        if (const auto *preference = timePreference(key))
+            return reply.assign(preference->choices.front());
+    }
     if (service == AppService::settings && key == "power_profile")
         return reply.assign(powerPolicy().name);
     if (service == AppService::settings && key == "motion_reduced") {
@@ -710,14 +715,26 @@ bool Core::clockShowsSeconds() const {
     const auto it = settings_.find("show_seconds");
     return it != settings_.end() && it->second == "1";
 }
-uint64_t Core::nextWake() const {
+uint64_t Core::clockRedrawDeadline(uint64_t at, DisplayState display) const {
+    if (!epoch_ || at < base_)
+        return UINT64_MAX;
+    if (display == DisplayState::off && !presentation_ && !chooser_ && !edge_ &&
+        !navigationContact_ && !quick_.owner && runtime_.state() == State::active &&
+        !runtime_.scripted() && isSystemClock())
+        return UINT64_MAX;
+    const auto elapsed = at - base_;
+    const auto period = clockShowsSeconds() ? 1u : 60u;
+    const auto delay = (period - (epoch_ + elapsed / 1000) % period) * 1000 - elapsed % 1000;
+    return delay <= UINT64_MAX - at ? at + delay : UINT64_MAX;
+}
+uint64_t Core::nextWake(DisplayState display) const {
     const auto at = platform_.monotonic();
     if ((chooser_ && chooser_->dirty) || !pendingUiAction_.empty() || install_ || operationDirty_ ||
         (edge_ && edge_->dirty) || !events_.empty())
         return at;
-    auto next = std::min({clockHoldDeadline(), runtime_.nextWake(),
-        sensors_.nextWake(foregroundBinding_.key), backgroundNextWake(), systemNext_, alarmNext_,
-        timer_.deadline, nextEpochSave_, startupUntil_, operationUntil_});
+    auto next = std::min({clockRedrawDeadline(at, display), clockHoldDeadline(),
+        runtime_.nextWake(), sensors_.nextWake(foregroundBinding_.key), backgroundNextWake(),
+        systemNext_, alarmNext_, timer_.deadline, nextEpochSave_, startupUntil_, operationUntil_});
     // Backend conversion/sampling deadlines must wake an otherwise idle Core. Do not use
     // Broker's combined wake here: a throttled service's pending event must wait for tokens.
     if (platform_.sensors)
@@ -728,13 +745,6 @@ uint64_t Core::nextWake() const {
         next = std::min(next, edge_->nextFrame);
     if (boundProvider_ && boundAt_ <= UINT64_MAX - CompanionTtlMs)
         next = std::min(next, boundAt_ + CompanionTtlMs);
-    if (epoch_ && at >= base_) {
-        const auto elapsed = at - base_;
-        const auto period = clockShowsSeconds() ? 1u : 60u;
-        const auto delay = (period - (epoch_ + elapsed / 1000) % period) * 1000 - elapsed % 1000;
-        if (delay <= UINT64_MAX - at)
-            next = std::min(next, at + delay);
-    }
     if (companion_.valid && companion_.at <= UINT64_MAX - 10000)
         next = std::min(next, companion_.at + 10000);
     return next;
@@ -1042,6 +1052,11 @@ Error Core::begin() {
     base_ = platform_.monotonic();
     if (!loaded)
         load();
+    for (const auto &preference : TimePreferences) {
+        const auto it = settings_.find(preference.key);
+        if (it != settings_.end() && !preference.accepts(it->second))
+            settings_.erase(it);
+    }
     // Do not consume an extra settings record for an implicit default.
     power_ = &PowerProfiles.front();
     if (const auto stored = settings_.find("power_profile"); stored != settings_.end()) {
@@ -1625,6 +1640,7 @@ void Core::fillBindings(Values &values, const Runtime &source, uint64_t epoch, b
     const auto *snapshot =
         chooser_ && &source == &chooser_->view && source.scripted() ? chooser_.get() : nullptr;
     if (declares("time.read")) {
+        struct tm tm{};
         if (epoch) {
             int offset{};
             if (snapshot)
@@ -1632,7 +1648,6 @@ void Core::fillBindings(Values &values, const Runtime &source, uint64_t epoch, b
             else if (utcOffset(offset) != Error::ok)
                 offset = 0;
             const time_t local = epoch + offset * 60;
-            struct tm tm{};
             gmtime_r(&local, &tm);
             char time[32], date[40];
             std::snprintf(time, sizeof(time), "%02d:%02d", tm.tm_hour, tm.tm_min);
@@ -1648,14 +1663,31 @@ void Core::fillBindings(Values &values, const Runtime &source, uint64_t epoch, b
                                            : std::string_view(localized->second));
         }
         if (systemClock(source)) {
-            // The existing time.read binding remains HH:MM for every consumer.
+            const auto hourFormat = settings_.find("hour_format");
+            const bool twelve =
+                epoch && hourFormat != settings_.end() && hourFormat->second == "12";
             const bool seconds = clockShowsSeconds();
-            const auto &time = values.at("time.read");
+            auto time = values.at("time.read");
+            if (twelve) {
+                const int hour = (tm.tm_hour + 11) % 12 + 1;
+                time[0] = char('0' + hour / 10);
+                time[1] = char('0' + hour % 10);
+            }
+            values.emplace("clock.period", twelve ? (tm.tm_hour < 12 ? "AM" : "PM") : "");
             values.emplace("clock.minutes", seconds ? "" : time);
             char full[9]{};
             if (seconds)
                 std::snprintf(full, sizeof(full), "%.5s:%02u", time.c_str(), unsigned(epoch % 60));
             values.emplace("clock.seconds", seconds && !epoch ? "--:--:--" : full);
+            const auto dateFormat = settings_.find("date_format");
+            char date[40]{};
+            if (epoch && dateFormat != settings_.end() && dateFormat->second == "ymd")
+                std::snprintf(date, sizeof(date), "%04d-%02d-%02d", tm.tm_year + 1900,
+                    tm.tm_mon + 1, tm.tm_mday);
+            else if (epoch && dateFormat != settings_.end() && dateFormat->second == "mdy")
+                std::snprintf(date, sizeof(date), "%02d/%02d/%04d", tm.tm_mon + 1, tm.tm_mday,
+                    tm.tm_year + 1900);
+            values.emplace("clock.date", date[0] ? date : values.at("time.date"));
         }
     }
     if (declares("system.info"))
@@ -1664,6 +1696,10 @@ void Core::fillBindings(Values &values, const Runtime &source, uint64_t epoch, b
         for (const auto &[key, value] : locale_)
             values.emplace("locale:" + key, value);
     if (declares("system.settings.read")) {
+        for (const auto &preference : TimePreferences)
+            if (!settings_.contains(preference.key))
+                values.emplace(
+                    "settings:" + std::string(preference.key), preference.choices.front());
         if (!settings_.contains("power_profile"))
             values.emplace("settings:power_profile", powerPolicy().name);
         for (const auto &[key, value] : settings_) {
@@ -2532,7 +2568,13 @@ Frame Core::handle(const Frame &request, Session &session) {
             if (!in.done())
                 fail(Error::invalid_argument);
             else {
-                auto values = settings_;
+                Values values;
+                for (const auto &entry : settings_) {
+                    if (!entry.first.starts_with("bg."))
+                        values.insert(values.end(), entry);
+                }
+                for (const auto &preference : TimePreferences)
+                    values.try_emplace(std::string(preference.key), preference.choices.front());
                 values["power_profile"] = powerPolicy().name;
                 values["brightness_supported"] = platform_.brightness_apply ? "1" : "0";
                 values["mute_supported"] = platform_.mute_apply ? "1" : "0";
@@ -2563,9 +2605,12 @@ Frame Core::handle(const Frame &request, Session &session) {
                 error = systemSetting(key, value);
                 break;
             }
-            if (key == "reduce_motion" || key == "show_seconds" || key == "screen_timeout_s") {
-                const bool valid = key == "screen_timeout_s" ? parseScreenTimeout(value) != 0
-                                                             : value == "0" || value == "1";
+            const auto *preference = timePreference(key);
+            if (preference || key == "reduce_motion" || key == "show_seconds" ||
+                key == "screen_timeout_s") {
+                const bool valid = preference   ? preference->accepts(value)
+                    : key == "screen_timeout_s" ? parseScreenTimeout(value) != 0
+                                                : value == "0" || value == "1";
                 if (!valid) {
                     fail(Error::invalid_argument);
                     break;

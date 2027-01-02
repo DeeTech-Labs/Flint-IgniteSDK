@@ -79,6 +79,29 @@ return {
     (directory / 'script.ignit').write_bytes(compile_project(project, directory))
 
 
+def format_settings_probe(directory):
+    # Exercise the factory Settings bridge independently of the page layout.
+    (directory / 'format.lua').write_text("""
+local keys = {'hour_format','date_format','week_start'}
+local function read(i) return ignite.read('system.settings.read',keys[i]) end
+return {update=function()
+    ignite.value('formats',read(1)..'/'..read(2)..'/'..read(3))
+end, event=function(k,i)
+    if k=='release' then ignite.action('system',keys[i]) end
+end}
+""", encoding='utf-8')
+    component = {
+        'id': 'main', 'type': 'app', 'role': 'settings', 'capabilities': 4289,
+        'app_api': 1, 'logic': {'language': 'lua', 'path': 'format.lua'},
+        'permissions': ['ui.render', 'system.settings.read', 'ui.navigation', 'input.focused'],
+        'budget': {'internal': 49152, 'external': 0, 'instructions': 4096},
+        'ui': [{'kind': 'rect', 'w': 280, 'h': 240},
+               {'kind': 'text', 'text': '${app.formats}'}]}
+    project = {'id': 'system.settings', 'name': 'Settings probe', 'publisher': 'tests',
+               'version': 1, 'components': [component]}
+    (directory / 'settings-probe.ignit').write_bytes(compile_project(project, directory))
+
+
 def exercise(output, samples=None):
     output.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=output) as work:
@@ -98,6 +121,7 @@ def exercise(output, samples=None):
         project = json.loads((starter / 'project.json').read_text(encoding='utf-8'))
         (root / 'starter.ignit').write_bytes(compile_project(project, starter))
         scripted_face(root)
+        format_settings_probe(root)
         if samples is None:
             samples = [fixture(root, 'many', 14)]
         elif len(samples) not in (8, 10):
