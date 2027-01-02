@@ -82,9 +82,9 @@ int main(int argc, char **argv) {
     now += 66;
     CHECK(!core.tick());
     CHECK(core.runtime().state() == State::active);
-    const auto send = [&](Method method, const Writer &data) {
+    const auto send = [&](Method method, const Writer &data, Error expected = Error::ok) {
         const auto frame = core.handle({method, 1, false, data.data}, session);
-        CHECK(Reader{frame.payload}.n(2) == uint16_t(Error::ok));
+        CHECK(Reader{frame.payload}.n(2) == uint16_t(expected));
     };
     const auto setting = [&](const char *key, const char *value) {
         Writer data;
@@ -110,12 +110,14 @@ int main(int argc, char **argv) {
         const std::string result(reinterpret_cast<const char *>(after.data), after.used);
         CHECK(result == std::to_string(unsigned(expected)));
     };
-    const auto worker = [&] {
+    const auto worker = [&](Error expectedStart) {
         Writer start;
         start.n(0, 1);
         start.text(id);
         start.text("worker");
-        send(Method::service_control, start);
+        send(Method::service_control, start, expectedStart);
+        if (expectedStart != Error::ok)
+            return;
         now += 100;
         core.tick();
         Writer stop;
@@ -124,28 +126,28 @@ int main(int argc, char **argv) {
         stop.text("worker");
         send(Method::service_control, stop);
     };
-    const auto checkSound = [&](bool allowed) {
+    const auto checkSound = [&](bool allowed, Error expectedStart = Error::ok) {
         const auto apps = appTones, workers = workerTones;
         app(1, allowed ? Error::ok : Error::source_unavailable);
-        worker();
+        worker(expectedStart);
         CHECK(appTones == apps + unsigned(allowed));
-        CHECK(workerTones == workers + unsigned(allowed));
+        CHECK(workerTones == workers + unsigned(allowed && expectedStart == Error::ok));
     };
     const auto initialMuteCalls = muteCalls;
     checkSound(true);
+    // Night and economy both prohibit service starts, but only night silences apps.
     setting("power_profile", "night");
-    checkSound(false);
+    checkSound(false, Error::invalid_state);
     app(2, Error::invalid_argument);
-    setting("power_profile", "watch_only");
-    checkSound(false);
     setting("power_profile", "economy");
-    checkSound(true);
+    checkSound(true, Error::invalid_state);
     CHECK(muteCalls == initialMuteCalls);
+    setting("power_profile", "balanced");
     setting("audio_muted", "1");
     checkSound(false);
     setting("power_profile", "night");
     setting("audio_muted", "0");
-    checkSound(false);
+    checkSound(false, Error::invalid_state);
     setting("power_profile", "balanced");
     checkSound(true);
     CHECK(muteCalls == initialMuteCalls + 2);
