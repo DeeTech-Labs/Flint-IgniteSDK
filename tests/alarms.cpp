@@ -38,6 +38,9 @@ void lifecycle(Rig &r, bool ru) {
     r.tap(195, 201);
     r.frame(ru ? "Пн Ср" : "Mo We", prefix + "list");
     r.launch("system.settings");
+    // Quiet apps must not silence a system signal or mute the hardware.
+    r.setting("power_profile", "night");
+    CHECK(!r.muted);
     const auto generation = r.core->runtime().generation();
     r.tick(8999);
     CHECK(!r.core->alarmRinging() && r.core->nextWake() == r.at + 1);
