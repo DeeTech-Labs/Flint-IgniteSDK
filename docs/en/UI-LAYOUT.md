@@ -187,7 +187,9 @@ the watch prompts you to set it in Flare.
   app catalog returns the list to the top. Open Watch faces to browse
   installed faces. A package containing both a face and an app keeps an
   independent row for its app.
-- **Settings.** Tap Language to switch between English and Russian. Seconds enables a seconds display on the built-in clock. Bluetooth
+- **Settings.** Tap Language to switch between English and Russian.
+  If saving fails, the previous language stays active. Dismiss the error and tap Language to retry.
+  Seconds enables a seconds display on the built-in clock. Bluetooth
   can be toggled when available. In Date & time, the − and + buttons adjust the UTC offset
   in 15-minute steps from −12:00 to +14:00. Each button becomes inactive at
   its limit. Lifting your finger over the other button cancels the change.

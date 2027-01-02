@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Keep the default language selection unset if the first language change fails. Saving another setting no longer stores an empty locale role.
 - Preserve saved roles and the Watch only profile if Companion `recover` cannot load the factory providers, render the first clock frame or save settings. Relaunching the previous screen loses unsaved Lua state.
 - Restore Spark flashlight brightness on display shutdown and owner changes before showing ordinary frames. OS adapters should call `Core::notifyDisplayOff()` after successful shutdown and check `Core::brightnessRestorePending()` before revealing the display. A successful retry requests a [fresh frame](docs/en/UI-LAYOUT.md).
 - Cancel all active touch contacts when a modal opens. A pressed button in the underlying app no longer sticks when the pointer ID is nonzero. Releases queued before the modal cannot activate that button.
