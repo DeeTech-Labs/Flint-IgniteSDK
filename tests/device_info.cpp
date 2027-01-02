@@ -105,7 +105,8 @@ void bounded(const char *path, bool ru) {
         }
         // A release can itself carry samples outside the button.
         InputEvent point{InputKind::touch_down, 0, 0, 57, 28};
-        const MoveBounds outside{57, 28, 58, 28};
+        MoveBounds outside{57, 28};
+        outside.include({58, 28});
         CHECK(app.event("touch_down", 0, &point) == Error::ok);
         CHECK(app.event("touch_up", 0, &point, &outside) == Error::ok && !data.returns);
         CHECK(app.event("touch_down", 0, &point) == Error::ok);
@@ -229,7 +230,10 @@ void installed(const fs::path &root, const char *factory, const char *sample, co
         excursion(29, 55, 29, 56);
         excursion(0, 28, -1, 28);
         excursion(29, 0, 29, -1);
-        excursion(30, 25, 35, 21); // In the button, but beyond the eight-pixel tap slop.
+        // A single sample beyond the threshold cancels in all four directions.
+        for (int dx : {-5, 5})
+            for (int dy : {-4, 4})
+                excursion(30, 25, 30 + dx, 25 + dy);
     }
     post(InputKind::touch_down, 57, 28);
     post(InputKind::touch_up, 58, 28);
@@ -245,6 +249,22 @@ void installed(const fs::path &root, const char *factory, const char *sample, co
     r.input(InputKind::touch_up, 57, 55);
     CHECK(r.firstLauncherRow() == first);
     CHECK(r.openRow(id, "Device Info", {}) == first);
+    // The farthest horizontal and vertical samples need not occur together.
+    // Taps on either diagonal must agree with and without move coalescing.
+    for (bool separate : {false, true})
+        for (int dx : {-5, 5})
+            for (int dy : {-5, 5}) {
+                post(InputKind::touch_down, 30, 25);
+                post(InputKind::touch_move, 30 + dx, 25);
+                if (separate)
+                    r.tick();
+                post(InputKind::touch_move, 30, 25 + dy);
+                post(InputKind::touch_up, 30, 25);
+                r.tick();
+                CHECK(r.core->runtime().manifest().id == "system.launcher");
+                CHECK(r.firstLauncherRow() == first);
+                CHECK(r.openRow(id, "Device Info", {}) == first);
+            }
     // A directed tap with eight pixels of drift still returns to the original list.
     post(InputKind::touch_down, 49, 28);
     post(InputKind::touch_move, 52, 28);

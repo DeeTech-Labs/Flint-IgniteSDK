@@ -31,11 +31,7 @@ end
 local function inside(x,y)
     return x >= 0 and x < 58 and y >= 0 and y < 56
 end
-local function reach(origin,lo,hi)
-    local before,after = origin-lo,hi-origin
-    return before > after and before or after
-end
-local function event(kind,_,x,y,id,at,minX,minY,maxX,maxY)
+local function event(kind,_,x,y,id,at,minX,minY,maxX,maxY,minSum,minDiff,maxSum,maxDiff)
     if kind == 'suspend' or kind == 'focus_lost' then
         cancel()
     elseif kind == 'preferences_changed' or kind == 'resume' or kind == 'focus_gained' then
@@ -49,8 +45,10 @@ local function event(kind,_,x,y,id,at,minX,minY,maxX,maxY)
         if kind == 'touch_cancel' then cancel()
         elseif kind == 'touch_move' or kind == 'touch_up' then
             -- A coalesced move can end inside Back after leaving the target.
-            if not minX or not inside(minX,minY) or not inside(maxX,maxY) or
-                reach(x0,minX,maxX) + reach(y0,minY,maxY) > 8 then cancel()
+            local sum,diff = x0+y0,x0-y0
+            if not minSum or not inside(minX,minY) or not inside(maxX,maxY) or
+                sum-minSum > 8 or maxSum-sum > 8 or
+                diff-minDiff > 8 or maxDiff-diff > 8 then cancel()
             elseif kind == 'touch_up' then
                 cancel()
                 ignite.action('role','launcher')
