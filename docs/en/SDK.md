@@ -82,7 +82,10 @@ directory with the factory theme and both locales.
   `system.locale.read`. If the scenario supplies a custom `--factory` directory,
   it must contain the requested locale.
 - Without a scenario, the simulator takes `--frames` steps of 33 ms each (default 120,
-  range 1–3600). `--press-every` generates presses only for Lua. Scenarios provide
+  range 1–3600). By default, `run` sends no presses (`--press-every 0`).
+  Set `--press-every N` (1–3600) to send a press at steps 0, N, 2N and so on.
+  The selected component must use Lua and declare `input.focused` with an empty scope.
+  Otherwise the command reports an error. Scenarios provide
   their own steps. Without the new options, Lua keeps its existing simulator
   time and locale behavior.
 
@@ -128,7 +131,7 @@ build/docs-installed/bin/ignite build examples/flappy-bird/project.json build/ga
 build/docs-installed/bin/ignite run build/game.ignit --frames 120 --press-every 24 --image build/game.ppm
 ```
 
-`run` is a deterministic headless simulation with synthetic presses and a final
+`run` is a deterministic headless simulation with optional synthetic presses and a final
 PPM image; it is not an interactive game window. Flare's simulator uses the same
 Core for timed updates. Physical game input is not wired in this stage.
 Host builds enable Lua by default; `-DFLINT_ENABLE_LUA=OFF` tests the rejecting
