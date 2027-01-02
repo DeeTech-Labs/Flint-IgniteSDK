@@ -298,6 +298,8 @@ Core keeps the first visible row and button focus of the factory `system.launche
 
 [Apps](../../system/scripts/launcher.lua) shows four full 56 px rows and recycles five slots during scrolling. Each row contains a 48×48 icon and a label up to 164 px wide. A press highlights the row. Leaving the row or moving more than 8 px across both axes cancels activation. Touching the list during inertia stops it. A right swipe of at least 56 px and at least 1.5 times the vertical displacement returns to the clock. Apps reserves the bottom 8 px for Home.
 
+If the driver reports an error from `Platform::brightness_apply`, Core closes the open app details page. Even if the user released the confirmation button in the same tick, Core cancels the pending removal before changing the catalog. Reopen the app details to try again. A successful brightness change leaves the page open.
+
 After release, the [transition from Clock to Apps](../../src/core_touch.cpp) requests another frame after 18 ms. [List scrolling](../../system/scripts/touch.lua) uses a 24 ms interval and settles on full rows. Both split elapsed time into steps of up to 8 ms. Clock transitions process up to 96 ms per frame and the list up to 48 ms.
 
 [Settings](../../system/scripts/settings.lua) v11 reuses five card surfaces for the main list, Display, Date & time and Power. The main list has 40 px cards on a 45 px pitch. Bluetooth and Language act directly. Unavailable Bluetooth has a muted label and no action. Swipe right to go back one level.
