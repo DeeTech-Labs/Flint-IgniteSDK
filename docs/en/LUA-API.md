@@ -85,6 +85,27 @@ Suspending or stopping the component clears its subscription and any pending not
 Read `time_source` again on `resume` to refresh and subscribe. Background services and
 the isolated watch face chooser preview receive no such events.
 
+## Power profile and language
+
+A foreground Lua component with `app_api:1` subscribes separately to each key it
+successfully reads, including at load time. Declare the corresponding automatic
+permission with empty scope for each read.
+
+- `ignite.read('system.settings.read', 'power_profile')` tracks the effective power profile.
+- `ignite.read('system.locale.read', 'language_code')` tracks the active locale's language code.
+
+When either subscribed value changes, Core wakes the component even with
+`ignite.schedule(0)`. All such changes before dispatch produce one
+`event('preferences_changed', 0)`. The event carries no key or value. Read the current
+values in the handler and handle a missing language code if the locale was replaced.
+A failed write or a switch to a locale with the same code produces no notification.
+
+Input runs first, followed by any `time_changed`, then `preferences_changed`, before
+timers and scheduled updates. All share the tick budget. The event preserves deadlines
+and grants no user interaction privileges. Suspend and stop clear pending events and
+subscriptions. Read the keys again on resume or restart. Background services and
+isolated previews receive no notifications. Use a Core build with this event support.
+
 ## UI and private storage
 
 | Call | Result | Requirements/limits |

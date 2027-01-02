@@ -262,20 +262,29 @@ int main(int argc, char **argv) {
     expect("PCCCTUXC");
     CHECK(core.runtime().nextWake() == UINT64_MAX);
 
-    // The event and the due update share the 32-call native budget.
+    // Both change events and the due update share the 32-call native budget.
     launch("budget");
     now += 100;
     setting("utc_offset", "120");
+    setting("power_profile", "night");
     core.tick();
     expect(std::to_string(unsigned(Error::quota_exceeded)));
 
-    const auto locale = [&](bool ru, Error error = Error::ok) {
+    const auto selectLocale = [&](const char *selection, Error error = Error::ok) {
         Writer data;
         data.n(uint8_t(Role::locale), 1);
-        data.text(ru ? "system.locale-ru/ru" : "system.locale/en");
+        data.text(selection);
         send(Method::role_set, data, error);
     };
+    const auto locale = [&](bool ru, Error error = Error::ok) {
+        selectLocale(ru ? "system.locale-ru/ru" : "system.locale/en", error);
+    };
+    // Reading an unrelated setting must not subscribe, even with the permission.
+    launch("quiet");
+    setting("power_profile", "balanced");
     locale(false);
+    core.tick();
+    expect("idle");
     launch("profile");
     expect("balanced/-");
     locale(true);
@@ -293,6 +302,18 @@ int main(int argc, char **argv) {
     locale(false);
     core.tick();
     expect("[-/en]");
+    // A new provider with the same code is silent. Losing a previously read key is a change.
+    selectLocale("test.time/english");
+    core.tick();
+    expect("[-/en]");
+    selectLocale("test.time/partial");
+    core.tick();
+    expect("[-/en][-/-]");
+    launch("language");
+    expect("-/-");
+    locale(false);
+    core.tick();
+    expect("-/-"); // An unavailable key at launch did not subscribe this instance.
 
     launch("both");
     expect("balanced/en");
@@ -320,7 +341,9 @@ int main(int argc, char **argv) {
     setting("utc_offset", "135");
     locale(false);
     core.tick();
-    expect("D[economy/ru]UC[economy/en]T");
+    const auto trace = "D[economy/ru]UC[economy/en]" +
+        std::to_string(unsigned(Error::user_interaction_required)) + "T";
+    expect(trace);
     CHECK(core.runtime().nextWake() == UINT64_MAX);
 
     setting("power_profile", "night");
@@ -328,10 +351,10 @@ int main(int argc, char **argv) {
     locale(true);
     CHECK(core.runtime().resume() == Error::ok);
     core.tick();
-    expect("D[economy/ru]UC[economy/en]Tnight/ru");
+    expect(trace + "night/ru");
     locale(false);
     core.tick();
-    expect("D[economy/ru]UC[economy/en]Tnight/ru[night/en]");
+    expect(trace + "night/ru[night/en]");
     locale(true);
     launch("profile");
     locale(false);

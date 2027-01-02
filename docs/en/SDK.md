@@ -254,7 +254,7 @@ New functions require `CapAppApi`. Invalid argument counts/types, ranges and UTF
 
 ### Events and lifecycle
 
-The returned application table must still contain `update(dt_ms, pressed)`. An optional `event(kind, value)` handles `press`, `release`, `hold`, `rotate`, `focus_lost`, `focus_gained`, `timer`, `time_changed`, `suspend`, `resume`. Values are signed i32; timer values are IDs 1..8, `time_changed`, `suspend` and `resume` use 0. Callbacks run synchronously in the Core loop. There is no destroy callback: persist important state in advance. These focused input events belong to the foreground VM; background services have a separate lifecycle and no input API.
+The returned application table must still contain `update(dt_ms, pressed)`. An optional `event(kind, value)` handles `press`, `release`, `hold`, `rotate`, `focus_lost`, `focus_gained`, `timer`, `time_changed`, `preferences_changed`, `suspend`, `resume`. Values are signed i32; timer values are IDs 1..8, `time_changed`, `preferences_changed`, `suspend` and `resume` use 0. Callbacks run synchronously in the Core loop. There is no destroy callback: persist important state in advance. These focused input events belong to the foreground VM; background services have a separate lifecycle and no input API.
 
 The OS adapter calls `Core::postInput({kind, value, runtime.generation()})`. An active Lua app and an empty-scope `input.focused` declaration are required. The queue holds 16 events; overflow returns quota_exceeded and mismatched generations return stale_handle. Input after focus_lost is discarded until focus_gained. Old-run events never cross a restart; suspend/stop clear the queue. Legacy packages receive presses through `update(0, true)`. OS owns physical input recognition/debounce; Flare owns QML presentation.
 
@@ -281,6 +281,9 @@ An adapter can call `Core::nextWake(flint::DisplayState::off)` after confirming 
 To distinguish approximate time after a restart from time supplied by the RTC or Companion,
 a UI component can read `ignite.read('system.settings.read', 'time_source')`.
 A successful read also subscribes the active component to `event('time_changed', 0)`.
+A successful foreground read of `system.settings.read` / `power_profile` or
+`system.locale.read` / `language_code` subscribes only to that key. Core coalesces
+changes to subscribed keys into one `event('preferences_changed', 0)` per tick.
 Read the current values in the handler and again on resume.
 See the [Lua reference](LUA-API.md) for timing and permissions.
 

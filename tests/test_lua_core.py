@@ -45,14 +45,18 @@ ignite.read('system.settings.read','hour_format')
 ignite.schedule(0)
 ignite.value('result','idle')
 return {update=function() end, event=function(kind)
-    if kind == 'time_changed' then ignite.value('result','unexpected') end
+    if kind == 'time_changed' or kind == 'preferences_changed' then
+        ignite.value('result','unexpected')
+    end
 end}
 """, encoding="utf-8")
     (root / "budget.lua").write_text("""
 local function probe() return ignite.read('system.settings.read','time_source') end
 probe()
+ignite.read('system.settings.read','power_profile')
 return {event=function(kind)
-    if kind=='time_changed' then for i=1,17 do probe() end end
+    if kind=='time_changed' then for i=1,9 do probe() end end
+    if kind=='preferences_changed' then for i=1,8 do probe() end end
 end, update=function(dt)
     if dt>0 then
         for i=1,15 do probe() end
@@ -63,7 +67,7 @@ end}
 """, encoding="utf-8")
 
     (root / "prefs.lua").write_text("""
-local trace = ''
+local trace, released = '', false
 local function append(mark)
     trace = trace .. mark
     ignite.value('result', trace)
@@ -76,14 +80,21 @@ end
 ignite.schedule(0)
 ignite.value('result', read())
 return {update=function() end, event=function(kind,n)
-    if kind == 'preferences_changed' and n == 0 then append('[' .. read() .. ']')
+    if kind == 'preferences_changed' and n == 0 then
+        append('[' .. read() .. ']')
+        if released then
+            released = false
+            append(ignite.action('role','settings'))
+        end
     elseif kind == 'resume' then append(read())
     elseif kind == 'touch_down' then
         ignite.read('system.settings.read','time_source')
         ignite.timer(1,450,false)
         append('D')
     elseif kind == 'time_changed' then append('C')
-    elseif kind == 'touch_up' then append('U')
+    elseif kind == 'touch_up' then
+        released = true
+        append('U')
     elseif kind == 'timer' then append('T') end
 end}
 """, encoding="utf-8")
@@ -97,8 +108,8 @@ end}
 
     read = ["system.settings.read"]
     locale = ["system.locale.read"]
-    both = component("both", "prefs.lua", [*read, *locale, "input.focused"])
-    both["capabilities"] |= 2048  # CapTouchEvents
+    both = component("both", "prefs.lua", [*read, *locale, "input.focused", "ui.navigation"])
+    both["capabilities"] |= 2048 | 4096  # CapTouchEvents | CapInteractiveUi
     project = dict(id="test.time", publisher="tests", name="Time", version=1,
                    components=[component("watch", extra=read), component("denied"),
                                component("quiet", "quiet-time.lua", read),
@@ -106,6 +117,10 @@ end}
                                component("budget", "budget.lua", read),
                                component("profile", "prefs.lua", read),
                                component("language", "prefs.lua", locale), both])
+    for name, values in [("english", {"language_code": "en"}), ("partial", {"clock": "Clock"})]:
+        project["components"].append(dict(id=name, type="locale", role="locale", values=values,
+                                          capabilities=1, permissions=[],
+                                          budget=dict(internal=24576, external=0, instructions=4096)))
     (root / "time.ignit").write_bytes(compile_project(project, root))
 
 

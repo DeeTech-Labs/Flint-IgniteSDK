@@ -590,7 +590,8 @@ Error Runtime::tick(uint64_t now) {
     for (const auto mask : {int(TimeSource), PowerProfile | LanguageCode}) {
         if (!(changes & mask))
             continue;
-        const auto error = lua_.event(mask == TimeSource ? "time_changed" : "preferences_changed", 0);
+        const auto error =
+            lua_.event(mask == TimeSource ? "time_changed" : "preferences_changed", 0);
         if (error != Error::ok) {
             stop();
             return error;
