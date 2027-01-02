@@ -1,167 +1,162 @@
-set, publish = ignite.set, ignite.value
--- The VM is private to this Settings instance. Shared handlers and state use
--- its environment to keep the cold compiler within the Spark heap.
--- Each switch card precedes its label, track, thumb and value.
-radio, seconds, motion = ui.radio_card, ui.seconds_card, ui.motion_card
--- Theme tokens are resolved by Core at paint time.
-local background <const> = 0xfffd
-local text <const> = 0xfffc
-local accent <const> = 0xfffe
-local surface <const> = 0xfffb
-local pressed <const> = 0xfffa
-local muted <const> = 0xfff9
+-- Shared card triples (surface, label, value) keep all four views in one scene.
+-- The private Settings environment keeps the compiler within the Spark heap.
+set, put = ignite.set, ignite.value
+function read(k) return (ignite.read('system.settings.read', k)) end
+function loc(k) return ignite.read('system.locale.read', k) or k end
 
-function read(key)
-    return (ignite.read('system.settings.read', key))
-end
-locale = 'system.locale.read'
-on, off = ignite.read(locale, 'on') or 'on', ignite.read(locale, 'off') or 'off'
-
-russian = ignite.read(locale, 'language_code') == 'ru'
--- Reserve the contact fields before the first touch dispatch.
-pointer, selected, start_x, start_y, page = false, false, 0, 0, false
-ordinary = {'ble_toggle', false, 'screen_timeout', 'seconds', 'motion'}
-formats = {'hour_format', 'date_format', 'week_start'}
+-- Pages 0..3 are root, Display, Date & time and Power.
+page, down, pointer, sx, sy = 0, 0, false, 0, 0
+power = {'balanced', 'performance', 'economy', 'watch_only', 'night'}
+formats = {false, 'hour_format', 'date_format', 'week_start'}
 dates = {dmy='31.12.2026', mdy='12/31/2026', ymd='2026-12-31'}
-region = russian and 'Форматы' or 'Formats'
-profiles = {'balanced', 'performance', 'economy', 'watch_only', 'night'}
--- Each row starts with a surface and its label. Reuse both on the profile page.
-cards = {radio, ui.utc_card, ui.timeout_card, seconds, motion}
-names = russian and {'Сбалансированный', 'Производительный', 'Экономичный', 'Только часы', 'Ночной'}
-    or {'Balanced', 'Performance', 'Economy', 'Watch only', 'Night'}
-publish('language', region)
-publish('unit', russian and 'с' or 's')
-publish('heading', russian and 'Питание' or 'Power')
-publish('sync', russian and 'Синхр.' or 'Last sync')
-publish('row3', russian and 'Тайм-аут экрана' or 'Screen timeout')
-publish('row4', russian and 'Секунды' or 'Seconds')
-publish('row5', ignite.read(locale, 'motion') or 'motion')
+display = {'screen_timeout', 'seconds', 'motion'}
 
-function toggle(track, key, enabled)
-    local thumb, value = track + 1, track + 2
-    set(track, 'color', enabled and accent or background)
-    set(thumb, 'x', enabled and 226 or 174)
-    set(thumb, 'color', enabled and background or muted)
-    set(value, 'x', enabled and 172 or 192)
-    set(value, 'color', enabled and background or text)
-    publish(key, enabled and on or off)
-end
-
-function offsetButton(node, action, enabled)
-    local down = selected == action
-    set(node, 'color', down and accent or background)
-    set(node + 1, 'color', not enabled and muted or down and background or accent)
-end
+-- Nodes 2..16 are cards, 17..21 icons, 22..25 UTC controls,
+-- 26..28 last sync, motion policy and the bound timeout.
+-- Theme tokens: pressed/surface, background, muted/accent and text (0xfffc).
 function paint()
-    set(ui.back_button, 'color', selected == 'back' and pressed or surface)
-    set(ui.language_card, 'color', selected == (page and 'language' or 'formats') and pressed or surface)
-    for i = 1, 5 do
-        set(cards[i], 'color', selected and selected == (page and i or ordinary[i]) and pressed or surface)
+    for i=1,count do set(i*3-1, 'color', down==i and 0xfffa or 0xfffb) end
+    if page==2 then
+        for i=1,2 do
+            local n=20+2*i
+            set(n, 'color', down==i+6 and 0xfffa or 0xfffd)
+            set(n+1, 'color', ((i==1 and utc<=-720) or (i==2 and utc>=840)) and 0xfff9 or 0xfffe)
+        end
     end
-    if page then return end
-    set(ui.title - 1, 'color', selected == 'power' and pressed or surface)
-    offsetButton(ui.utc_card + 2, 'offset_down', offset > -720)
-    offsetButton(ui.utc_card + 4, 'offset_up', offset < 840)
 end
 
-function refresh()
-    set(radio + 5, 'visible', page == 'formats' and 1 or 0)
-    if page == 'formats' then
-        publish('row1', (read(formats[1]) or '24') .. (russian and '-часовой формат' or '-hour clock'))
-        publish('row2', (russian and 'Дата   ' or 'Date   ') .. dates[read(formats[2]) or 'dmy'])
-        local monday = read(formats[3]) ~= 'sunday'
-        publish('row3', russian and (monday and 'Неделя с понедельника' or 'Неделя с воскресенья')
-            or (monday and 'Week starts Monday' or 'Week starts Sunday'))
-    elseif page then
-        local active = read('power_profile')
-        for i = 1, 5 do
-            publish('row' .. i, (profiles[i] == active and '→ ' or '') .. names[i])
+-- x and r are the label and centered value box origins.
+function row(i, l, value, y, h, x, r)
+    local n=i*3-1
+    local t=y+(h-23)//2
+    set(n,'y',y)
+    set(n,'h',h)
+    set(n+1,'x',x or 28)
+    set(n+1,'y',t)
+    set(n+2,'x',r or 156)
+    set(n+2,'y',t)
+    put('r'..i,l)
+    put('v'..i,value or '')
+end
+
+function clock()
+    utc=read('utc_offset_minutes') or 0
+    local v=utc<0 and -utc or utc
+    local h,m=v//60,v%60
+    row(1,'UTC  '..(utc<0 and '-' or '+')..(h<10 and '0' or '')..h..':'..(m<10 and '0' or '')..m,nil,10,42)
+    row(2,ru and 'Формат' or 'Clock',read(formats[2])..(ru and ' ч' or ' h'),55,47)
+    row(3,ru and 'Дата' or 'Date',dates[read(formats[3])],105,47,28,129)
+    local mon=read(formats[4])~='sunday'
+    row(4,ru and (mon and 'Неделя с понедельника' or 'Неделя с воскресенья')
+        or (mon and 'Week starts Monday' or 'Week starts Sunday'),nil,155,47)
+    put('sync',ru and 'Синхр.' or 'Last sync')
+end
+
+function update()
+    ru=loc('language_code')=='ru'
+    count=page==1 and 3 or page==2 and 4 or 5
+    for i=11,16 do set(i,'visible',i<=count*3+1 and 1 or 0) end
+    for i=17,21 do set(i,'visible',page==0 and 1 or 0) end
+    for i=22,26 do set(i,'visible',page==2 and 1 or 0) end
+    set(27,'visible',0)
+    set(28,'visible',page==1 and 1 or 0)
+    set(12,'color',0xfffc)
+    set(13,'color',0xfffe)
+    if page==3 then
+        local active=read('power_profile')
+        local names=ru and {'Сбалансированный','Производительный','Экономичный','Только часы','Ночной'}
+            or {'Balanced','Performance','Economy','Watch only','Night'}
+        for i=1,5 do
+            row(i,(power[i]==active and '→ ' or '')..names[i],nil,10+(i-1)*45,40)
+        end
+    elseif page==2 then
+        clock()
+    elseif page==1 then
+        put('unit',ru and 'с' or 's')
+        row(1,ru and 'Тайм-аут экрана' or 'Screen timeout',nil,10,70)
+        row(2,ru and 'Секунды' or 'Seconds',loc(read('show_seconds')=='1' and 'on' or 'off'),85,70)
+        local enabled=read('reduce_motion')~='1'
+        row(3,ru and 'Анимации' or 'Animations',loc(enabled and 'on' or 'off'),160,70)
+        if enabled and read('motion_reduced')==1 then
+            set(9,'y',170)
+            set(10,'y',170)
+            set(27,'visible',1)
+            put('note',ru and 'Пауза по профилю' or 'Paused by profile')
         end
     else
-        ble = read('ble_available') == 1
-        set(radio + 1, 'color', ble and text or muted)
-        for node = radio + 2, radio + 4 do set(node, 'visible', ble and 1 or 0) end
-        publish('row1', (ignite.read(locale, 'bluetooth') or 'bluetooth')
-            .. (ble and '' or '   ' .. (ignite.read(locale, 'ble_unavailable') or '—')))
-        if ble then toggle(radio + 2, 'radio', read('ble_enabled') == '1') end
-        toggle(seconds + 2, 'seconds', read('show_seconds') == '1')
-        toggle(motion + 2, 'motion', read('reduce_motion') == '1')
-        offset = read('utc_offset_minutes') or 0
-        local absolute = offset < 0 and -offset or offset
-        local hours, minutes = absolute // 60, absolute % 60
-        publish('row2', 'UTC   ' .. (offset < 0 and '-' or '+') .. (hours < 10 and '0' or '') .. hours
-            .. ':' .. (minutes < 10 and '0' or '') .. minutes)
+        ble=read('ble_available')==1
+        row(1,ru and 'Экран' or 'Display','→',10,40,56,183)
+        row(2,ru and 'Дата и время' or 'Date & time','→',55,40,56,183)
+        row(3,ru and 'Питание' or 'Power','→',100,40,56,183)
+        row(4,loc('bluetooth'),loc(ble and (read('ble_enabled')=='1' and 'on' or 'off') or 'ble_unavailable'),
+            145,40,ble and 56 or 28,ble and 168 or 135)
+        row(5,loc('language'),loc('locale_label'),190,40,56,151)
+        set(20,'visible',ble and 1 or 0)
+        set(12,'color',ble and 0xfffc or 0xfff9)
+        set(13,'color',ble and 0xfffe or 0xfff9)
     end
     paint()
     ignite.schedule(0)
 end
 
-function hit(x, y)
-    if x < 0 or y < 0 then return nil end
-    if y < 56 then
-        if x < 58 then return 'back' end
-        if x < 160 then return not page and 'power' or nil end
-        if x >= 162 and x < 272 then return page and 'language' or 'formats' end
-        return nil
+function hit(x,y)
+    if x<14 or x>=266 or y<8 or y>=232 then return 0 end
+    if page==2 then
+        if y<54 then
+            if x>=150 and x<204 and utc>-720 then return 7 end
+            return x>=204 and x<258 and utc<840 and 8 or 0
+        end
+        if y>=205 or (y-55)%50>=47 then return 0 end
+        return 2+(y-55)//50
     end
-    if x < 12 or x >= 268 or y >= 231 then return nil end
-    if page == 'formats' then
-        local dy = y - 56
-        return dy < 147 and dy % 49 < 44 and 1 + dy // 49 or nil
-    end
-    local row = 1 + (y - 56) // 35
-    if page then return row end
-    if row == 1 and not ble then return nil end
-    if row == 2 then
-        if x >= 153 and x < 203 and offset > -720 then return 'offset_down' end
-        if x >= 203 and x < 253 and offset < 840 then return 'offset_up' end
-        return nil
-    end
-    return ordinary[row]
+    if page==1 then return 1+(y-8)//75 end
+    if page==0 and y>=143 and y<188 and not ble then return 0 end
+    return (y-8)//45+1
 end
 
-function openPage(action)
-    page = action
-    set(ui.title - 1, 'visible', 0)
-    for node = radio + 1, motion + 4 do set(node, 'visible', 0) end
-    for i = 1, (page == 'power' and 5 or 3) do
-        if page == 'formats' then
-            set(cards[i], 'y', 56 + (i - 1) * 49)
-            set(cards[i], 'h', 44)
-            set(cards[i] + 1, 'y', 67 + (i - 1) * 49 + (i == 2 and 18 or 0))
+function act(i)
+    if i==-1 then
+        if page==0 then
+            ignite.action('role','clock')
+            return
         end
-        set(cards[i], 'visible', 1)
-        set(cards[i] + 1, 'visible', 1)
+        page=0
+        update()
+        return
     end
-    publish('heading', page == 'formats' and region or russian and 'Питание' or 'Power')
-    publish('language', russian and 'RU' or 'EN')
-    set(radio + 1, 'color', text)
-    refresh()
+    local action
+    if page==0 then
+        if i<=3 then
+            page=i
+            update()
+            return
+        end
+        action=i==4 and 'ble_toggle' or 'language'
+    elseif page==3 then action='power:'..power[i]
+    elseif page==2 then action=i==7 and 'offset_down' or i==8 and 'offset_up' or formats[i]
+    else action=display[i] end
+    ignite.action('system',action)
+    -- Timeout is bound by Core. Other values need one post-action refresh.
+    if page~=1 or i~=1 then ignite.schedule(1) end
 end
 
-function event(kind, value, x, y, id)
-    if kind == 'focus_gained' and page then refresh() return end
-    if kind == 'touch_cancel' or kind == 'focus_lost' or kind == 'suspend' then
-        pointer, selected = false, false
-    elseif kind == 'touch_down' and not pointer then
-        pointer, start_x, start_y, selected = id, x, y, hit(x, y)
-    elseif pointer == id and (kind == 'touch_move' or kind == 'touch_up') then
-        local dx, dy = x - start_x, y - start_y
-        if dx * dx + dy * dy > 64 or hit(x, y) ~= selected then selected = nil end
-        if kind == 'touch_up' then
-            local action = selected
-            selected, pointer = false, false
-            if action == 'power' or action == 'formats' then openPage(action)
-            elseif action == 'back' then ignite.action('role', page and 'settings' or 'clock')
-            elseif action then
-                if profiles[action] then
-                    action = page == 'formats' and formats[action] or 'power:' .. profiles[action]
-                end
-                ignite.action('system', action)
-                if action ~= 'screen_timeout' then ignite.schedule(1) end
-            end
+function event(k,_,x,y,id,_,l,t,r,b,h,m,v,n)
+    if k=='touch_down' and not pointer then
+        pointer,sx,sy,down=id,x,y,hit(x,y)
+    elseif (k=='touch_up' or k=='touch_move') and pointer==id then
+        -- Check the entire coalesced path, including out-and-back motion.
+        -- h,m,v,n are the minimum sum, minimum difference and corresponding maxima.
+        if h<sx+sy-8 or v>sx+sy+8 or m<sx-sy-8 or n>sx-sy+8
+            or hit(l,t)~=down or hit(r,b)~=down then down=0 end
+        if k=='touch_up' then
+            local a=down
+            pointer,down=false,0
+            if x-sx>=48 and (y-sy)*3<=(x-sx)*2 and (sy-y)*3<=(x-sx)*2 then act(-1)
+            elseif a~=0 then act(a) end
         end
+    elseif k=='touch_cancel' or k=='focus_lost' or k=='suspend' then pointer,down=false,0
+    elseif k=='resume' or k=='preferences_changed' then update() return
     else return end
     paint()
 end
-return {update = refresh, event = event}
+return {event=event,update=update}

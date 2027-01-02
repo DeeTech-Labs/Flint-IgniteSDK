@@ -169,7 +169,7 @@ int main(int argc, char **argv) {
     tap(198, 180);
 #ifdef FLINT_ENABLE_LUA
     CHECK(core.runtime().manifest().id == "system.settings");
-    tap(31, 27);
+    drag(30, 110, 160, 110);
     CHECK(core.runtime().manifest().id == dusk);
     drag(245, 14, 25, 18);
     tick(100);

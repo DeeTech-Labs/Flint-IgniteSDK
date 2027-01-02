@@ -949,7 +949,7 @@ int main(int argc, char **argv) {
     tap(core, 205, 180);
 #ifdef FLINT_ENABLE_LUA
     CHECK(core.runtime().manifest().id == "system.settings");
-    tap(core, 28, 30);
+    swipe(core, 30, 110, 160, 110);
     CHECK(core.runtime().manifest().id == "system.clock");
     swipe(core, 160, 12, 30, 13);
     now += 1100;

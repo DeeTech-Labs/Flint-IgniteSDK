@@ -495,7 +495,7 @@ int main(int argc, char **argv) {
     CHECK(checkRowAndDismissPicker(0));
     CHECK(core.launch("system.clock", "main") == Error::ok);
     // A selected provider that differs from the preview must never receive its
-    // tap. A replay of the first row tap would activate Back in Settings.
+    // tap. A replay of the first row tap would open Display in Settings.
     {
         Session roleSession{true, true, 6};
         const auto selectLauncher = [&](std::string_view target) {
@@ -700,25 +700,39 @@ int main(int argc, char **argv) {
     CHECK(touch(InputKind::touch_up, settingsX, settingsY));
     CHECK(core.runtime().manifest().id == "system.settings");
     CHECK(image(core, output / "settings.ppm"));
+    const auto settingsTap = [&](int y) {
+        return touch(InputKind::touch_down, 100, y) && touch(InputKind::touch_up, 100, y);
+    };
+    const auto settingsBack = [&] {
+        return touch(InputKind::touch_down, 40, 110) && touch(InputKind::touch_up, 165, 110);
+    };
+    CHECK(settingsTap(30));
     CHECK(text(core).find("Screen timeout") != std::string::npos);
     CHECK(text(core).find("15 s") != std::string::npos);
-    CHECK(touch(InputKind::touch_down, 220, 142));
+    CHECK(touch(InputKind::touch_down, 220, 45));
     CHECK(image(core, output / "settings-timeout-pressed.ppm"));
-    CHECK(touch(InputKind::touch_cancel, 220, 142));
-    CHECK(touch(InputKind::touch_down, 220, 142));
-    CHECK(touch(InputKind::touch_move, 190, 142));
-    CHECK(touch(InputKind::touch_up, 220, 142));
-    CHECK(touch(InputKind::touch_down, 220, 159));
-    CHECK(touch(InputKind::touch_up, 220, 163)); // Cross into Seconds within tap tolerance.
-    CHECK(touch(InputKind::touch_down, 220, 142, 1));
-    CHECK(touch(InputKind::touch_up, 220, 142, 2));
-    CHECK(touch(InputKind::touch_cancel, 220, 142, 1));
+    CHECK(touch(InputKind::touch_cancel, 220, 45));
+    CHECK(touch(InputKind::touch_down, 220, 45));
+    CHECK(touch(InputKind::touch_move, 190, 45));
+    CHECK(touch(InputKind::touch_up, 220, 45));
+    CHECK(touch(InputKind::touch_down, 220, 81));
+    CHECK(touch(InputKind::touch_up, 220, 84)); // Cross into Seconds within tap tolerance.
+    CHECK(touch(InputKind::touch_down, 220, 45, 1));
+    CHECK(touch(InputKind::touch_up, 220, 45, 2));
+    CHECK(touch(InputKind::touch_cancel, 220, 45, 1));
+    // A one-pixel excursion and return may be folded into one move.
+    const auto g = core.runtime().generation();
+    CHECK(core.postInput({InputKind::touch_down, 0, g, 14, 45}) == Error::ok);
+    CHECK(core.postInput({InputKind::touch_move, 0, g, 13, 45}) == Error::ok);
+    CHECK(core.postInput({InputKind::touch_move, 0, g, 14, 45}) == Error::ok);
+    CHECK(core.postInput({InputKind::touch_up, 0, g, 14, 45}) == Error::ok);
+    core.tick();
     CHECK(core.screenTimeoutSeconds() == 15);
     for (const auto next : {30u, 60u, 5u, 10u, 15u}) {
         const auto previous = core.screenTimeoutSeconds();
-        CHECK(touch(InputKind::touch_down, 70, 142));
+        CHECK(touch(InputKind::touch_down, 70, 45));
         CHECK(core.screenTimeoutSeconds() == previous);
-        CHECK(touch(InputKind::touch_up, 70, 142));
+        CHECK(touch(InputKind::touch_up, 70, 45));
         CHECK(core.screenTimeoutSeconds() == next);
         CHECK(text(core).find(std::to_string(next) + " s") != std::string::npos);
         CHECK(core.runtime().nextWake() == UINT64_MAX);
@@ -732,28 +746,30 @@ int main(int argc, char **argv) {
 
     const auto blocked = std::filesystem::path(argv[1]) / "settings.bin.tmp";
     CHECK(std::filesystem::create_directory(blocked));
-    CHECK(touch(InputKind::touch_down, 220, 142));
-    CHECK(touch(InputKind::touch_up, 220, 142));
+    CHECK(touch(InputKind::touch_down, 220, 45));
+    CHECK(touch(InputKind::touch_up, 220, 45));
     CHECK(std::filesystem::remove(blocked));
     CHECK(core.screenTimeoutSeconds() == 15);
     CHECK(text(core).find("Storage error") != std::string::npos);
     CHECK(touch(InputKind::touch_down, 140, 198));
     CHECK(touch(InputKind::touch_up, 140, 198));
     CHECK(text(core).find("15 s") != std::string::npos);
+    CHECK(settingsBack());
     // Neither cancellation nor a small slide across the two UTC buttons may change a setting.
-    CHECK(touch(InputKind::touch_down, 230, 78));
-    CHECK(touch(InputKind::touch_cancel, 230, 78));
+    CHECK(touch(InputKind::touch_down, 230, 165));
+    CHECK(touch(InputKind::touch_cancel, 230, 165));
     CHECK(radio);
-    CHECK(touch(InputKind::touch_down, 201, 107));
-    CHECK(touch(InputKind::touch_up, 207, 107));
+    CHECK(settingsTap(75));
+    CHECK(touch(InputKind::touch_down, 201, 31));
+    CHECK(touch(InputKind::touch_up, 207, 31));
     frames(1);
     CHECK(text(core).find("+03:00") != std::string::npos);
-    CHECK(touch(InputKind::touch_down, 180, 107));
-    CHECK(touch(InputKind::touch_up, 180, 107));
+    CHECK(touch(InputKind::touch_down, 180, 31));
+    CHECK(touch(InputKind::touch_up, 180, 31));
     frames(1);
     CHECK(text(core).find("+02:45") != std::string::npos);
-    CHECK(touch(InputKind::touch_down, 234, 107));
-    CHECK(touch(InputKind::touch_up, 234, 107));
+    CHECK(touch(InputKind::touch_down, 234, 31));
+    CHECK(touch(InputKind::touch_up, 234, 31));
     frames(1);
     CHECK(text(core).find("+03:00") != std::string::npos);
     {
@@ -767,6 +783,13 @@ int main(int argc, char **argv) {
         CHECK(original.find("Unavailable") != std::string::npos);
         // A change from Flare must reach an already-open, idle Settings page
         // without a touch, a relaunch or a recurring Lua timer.
+        const auto stroke = [&](int endX) {
+            const auto g = disabled.runtime().generation();
+            return disabled.postInput({InputKind::touch_down, 0, g, 80, 75}) == Error::ok &&
+                disabled.postInput({InputKind::touch_up, 0, g, int16_t(endX), 75}) == Error::ok &&
+                disabled.tick();
+        };
+        CHECK(stroke(80));
         const auto opening = disabled.runtime().generation();
         Session remote{true, true, 42};
         const auto change = [&](std::string_view key, std::string_view value) {
@@ -787,46 +810,41 @@ int main(int argc, char **argv) {
         CHECK(disabled.runtime().nextWake() == UINT64_MAX);
         CHECK(change("utc_offset", "180") == Error::ok);
         CHECK(change("power_profile", "balanced") == Error::ok);
-        CHECK(disabled.tick() && text(disabled) == original);
+        CHECK(disabled.tick() && stroke(185) && text(disabled) == original);
         for (const auto kind : {InputKind::touch_down, InputKind::touch_up}) {
             now += 16;
-            CHECK(disabled.postInput({kind, 0, disabled.runtime().generation(), 230, 78, 0, now}) ==
-                Error::ok);
+            CHECK(disabled.postInput(
+                      {kind, 0, disabled.runtime().generation(), 230, 165, 0, now}) == Error::ok);
             disabled.tick();
             CHECK(disabled.lastLogicError() == Error::ok && text(disabled) == original);
         }
     }
-    CHECK(touch(InputKind::touch_down, 230, 78));
-    CHECK(touch(InputKind::touch_up, 230, 78));
+    CHECK(settingsBack());
+    CHECK(touch(InputKind::touch_down, 230, 165));
+    CHECK(touch(InputKind::touch_up, 230, 165));
     CHECK(!radio);
     frames(1);
     CHECK(image(core, output / "settings-radio-off.ppm"));
-    CHECK(touch(InputKind::touch_down, 234, 107));
-    CHECK(touch(InputKind::touch_up, 234, 107));
+    CHECK(settingsTap(75));
+    CHECK(touch(InputKind::touch_down, 234, 31));
+    CHECK(touch(InputKind::touch_up, 234, 31));
     frames(1);
     CHECK(text(core).find("+03:15") != std::string::npos);
     CHECK(image(core, output / "settings-all-controls.ppm"));
+    CHECK(settingsBack() && settingsTap(30));
     CHECK(text(core).find("Seconds") != std::string::npos);
-    CHECK(touch(InputKind::touch_down, 230, 177));
-    CHECK(touch(InputKind::touch_up, 230, 177));
+    CHECK(touch(InputKind::touch_down, 230, 115));
+    CHECK(touch(InputKind::touch_up, 230, 115));
     frames(1);
-    CHECK(touch(InputKind::touch_down, 234, 26));
-    CHECK(touch(InputKind::touch_up, 234, 26));
-    CHECK(text(core).find("31.12.2026") != std::string::npos);
-    CHECK(touch(InputKind::touch_down, 234, 26));
-    CHECK(touch(InputKind::touch_up, 234, 26));
+    CHECK(settingsBack() && settingsTap(210) && settingsTap(30));
     frames(1);
     CHECK(text(core).find("Секунды") != std::string::npos);
     CHECK(text(core).find("Тайм-аут экрана") != std::string::npos);
-    CHECK(touch(InputKind::touch_down, 214, 142));
-    CHECK(touch(InputKind::touch_up, 214, 142));
+    CHECK(touch(InputKind::touch_down, 214, 45));
+    CHECK(touch(InputKind::touch_up, 214, 45));
     CHECK(core.screenTimeoutSeconds() == 30 && text(core).find("30 с") != std::string::npos);
     CHECK(image(core, output / "settings-timeout-ru.ppm"));
-    CHECK(touch(InputKind::touch_down, 234, 26));
-    CHECK(touch(InputKind::touch_up, 234, 26));
-    CHECK(text(core).find("31.12.2026") != std::string::npos);
-    CHECK(touch(InputKind::touch_down, 234, 26));
-    CHECK(touch(InputKind::touch_up, 234, 26));
+    CHECK(settingsBack() && settingsTap(210) && settingsTap(30));
     frames(1);
     CHECK(text(core).find("Seconds") != std::string::npos);
     CHECK(touch(InputKind::touch_down, 230, 216));
@@ -847,8 +865,7 @@ int main(int argc, char **argv) {
     }
     CHECK(reduced && seconds && r.done());
     CHECK(image(core, output / "settings-seconds.ppm"));
-    CHECK(touch(InputKind::touch_down, 24, 24));
-    CHECK(touch(InputKind::touch_up, 24, 24));
+    CHECK(settingsBack() && settingsBack());
     const auto still = text(core);
     CHECK(touch(InputKind::touch_down, 268, 120));
     CHECK(touch(InputKind::touch_move, 80, 120));
@@ -1005,7 +1022,7 @@ int main(int argc, char **argv) {
     CHECK(touch(InputKind::touch_move, 230, 132));
     CHECK(touch(InputKind::touch_up, 230, 216));
     frames(1);
-    CHECK(text(core) == original); // A reversed swipe cannot toggle Reduce motion.
+    CHECK(text(core) == original); // A reversed swipe cannot change the language.
     CHECK(touch(InputKind::touch_down, 230, 216));
     CHECK(touch(InputKind::touch_up, 230, 169)); // 47 px.
     CHECK(touch(InputKind::touch_down, 230, 211));
