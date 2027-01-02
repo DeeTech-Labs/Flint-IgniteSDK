@@ -540,6 +540,7 @@ public:
     Error scene(FlintRender::Scene &scene);
     void paint(const FlintRender::Scene &scene, FlintRender::Canvas &canvas);
     // Owner thread, after the display has accepted the complete frame. No scene is retained.
+    bool frameAcknowledgementPending() const;
     void notifyFramePresented(const FlintRender::Scene &scene);
     void notifyFrameFailed();
     // Owner thread, between frames only. True consumes one of at most two startup attempts,

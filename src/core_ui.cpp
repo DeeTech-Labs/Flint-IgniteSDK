@@ -223,9 +223,12 @@ std::string Core::uiText(std::string text, int width) {
     text += "…";
     return text;
 }
+bool Core::frameAcknowledgementPending() const {
+    return showingDetails() && !details_.factory && details_.presentedAt == UINT64_MAX;
+}
 void Core::notifyFramePresented(const FlintRender::Scene &scene) {
     checkDetails();
-    if (showingDetails() && details_.presentedAt == UINT64_MAX && scene.valid &&
+    if (frameAcknowledgementPending() && scene.valid &&
         scene.resourceRevision == detailsFrame_ && scene.width == 280 && scene.height == 240 &&
         scene.count)
         details_.presentedAt = platform_.monotonic();
@@ -238,7 +241,6 @@ void Core::notifyFrameFailed() {
     pendingUiAction_.clear();
     pendingUiValue_.clear();
     runtime_.cancelTouches();
-    operationDirty_ = true;
 }
 bool Core::showingDetails() const {
     return presentation_ && presentation_->manifest().id == "system.launcher";

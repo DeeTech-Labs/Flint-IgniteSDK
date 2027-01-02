@@ -538,16 +538,30 @@ int main(int argc, char **argv) {
     };
     const auto store = std::filesystem::path(argv[1]);
     const auto ref = store / "sample.notes.ref";
-    CHECK(capture("-request.ppm") == 0);
+    CHECK(core.frameAcknowledgementPending());
+    core.notifyFrameFailed();
+    CHECK(!core.frameAcknowledgementPending() && core.nextWake() == now);
+    core.tick();
+    CHECK(input(InputKind::touch_down, 0, 100, y));
+    core.notifyFrameFailed();
+    core.tick(); // Deliver the cancellation to the launcher once.
+    for (int i = 0; i < 3; ++i) {
+        core.notifyFrameFailed();
+        CHECK(!core.frameAcknowledgementPending() && core.nextWake() > now);
+    }
+    CHECK(hold(y) == 0 && core.frameAcknowledgementPending());
+    CHECK(capture("-request.ppm") == 0 && !core.frameAcknowledgementPending());
     const auto requestScene = after;
     CHECK(tap(202));
     CHECK(core.scene(after) == Error::ok && text().find("Удалить пакет?") != std::string::npos);
     core.paint(after, canvas);
     CHECK(tap(150) && std::filesystem::exists(ref)); // Painting alone cannot authorize removal.
     core.notifyFramePresented(requestScene);
+    CHECK(core.frameAcknowledgementPending());
     CHECK(tap(150) && std::filesystem::exists(ref));
     const auto oldConfirmation = after;
     CHECK(capture("-confirm.ppm") == 0);
+    CHECK(!core.frameAcknowledgementPending());
     CHECK(tap(202)); // Repeating the original tap cancels.
     CHECK(core.scene(after) == Error::ok && text().find("Издатель") != std::string::npos);
     CHECK(capture("-cancel.ppm") == 0);
