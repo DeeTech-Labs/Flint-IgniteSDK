@@ -36,6 +36,9 @@ void countdown(Rig &r, bool ru) {
     r.tap(209, 197);
     r.tap(30, 28);
     r.launch("system.settings");
+    // Quiet apps must not silence a system signal or mute the hardware.
+    r.setting("power_profile", "night");
+    CHECK(!r.muted);
     const auto generation = r.core->runtime().generation();
     r.tick(37444);
     CHECK(r.core->nextWake() == r.at + 1 && !r.core->alarmRinging());

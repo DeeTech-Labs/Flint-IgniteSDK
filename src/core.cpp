@@ -368,6 +368,9 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
                 return Error::not_supported;
             if (first < 100 || first > 10000 || !second || second > 5000)
                 return Error::invalid_argument;
+            if (powerPolicy().quietApps ||
+                (settings_.contains("audio_muted") && settings_.at("audio_muted") == "1"))
+                return Error::source_unavailable;
             return platform_.beep(first, second);
         }
         if (!platform_.brightness_apply)

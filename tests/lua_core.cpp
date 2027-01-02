@@ -1,4 +1,5 @@
 #include <cstdlib>
+#include <filesystem>
 #include <flint/core.h>
 #include <iostream>
 using namespace flint;
@@ -10,11 +11,29 @@ using namespace flint;
         }                                                                                          \
     } while (false)
 int main(int argc, char **argv) {
-    CHECK(argc == 6);
+    CHECK(argc == 7);
     uint64_t now = 1000;
     Platform platform;
     platform.build_id = "lua-test";
     platform.monotonic = [&] { return now; };
+    platform.capabilities |= CapBackground;
+    platform.background.maxServices = 1;
+    platform.background.memoryBytes = 256 * 1024;
+    platform.microseconds = [&] { return now * 1000; };
+    unsigned appTones = 0, workerTones = 0, muteCalls = 0;
+    platform.beep = [&](unsigned hz, unsigned ms) {
+        // Deliberately accept tones even when muted. Core must gate both callers.
+        CHECK(ms == 100 && (hz == 800 || hz == 900));
+        if (hz == 800)
+            ++appTones;
+        else
+            ++workerTones;
+        return Error::ok;
+    };
+    platform.mute_apply = [&](bool) {
+        ++muteCalls;
+        return Error::ok;
+    };
     Core core(argv[1], argv[2], platform);
     CHECK(core.begin() == Error::ok);
     Session session{true, true, 1};
@@ -63,6 +82,74 @@ int main(int argc, char **argv) {
     now += 66;
     CHECK(!core.tick());
     CHECK(core.runtime().state() == State::active);
+    const auto send = [&](Method method, const Writer &data) {
+        const auto frame = core.handle({method, 1, false, data.data}, session);
+        CHECK(Reader{frame.payload}.n(2) == uint16_t(Error::ok));
+    };
+    const auto setting = [&](const char *key, const char *value) {
+        Writer data;
+        data.text(key);
+        data.text(value);
+        send(Method::settings_set, data);
+    };
+    std::filesystem::copy_file(argv[6], core.packages().staging());
+    std::string id;
+    CHECK(core.packages().commit(core.packages().staging(), id) == Error::ok);
+    for (const char *permission : {"app.background.execute", "audio.background"}) {
+        Writer grant;
+        grant.text(id);
+        grant.text(permission);
+        grant.text("");
+        grant.n(1, 1);
+        send(Method::permission_set, grant);
+    }
+    CHECK(core.launch(id, "main") == Error::ok);
+    const auto app = [&](unsigned elapsed, Error expected) {
+        CHECK(core.runtime().update(elapsed, false) == Error::ok);
+        CHECK(core.scene(after) == Error::ok);
+        const std::string result(reinterpret_cast<const char *>(after.data), after.used);
+        CHECK(result == std::to_string(unsigned(expected)));
+    };
+    const auto worker = [&] {
+        Writer start;
+        start.n(0, 1);
+        start.text(id);
+        start.text("worker");
+        send(Method::service_control, start);
+        now += 100;
+        core.tick();
+        Writer stop;
+        stop.n(1, 1);
+        stop.text(id);
+        stop.text("worker");
+        send(Method::service_control, stop);
+    };
+    const auto checkSound = [&](bool allowed) {
+        const auto apps = appTones, workers = workerTones;
+        app(1, allowed ? Error::ok : Error::source_unavailable);
+        worker();
+        CHECK(appTones == apps + unsigned(allowed));
+        CHECK(workerTones == workers + unsigned(allowed));
+    };
+    const auto initialMuteCalls = muteCalls;
+    checkSound(true);
+    setting("power_profile", "night");
+    checkSound(false);
+    app(2, Error::invalid_argument);
+    setting("power_profile", "watch_only");
+    checkSound(false);
+    setting("power_profile", "economy");
+    checkSound(true);
+    CHECK(muteCalls == initialMuteCalls);
+    setting("audio_muted", "1");
+    checkSound(false);
+    setting("power_profile", "night");
+    setting("audio_muted", "0");
+    checkSound(false);
+    setting("power_profile", "balanced");
+    checkSound(true);
+    CHECK(muteCalls == initialMuteCalls + 2);
+
     std::cout << "Lua scheduler, suspend, input permission and factory recovery: "
                  "passed\n";
 }
