@@ -66,6 +66,25 @@ subject to service model minimum (default 100 ms). `ignite.timer(id,delay_ms,rep
 -> error`: IDs 1..8, delay 0 cancels, otherwise up to 86400000 and model minimum. Reusing
 an ID replaces that instance's timer. Both require `time.timer.create`.
 
+### Time change events
+
+A successful `time_source` read, including during load, subscribes this UI instance
+to `event('time_changed', 0)`. Repeated reads keep one subscription. Core queues the
+event when it accepts a Companion `time_set`, obtains its first valid RTC reading or
+successfully changes `utc_offset`, `hour_format`, `date_format` or `week_start`.
+Saving an unchanged preference, a rejected request and the later RTC write result
+do not trigger an event.
+
+Changes before dispatch produce one callback. Read the latest values in the handler.
+Core runs it after input and before the timers and scheduled `update`, within the
+same tick budget. It works with `ignite.schedule(0)`, preserves existing deadlines
+and grants no user interaction privileges. Regular passage of time still requires
+your own refresh schedule.
+
+Suspending or stopping the component clears its subscription and any pending notification.
+Read `time_source` again on `resume` to refresh and subscribe. Background services and
+the isolated watch face chooser preview receive no such events.
+
 ## UI and private storage
 
 | Call | Result | Requirements/limits |
