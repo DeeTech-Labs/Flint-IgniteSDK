@@ -278,17 +278,24 @@ int main(int argc, char **argv) {
         text(core).find("Action failed") != std::string::npos);
     CHECK(fs::remove(block));
     // A Companion write wins even if the old tap has already been released before tick.
-    for (bool released : {false, true}) {
-        input(core, InputKind::touch_down, 120, 78);
-        if (released)
-            input(core, InputKind::touch_up, 120, 78);
-        profile("performance");
-        if (!released)
-            input(core, InputKind::touch_up, 120, 78);
-        core.tick();
-        CHECK(settings(core).at("power_profile") == "performance");
-        CHECK(text(core).find("Performance") != std::string::npos);
-        profile("balanced");
+    static constexpr struct {
+        const char *initial, *requested, *title;
+    } profileCases[] = {{"balanced", "performance", "Performance"},
+        {"balanced", "balanced", "Balanced"}, {"economy", "economy", "Economy"}};
+    for (const auto &[initial, requested, title] : profileCases) {
+        for (bool released : {false, true}) {
+            // Reasserting the current profile must also cancel a conflicting local tap.
+            profile(initial);
+            input(core, InputKind::touch_down, 120, 78);
+            if (released)
+                input(core, InputKind::touch_up, 120, 78);
+            profile(requested);
+            if (!released)
+                input(core, InputKind::touch_up, 120, 78);
+            core.tick();
+            CHECK(settings(core).at("power_profile") == requested);
+            CHECK(text(core).find(title) != std::string::npos);
+        }
     }
     profile("night");
     tap(core, 12, 56);
