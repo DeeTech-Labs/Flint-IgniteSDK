@@ -157,14 +157,14 @@ def watchface_project(app_id, publisher):
     }
 
 
-def simulation_options(command, cli, press_every):
+def simulation_options(command, cli):
     command.add_argument("package", type=Path)
     command.add_argument("--component", help="app or watchface component ID")
     command.add_argument("--time", metavar="HH:MM[:SS]", help="initial local time on 2025-01-01")
     command.add_argument("--locale", choices=("en", "ru"), help="select a system locale")
     command.add_argument("--frames", type=int, default=120)
-    command.add_argument("--press-every", type=int, default=press_every,
-                         help="Lua press interval in frames (0 disables)")
+    command.add_argument("--press-every", type=int, default=0,
+                         help="press interval for Lua with input.focused (default 0, disabled)")
     command.add_argument("--runner", type=Path, default=cli.with_name(
         "ignite-run.exe" if os.name == "nt" else "ignite-run"))
 
@@ -213,13 +213,13 @@ def main(argv=None):
         "inspect", help="show package contents and check declared budgets",
         description="Validate a package, list its sections and fail if any inclusive limit is exceeded."))
     run = commands.add_parser("run", help="preview a declarative or Lua app or watchface as PPM")
-    simulation_options(run, cli, press_every=24)
+    simulation_options(run, cli)
     run.add_argument("--image", type=Path, required=True)
     run.add_argument("--scenario", type=Path, help="replay bounded JSON steps through Core")
     run.add_argument("--storage", type=Path, help="parent directory for persistent simulator state (.ignite-simulator)")
     run.add_argument("--factory", type=Path, help="factory packages for recovery scenarios")
     profile = commands.add_parser("profile", help="measure UI rendering in the Core simulator")
-    simulation_options(profile, cli, press_every=0)
+    simulation_options(profile, cli)
     profile.add_argument("--host-timings", action="store_true", help="include variable host times")
     diff = commands.add_parser("profile-diff", help="compare two saved UI profiles (after - before)")
     diff.add_argument("before", type=Path)

@@ -424,8 +424,8 @@ int main(int argc, char **argv) {
         return 1;
     }
     const bool declarative = foreground && !foreground->logicSection;
-    if (profile && declarative && interval) {
-        std::cerr << "Profiling with presses requires a Lua component\n";
+    if (!scenario && declarative && interval) {
+        std::cerr << "--press-every requires a Lua component with input.focused\n";
         return 2;
     }
     if (declarative && !options.localSeconds)
@@ -782,8 +782,8 @@ int main(int argc, char **argv) {
             if (core->runtime().scripted() && interval && i % interval == 0 &&
                 core->postInput({flint::InputKind::press, 1, core->runtime().generation()}) !=
                     flint::Error::ok) {
-                if (profile)
-                    std::cerr << "Press rejected at frame " << i << " (check input.focused)\n";
+                std::cerr << "Press rejected at frame " << i
+                          << " (check input.focused on the selected component or use --press-every 0)\n";
                 return 1;
             }
             now += stepMs;

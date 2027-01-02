@@ -61,6 +61,35 @@ class SDKTests(unittest.TestCase):
         self.assertEqual(report["pixel_hash"], digest)
         return report, pixels
 
+    @unittest.skipIf(WITHOUT_LUA, "requires Lua")
+    def test_passive_preview_and_explicit_presses(self):
+        options = ("--locale", "ru", "--time", "10:09:32", "--frames", "1")
+        for name in ("face-classic", "face-orbit", "counter"):
+            with self.subTest(example=name):
+                source = ROOT / "examples" / name / "project.json"
+                self.output.write_bytes(compile_project(json.loads(source.read_text(encoding="utf-8")),
+                                                        source.parent))
+                passive = self.preview(*options, "--press-every", "0")
+                self.assertEqual(self.preview(*options)[0], passive[0])
+                if name == "counter":
+                    self.assertNotEqual(self.preview(*options, "--press-every", "24")[0]["pixel_hash"],
+                                        passive[0]["pixel_hash"])
+                else:
+                    image = self.root / "preview.ppm"
+                    result = self.cli("run", self.output, "--runner", RUNNER, "--image", image,
+                                      *options, "--press-every", "1", success=False)
+                    self.assertIn("input.focused", result.stderr)
+                    self.assertIn("frame 0", result.stderr)
+                    self.assertEqual(image.read_bytes(), b"P6\n280 240\n255\n" + passive[1])
+
+    def test_declarative_preview_rejects_explicit_presses(self):
+        self.compile()
+        image = self.root / "preview.ppm"
+        result = self.cli("run", self.output, "--runner", RUNNER, "--image", image,
+                          "--press-every", "1", success=False)
+        self.assertIn("requires a Lua component", result.stderr)
+        self.assertFalse(image.exists())
+
     def test_init_build_check_run(self):
         directory = self.root / "new project"
         self.cli("init", directory, "--id", "demo.clock", "--publisher", "demo")
