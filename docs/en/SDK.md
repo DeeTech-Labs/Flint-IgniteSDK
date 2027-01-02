@@ -35,12 +35,12 @@ build/docs-installed/bin/ignite check build/my-clock.ignit
 build/docs-installed/bin/ignite run build/my-clock.ignit --time 12:34 --locale en --image build/my-clock.ppm
 ```
 
-The installed SDK includes 20 example projects in `share/FlintIgniteSDK/examples/`.
+The installed SDK includes 24 example projects in `share/FlintIgniteSDK/examples/`.
 The number of ready-to-run `sample.ignit` files depends on Lua support.
 
 - **All builds** include nine packages for [Hello World](HELLO-WORLD.md) and eight [declarative watchfaces](WATCHFACES.md).
 - **Lua builds** include 18 packages in total. The extra nine cover Classic, Orbit and seven apps — [Ignite Steps](MULTI-SCREEN.md), [Calculator](CALCULATOR.md), [Calendar](CALENDAR.md), [Stopwatch](STOPWATCH.md), [Timer](TIMER.md), [World Clock](WORLD-CLOCK.md) and [Device Info](DEVICE-INFO.md).
-- `text-layout` and `thermometer-service` ship as source projects in both builds.
+- [Six examples](VISUAL-EXAMPLES.md) ship as source projects in both builds. These are Counter, Icons, Text Layout, Sensors, Thermometer Service and PC Monitor.
 
 Run `ignite doctor` to check a local installation. From a source checkout, specify the directory containing the built tools.
 

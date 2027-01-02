@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Make the Sensors example readable on Spark. Version 2 shows the last successful temperature in °C, including cached readings on button presses. It keeps the value across errors and displays the status code and dropped notifications separately.
 - Prevent `ignite storage` from reporting unchanged Windows files as modified when Python returns different creation and metadata change times for the path and open handle.
 - Keep taps and holds next to the Apps scroll indicator consistent when moves arrive together. Entering the visible track still cancels selection. Update Core and Launcher v9 together.
 - Show the complete package ID before removal, even when two IDs differ only in the middle. Keep both ends of long IDs visible in Apps details and results. Repeating a tap anywhere on the original removal button now cancels.
@@ -91,6 +92,8 @@ The format follows Keep a Changelog.
 - Keep revocation denied in RAM if durable persistence fails, suppress pending readings after revoke, and distinguish saved output policy from failed hardware acknowledgement.
 
 ### Added
+- Include Sensors and PC Monitor sources in the installed SDK and add [verified previews](docs/en/VISUAL-EXAMPLES.md) for Sensors, Thermometer Service and PC Monitor.
+- Ship Counter and Icons sources with the SDK and add [illustrated guides](docs/en/VISUAL-EXAMPLES.md) for Counter, Icons and Text Layout. Installation tests compare the rendered frames with the guide images.
 - Use `ignite storage` to count logical bytes by package in offline factory and user directories. The report separates active and rollback objects, data, incoming transfers and unassigned files without launching apps or recovering storage. An incomplete factory scan marks uncertain user package priority as `priority_unknown`.
 - Start with [Hello World](docs/en/HELLO-WORLD.md), a static Spark app included in SDK installations with or without Lua.
 - Add [Ignite Steps](docs/en/MULTI-SCREEN.md), a bilingual Lua example with list and detail screens, touch cancellation and a runnable navigation scenario.
