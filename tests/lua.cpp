@@ -1,3 +1,4 @@
+#include <clocale>
 #include <cstdlib>
 #include <flint/lua_app.h>
 #include <iostream>
@@ -120,7 +121,7 @@ int main() {
              "'\\xf0\\x80\\x80\\x80',1", "'\\xed\\xa0\\x80',1", "'\\xf4\\x90\\x80\\x80',1",
              "'\\xf5\\x80\\x80\\x80',1", "'\\xf0\\x90\\x80',1", "'\\xe0\\xa0x',1"})
         CHECK(read(args) == Error::invalid_argument);
-    CHECK(app.load(R"(
+    constexpr auto boundaries = R"(
         local next = ignite.utf8_next
         local s = '\0\xC2\x80\xE0\xA0\x80\xF4\x8F\xBF\xBF'
         local p = 1
@@ -132,8 +133,13 @@ int main() {
         if string or utf8 or next('',1) ~= nil or next(s,p) ~= nil or
            next('a\x80',1) ~= 'a' or next('\x80b',2) ~= 'b' then return false end
         return {update=function() end}
-    )",
-              memory, 4096, scene, cursor) == Error::ok);
+    )";
+    CHECK(app.load(boundaries, memory, 4096, scene, cursor) == Error::ok);
+    // Repeat using the host character locale when available.
+    if (std::setlocale(LC_CTYPE, "")) {
+        CHECK(app.load(boundaries, memory, 4096, scene, cursor) == Error::ok);
+        std::setlocale(LC_CTYPE, "C");
+    }
     for (auto kind : {FlintRender::CatalogIcon, FlintRender::ResourceImage}) {
         scene.ops[1].kind = kind;
         scene.ops[1].w = scene.ops[1].h = 48;
