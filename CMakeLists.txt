@@ -367,12 +367,12 @@ set(_spark_faces face-dashboard face-dusk face-ember face-essential
 set(_spark_scripted_faces face-classic face-orbit)
 set(_spark_apps calculator calendar stopwatch timer world-clock device-info)
 set(_spark_examples "${CMAKE_INSTALL_DATADIR}/FlintIgniteSDK/examples")
-foreach(_example IN LISTS _spark_faces _spark_scripted_faces _spark_apps)
+foreach(_example IN LISTS _spark_faces _spark_scripted_faces _spark_apps ITEMS hello-world)
     install(DIRECTORY "examples/${_example}" DESTINATION "${_spark_examples}"
         FILES_MATCHING PATTERN "project.json" PATTERN "scenario.json" PATTERN "*.lua"
         PATTERN "*.png" PATTERN "Lato-Calculator.ttf" PATTERN "Lato-Calendar.ttf"
         PATTERN "Lato-LICENSE.txt")
-    if(FLINT_ENABLE_LUA OR _example IN_LIST _spark_faces)
+    if(FLINT_ENABLE_LUA OR _example IN_LIST _spark_faces OR _example STREQUAL "hello-world")
         install(FILES "${FLINT_EXAMPLES_DIR}/${_example}/sample.ignit"
             DESTINATION "${_spark_examples}/${_example}")
     endif()

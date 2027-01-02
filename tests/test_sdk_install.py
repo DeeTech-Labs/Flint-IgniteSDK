@@ -97,7 +97,7 @@ with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
     assert (data / "docs/spark-ui.png").is_file()
     apps = ("calculator", "calendar", "stopwatch", "timer", "world-clock", "device-info")
     for language in ("en", "ru"):
-        for guide in (*apps, "watchfaces", "ui-layout", "alarms", "system-timer", "system-calendar"):
+        for guide in (*apps, "hello-world", "watchfaces", "ui-layout", "alarms", "system-timer", "system-calendar"):
             page = data / "docs" / language / (guide.upper() + ".md")
             for link in re.findall(r"\]\(([^)]+)\)", page.read_text(encoding="utf-8")):
                 assert (page.parent / link).is_file(), (page, link)
@@ -107,7 +107,7 @@ with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
 
     faces = sorted(examples.glob("face-*/project.json"))
     assert len(faces) == 10
-    for source in [*faces, *(examples / name / "project.json" for name in apps)]:
+    for source in [*faces, *(examples / name / "project.json" for name in (*apps, "hello-world"))]:
         name = source.parent.name
         package = root / (name + ".ignit")
         sample = source.parent / "sample.ignit"
@@ -120,6 +120,11 @@ with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
             # The compiler still works when the installed validator rejects Lua.
             run(sys.executable, sdk.resolve().parent / "compile_ignite.py", source, package)
         assert package.read_bytes() == (EXAMPLES_DIR / name / "sample.ignit").read_bytes(), name
+        if name == "hello-world":
+            result = json.loads(installed("run", sample, "--image", image))
+            assert result["lua_peak_bytes"] == 0
+            assert result["pixel_hash"] == 100830582
+            assert image.read_bytes().startswith(b"P6\n280 240\n255\n")
         if name not in apps:
             continue
         scenario = source.parent / "scenario.json"
