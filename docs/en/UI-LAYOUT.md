@@ -211,15 +211,18 @@ other settings.
 | Start of week | Monday (default), Sunday |
 
 The Date row shows an example of the selected format. At the bottom,
-Last sync shows the date of the last successful Companion sync using that format
-and the current UTC offset. A dash means the date is unknown. Adjust the UTC
-offset in the first row. To show seconds, open Display.
+Last sync shows the date of the last confirmed Companion sync in the selected
+format. Changing the UTC offset can change the displayed calendar date even
+though the sync instant stays the same. A dash means the date is unknown.
+Adjust the UTC offset in the first row. To show seconds, open Display.
 
 ![The Formats screen with a 12-hour clock and a Sunday week start](formats.png)
 
 When the watch starts from a saved time checkpoint, the built-in face shows
-“Time approximate” until the next successful time sync. If the time is unknown,
-the watch prompts you to set it in Flare.
+“Time approximate”. The warning clears as soon as Core accepts a new UTC time
+set manually or through Companion, even without confirmation from the
+real-time clock (RTC). If the time is unknown, the watch prompts you to set
+it in Flare.
 
 ![Approximate time with seconds and AM](clock-approximate.png)
 
@@ -235,16 +238,17 @@ If the clock is unset, the editor starts with a draft of 1 January 2026,
 ![Minute selected](manual-time.png)
 ![Reviewing the local date and time before saving](manual-confirm.png)
 
-Tap **Next** to review. Seconds will start at 00. The UTC offset and the date
-of the last confirmed Companion sync stay unchanged. Tap **Set time** to save.
+Tap **Next** to review. Seconds will start at 00. A manual adjustment keeps
+the UTC offset and Companion sync history intact. Tap **Set time** to save.
 Tap **Edit** or swipe right to return to the draft. **Cancel** on either screen
 or a right swipe from the editor discards the draft. Losing focus before
 confirmation also discards it.
 
 If saving fails before the change takes effect, edit the draft or retry.
 Retry is unavailable while writing to the real-time clock (RTC).
-“System time only” and “RTC write failed” mean that the system time has
-changed but the RTC could not be updated. **Done** dismisses the message.
+“Time set” and “RTC unconfirmed” mean the system time has changed. The RTC
+may also have accepted the new time even if verification failed or timed out.
+Tap **Done** and check the time after the next restart.
 
 ### Navigation
 

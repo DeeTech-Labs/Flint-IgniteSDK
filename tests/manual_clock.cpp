@@ -337,14 +337,15 @@ void rtcLimit(Rig &r) {
     r.frame("01.01.2100");
     r.frame("03:00:00   UTC+03:00");
     apply(r);
-    r.frame("System time only");
-    r.frame("RTC write failed", "rtc-limit");
+    r.frame("Time set");
+    r.frame("RTC unconfirmed", "rtc-limit");
     r.tap(140, 140);
     CHECK(writes == 1 && r.core->now() == 4102444800ULL);
     history(r, 0, "manual");
 }
 
-void rtc(Rig &r, int outcome) {
+void rtc(Rig &r, int outcome, bool ru) {
+    const std::string prefix = ru ? "ru-" : "en-";
     unsigned writes = 0;
     bool complete = false;
     Platform p;
@@ -359,31 +360,47 @@ void rtc(Rig &r, int outcome) {
         return outcome == 2 ? Error::io_error : Error::ok;
     };
     r.boot(Monday, true, true, p);
+    if (ru)
+        r.russian();
     open(r);
     r.tap(225, 140);
     r.tap(195, 200);
     apply(r);
     CHECK(r.core->now() == Monday + 60 && writes == 1);
     if (outcome != 1) {
-        r.frame("Writing to RTC…", "waiting");
+        const auto waiting = ru ? "Запись в RTC…" : "Writing to RTC…";
+        r.frame(waiting, prefix + "waiting");
         r.tick();
         if (outcome != 2) {
             CHECK(r.core->nextWake() == r.at + 50);
             r.tap(140, 140);
-            if (outcome == 3)
-                r.tick(5000);
-            else {
+            if (outcome == 3) {
+                r.tick(4999);
+                r.frame(waiting);
+                r.tick(1);
+            } else {
                 complete = true;
                 r.tick(50);
             }
         }
     }
     if (outcome != 0) {
-        r.frame("RTC write failed", "partial");
+        // Neither an error reading back the RTC nor a timeout proves it stayed unchanged.
+        const char *const names[]{"", "refused", "readback", "timeout"};
+        r.frame(ru ? "Время задано" : "Time set");
+        r.frame(ru ? "RTC не подтверждён" : "RTC unconfirmed", prefix + names[outcome]);
+        r.frame(ru ? "Готово" : "Done");
+        FlintRender::Scene scene;
+        CHECK(r.core->scene(scene) == Error::ok && scene.valid && scene.count == 6);
+        for (int i : {1, 2}) {
+            const auto &op = scene.ops[i];
+            CHECK(op.kind == FlintRender::Text && op.x == 140);
+            CHECK(FlintRender::textWidth(op.font, scene.data + op.offset, op.length) <= 240);
+        }
         CHECK(!r.core->frameAcknowledgementPending());
         r.tap(140, 140);
     }
-    r.frame("Set manually");
+    r.frame(ru ? "Задать вручную" : "Set manually");
     r.tick();
     history(r, 0, "manual");
     CHECK(writes == 1 && r.core->nextWake() > r.at);
@@ -412,9 +429,11 @@ int main(int argc, char **argv) {
         auto r = device("interrupt-" + std::to_string(i));
         interrupt(r, i);
     }
-    for (int i = 0; i < 4; ++i) {
-        auto r = device("rtc-" + std::to_string(i));
-        rtc(r, i);
+    for (bool ru : {false, true}) {
+        for (int i = 0; i < 4; ++i) {
+            auto r = device((ru ? "ru-rtc-" : "en-rtc-") + std::to_string(i));
+            rtc(r, i, ru);
+        }
     }
     {
         Rig copy{root / "copy", root / "limited", out};
