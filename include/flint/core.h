@@ -65,6 +65,8 @@ struct Platform {
     bool rtc_wakes_core{};
     // Optional cached GAP snapshot. Never wait for hardware or identify a Companion client.
     std::function<BleLinkState()> ble_link_state;
+    // Local boot policy for this Core lifetime only. Never persisted by the SDK.
+    bool safe_mode{};
 };
 struct Session {
     bool authenticated{}, compatible{};
