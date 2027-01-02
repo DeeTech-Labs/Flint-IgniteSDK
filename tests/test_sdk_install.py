@@ -94,6 +94,12 @@ with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
     assert ("calendar.ignit" in expected) == with_lua
     assert {"clock.ignit", "watchfaces.ignit", "status.ignit"} <= expected
     assert {p.name for p in (data / "factory").glob("*.ignit")} == expected
+    storage = json.loads(subprocess.check_output(
+        [sys.executable, "-B", "-S", sdk, "storage", "--factory", data / "factory", "--json"],
+        cwd=root, env=env))
+    assert storage["complete"] and len(storage["packages"]) == len(expected)
+    assert storage["roots"]["factory"]["total"] == sum(
+        (data / "factory" / name).stat().st_size for name in expected)
     for name in expected:
         assert (data / "factory" / name).read_bytes() == (FACTORY_DIR / name).read_bytes()
     examples = data / "examples"
