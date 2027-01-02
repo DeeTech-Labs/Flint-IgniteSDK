@@ -590,6 +590,61 @@
                     "color": "theme.text"
                 },
                 {
+                    "kind": "text",
+                    "x": 10,
+                    "y": 3,
+                    "w": 260,
+                    "h": 21,
+                    "center": true,
+                    "overflow": "wrap",
+                    "text": "${details.ask}",
+                    "color": "theme.text"
+                },
+                {
+                    "kind": "text",
+                    "x": 10,
+                    "y": 45,
+                    "w": 260,
+                    "h": 21,
+                    "center": true,
+                    "overflow": "wrap",
+                    "text": "${details.id1}",
+                    "color": "theme.accent"
+                },
+                {
+                    "kind": "text",
+                    "x": 10,
+                    "y": 35,
+                    "w": 260,
+                    "h": 42,
+                    "center": true,
+                    "overflow": "wrap",
+                    "text": "${details.id2}",
+                    "color": "theme.accent"
+                },
+                {
+                    "kind": "text",
+                    "x": 10,
+                    "y": 24,
+                    "w": 260,
+                    "h": 84,
+                    "center": true,
+                    "overflow": "wrap",
+                    "text": "${details.id34}",
+                    "color": "theme.accent"
+                },
+                {
+                    "kind": "text",
+                    "x": 10,
+                    "y": 87,
+                    "w": 260,
+                    "h": 42,
+                    "center": true,
+                    "overflow": "wrap",
+                    "text": "${details.loss}",
+                    "color": "theme.text"
+                },
+                {
                     "kind": "rounded",
                     "x": 14,
                     "y": 132,

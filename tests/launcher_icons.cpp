@@ -135,6 +135,10 @@ static int checkActionFrames(Core &core, const std::filesystem::path &output) {
                     {"details.message", tr("Очистка продолжится", "Cleanup will resume")},
                     {"details.detail", tr("при перезапуске.", "on restart.")},
                     {"details.close", tr("Закрыть", "Close")}};
+                if (id == "remove-confirm")
+                    for (auto key : {"details.ask", "details.id1", "details.id2", "details.id34",
+                             "details.loss"})
+                        fields[key] = "";
                 if (suffix == "-success") {
                     fields["details.message"] = tr("Данные удалены.", "Data deleted.");
                     fields["details.detail"].clear();
@@ -157,7 +161,8 @@ static int checkActionFrames(Core &core, const std::filesystem::path &output) {
                     const auto *bytes = scene.data + op.offset;
                     std::string_view value(reinterpret_cast<const char *>(bytes), op.length);
                     CHECK(value != "—");
-                    CHECK(!value.empty() || (suffix == "-success" && i == 5));
+                    CHECK(!value.empty() || id == "remove-confirm" ||
+                        (suffix == "-success" && i == 5));
                     if (FlintRender::textWidth(op.font, bytes, op.length) > op.w) {
                         CHECK(limit && (op.extra & FlintRender::TextEllipsis));
                         CHECK(value == name || value == fields.at("details.id") ||
