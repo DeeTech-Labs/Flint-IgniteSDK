@@ -81,6 +81,16 @@ static int motionProfiles(const std::filesystem::path &root, const std::string &
              Motion{"watch_only", false, 0, 0, 0}, Motion{"night", false, 0, 0, 0},
              Motion{"performance", true, 0, 0, 0}, Motion{"performance", false, 20, 16, 16}}) {
         CHECK(set("power_profile", mode.profile) && set("reduce_motion", mode.reduce ? "1" : "0"));
+        if (std::string_view(mode.profile) == "watch_only") {
+            CHECK(core.reducedMotion());
+            CHECK(core.launch("system.boot", "main") == Error::permission_denied);
+            CHECK(touch(InputKind::touch_down, 268, 120));
+            CHECK(touch(InputKind::touch_move, 80, 120));
+            CHECK(touch(InputKind::touch_up, 80, 120));
+            CHECK(core.runtime().manifest().id == "system.clock");
+            CHECK(core.runtime().nextWake() == UINT64_MAX);
+            continue;
+        }
         CHECK(core.launch("system.boot", "main") == Error::ok);
         CHECK(core.runtime().nextWake() == (mode.boot ? now + mode.boot : UINT64_MAX));
         const auto mark = position(core, 6, 45);
