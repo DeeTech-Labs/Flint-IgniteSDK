@@ -1,8 +1,8 @@
-# Три примера для Spark
+# Шесть примеров для Spark
 
 [Оглавление](README.md) · [English](../en/VISUAL-EXAMPLES.md) · [SDK](SDK.md)
 
-Скопируйте каталоги [counter](../../examples/counter/project.json), [icons](../../examples/icons/project.json) и [text-layout](../../examples/text-layout/project.json) из `<prefix>/share/FlintIgniteSDK/examples/` в одну рабочую папку. Сохраните все файлы, включая PNG и сценарии. Откройте терминал в этой папке. Добавьте `<prefix>/bin` в PATH или замените `ignite` на `python "C:\SDK\bin\ignite"` в PowerShell, указав свой путь.
+Скопируйте нужные каталоги примеров из `<prefix>/share/FlintIgniteSDK/examples/` в одну рабочую папку. Сохраните все файлы, включая PNG и сценарии. Откройте терминал в этой папке. Добавьте `<prefix>/bin` в PATH или замените `ignite` на `python "C:\SDK\bin\ignite"` в PowerShell, указав свой путь.
 
 ## Icons
 
@@ -36,5 +36,38 @@ ignite run text-layout.ignit --scenario text-layout/scenario.json --image text-l
 ```
 
 ![Перенос текста и многоточие](../en/text-layout.png)
+
+## Sensors
+
+Для [Sensors](../../examples/sensors/project.json) нужна сборка с Lua. Сначала приложение показывает `unavailable`. [Сценарий](../../examples/sensors/scenario.json) разрешает чтение температуры и проверяет значение 23.5 °C от симулятора. После отзыва разрешения нажатие запрашивает новое измерение. На экране остаётся последнее показание. `Error: 5` означает отказ в доступе, а `Drops: 0` показывает, что уведомления не терялись.
+
+```sh
+ignite build sensors/project.json sensors.ignit
+ignite run sensors.ignit --component main --scenario sensors/scenario.json --image sensors.ppm
+```
+
+![Температура и код ошибки после отзыва разрешения](../en/sensors.png)
+
+## Thermometer Service
+
+В сборке с Lua запустите [приложение](../../examples/thermometer-service/main.lua) с [сценарием](../../examples/thermometer-service/scenario.json). Компонент `main` показывает общие данные пакета. Фоновая служба [worker](../../examples/thermometer-service/service.lua) получает температуру и влажность, записывает их в общее состояние и продолжает работу при приостановке приложения. Сценарий проверяет отказ в запуске без разрешения, выдаёт разрешения и запускает службу. После отзыва доступа к температуре экран сохраняет последние значения 23.5 °C и 45 % со статусом `permission denied`. В конце служба остановлена.
+
+```sh
+ignite build thermometer-service/project.json thermometer-service.ignit
+ignite run thermometer-service.ignit --component main --scenario thermometer-service/scenario.json --image thermometer-service.ppm
+```
+
+![Последние показания и отказ в доступе](../en/thermometer-service.png)
+
+## PC Monitor
+
+[Проект](../../examples/pc-monitor/project.json) работает без Lua. В автономном симуляторе нет данных Companion, поэтому под заголовком отображается прочерк. Команды используют только локальный рендерер. Для передачи показателей CPU и RAM нужны отдельные разрешения, описанные в [руководстве PC Monitor](PC-MONITOR.md).
+
+```sh
+ignite build pc-monitor/project.json pc-monitor.ignit
+ignite run pc-monitor.ignit --component main --image pc-monitor.ppm
+```
+
+![PC Monitor без данных Companion](../en/pc-monitor.png)
 
 Откройте файлы PPM в просмотрщике изображений. Каждый запуск сценария использует чистое временное хранилище.

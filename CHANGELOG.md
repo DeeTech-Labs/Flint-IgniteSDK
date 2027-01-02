@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Make the Sensors example readable on Spark. Version 2 shows temperature in °C, the error code and dropped notifications on separate lines.
 - Show the complete package ID before removal, even when two IDs differ only in the middle. Keep both ends of long IDs visible in Apps details and results. Repeating a tap anywhere on the original removal button now cancels.
 - Cancel a queued app details request in the Spark launcher when focus is lost before the next Core tick, even if focus returns in the same batch.
 - Cancel a pending package removal in Apps if the brightness driver fails in the same tick as the confirmation tap.
@@ -88,6 +89,7 @@ The format follows Keep a Changelog.
 - Keep revocation denied in RAM if durable persistence fails, suppress pending readings after revoke, and distinguish saved output policy from failed hardware acknowledgement.
 
 ### Added
+- Include Sensors and PC Monitor sources in the installed SDK and add [verified previews](docs/en/VISUAL-EXAMPLES.md) for Sensors, Thermometer Service and PC Monitor.
 - Ship Counter and Icons sources with the SDK and add [illustrated guides](docs/en/VISUAL-EXAMPLES.md) for Counter, Icons and Text Layout. Installation tests compare the rendered frames with the guide images.
 - Start with [Hello World](docs/en/HELLO-WORLD.md), a static Spark app included in SDK installations with or without Lua.
 - Add [Ignite Steps](docs/en/MULTI-SCREEN.md), a bilingual Lua example with list and detail screens, touch cancellation and a runnable navigation scenario.

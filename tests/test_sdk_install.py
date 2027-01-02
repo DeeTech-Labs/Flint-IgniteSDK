@@ -21,6 +21,25 @@ def run(*args):
     return subprocess.run(list(map(str, args)), check=True, capture_output=True, text=True)
 
 
+def check_sensor_frame(frame, expected_hash):
+    # Recover RGB565 from the PPM and apply the same R5 + 3 px margin as spark_screen.h.
+    words = [(r >> 3) << 11 | (g >> 2) << 5 | (b >> 3) for r, g, b in frame.getdata()]
+    digest = 2166136261
+    for word in words:
+        for byte in (word >> 8, word & 255):
+            digest = ((digest ^ byte) * 16777619) & 0xffffffff
+    assert digest == expected_hash
+    background = words[0]
+    for y in range(43):
+        for x in range(43):
+            if (43 - x) ** 2 + (43 - y) ** 2 > 40 ** 2:
+                for py in (y, 239 - y):
+                    for px in (x, 279 - x):
+                        assert words[py * 280 + px] == background, (px, py)
+    for top, bottom in ((28, 52), (60, 118), (124, 152), (164, 192)):
+        assert any(pixel != background for pixel in words[top * 280:bottom * 280]), top
+
+
 with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
     root = Path(directory)
     prefix = root / "sdk"
@@ -106,7 +125,7 @@ with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
             for link in re.findall(r"\]\(([^)]+)\)", page.read_text(encoding="utf-8")):
                 assert (page.parent / link).is_file(), (page, link)
     # Build from relocated sources and compare the final RGB bytes with the installed guides.
-    for name in ("counter", "icons", "text-layout"):
+    for name in ("counter", "icons", "text-layout", "sensors", "thermometer-service", "pc-monitor"):
         source = examples / name
         package = root / (name + ".ignit")
         scenario = source / "scenario.json"
@@ -116,19 +135,34 @@ with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
             for asset in ("main.png", "mask.png", "light.png", "dark.png"):
                 assert (source / asset).read_bytes() == (ROOT / "examples/icons" / asset).read_bytes()
         assert reference.read_bytes() == (ROOT / "docs/en" / reference.name).read_bytes()
-        options = []
-        if name != "icons":
+        options = ["--component", "main"]
+        if name == "thermometer-service":
+            for script in ("service.lua", "shared.lua"):
+                assert (source / script).is_file()
+        if name not in ("icons", "pc-monitor"):
             assert scenario.is_file() and (source / "main.lua").is_file()
             if not with_lua:
                 continue
-            options = ["--scenario", scenario]
+            options.extend(["--scenario", scenario])
         installed("build", source / "project.json", package)
         assert package.read_bytes() == (EXAMPLES_DIR / name / "sample.ignit").read_bytes()
-        installed("run", package, "--image", image, *options)
+        result = json.loads(installed("run", package, "--image", image, *options))
+        if name in ("sensors", "thermometer-service"):
+            assert result["sensor_simulation"] and result["background_simulation"]
+        if name == "pc-monitor":
+            assert not result["sensor_simulation"] and result["lua_peak_bytes"] == 0
         with Image.open(image) as frame, Image.open(reference) as guide:
             assert guide.format == "PNG" and guide.mode == "RGB"
             assert frame.size == guide.size == (280, 240)
             assert frame.tobytes() == guide.tobytes(), name
+            assert any(lo != hi for lo, hi in frame.getextrema()), f"Blank preview for {name}"
+            if name == "sensors":
+                check_sensor_frame(frame, result["pixel_hash"])
+        if name == "sensors":
+            assert package.read_bytes() == (ROOT / "examples/sensors/sample.ignit").read_bytes()
+            initial = json.loads(installed("run", package, "--frames", "1", "--image", image))
+            with Image.open(image) as frame:
+                check_sensor_frame(frame, initial["pixel_hash"])
 
     for name in ("calculator", "calendar"):
         assert (examples / name / "Lato-LICENSE.txt").read_bytes() == (

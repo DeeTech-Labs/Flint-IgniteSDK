@@ -1,6 +1,18 @@
 {
     "steps": [
         {
+            "op": "expect_text",
+            "text": "Temperature (°C)"
+        },
+        {
+            "op": "expect_text",
+            "text": "unavailable"
+        },
+        {
+            "op": "expect_text",
+            "text": "Drops: 0"
+        },
+        {
             "op": "permission",
             "permission": "sensors.temperature",
             "enabled": true
@@ -15,7 +27,7 @@
         },
         {
             "op": "expect_text",
-            "text": "temperature=23.5"
+            "text": "23.5"
         },
         {
             "op": "permission",
@@ -29,7 +41,7 @@
         },
         {
             "op": "expect_text",
-            "text": "error=5"
+            "text": "Error: 5"
         }
     ]
 }

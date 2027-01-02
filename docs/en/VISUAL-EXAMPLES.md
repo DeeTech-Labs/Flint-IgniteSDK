@@ -1,8 +1,8 @@
-# Three Spark examples
+# Six Spark examples
 
 [Index](INDEX.md) · [Русский](../ru/VISUAL-EXAMPLES.md) · [SDK](SDK.md)
 
-Copy the [counter](../../examples/counter/project.json), [icons](../../examples/icons/project.json) and [text-layout](../../examples/text-layout/project.json) directories from `<prefix>/share/FlintIgniteSDK/examples/` into one writable folder. Keep the PNG assets and scenarios with their projects. Open a terminal in that folder. Add `<prefix>/bin` to PATH or replace `ignite` with `python "C:\SDK\bin\ignite"` in PowerShell, using your installation path.
+Copy the example directories you want to run from `<prefix>/share/FlintIgniteSDK/examples/` into one writable folder. Keep the PNG assets and scenarios with their projects. Open a terminal in that folder. Add `<prefix>/bin` to PATH or replace `ignite` with `python "C:\SDK\bin\ignite"` in PowerShell, using your installation path.
 
 ## Icons
 
@@ -36,5 +36,38 @@ ignite run text-layout.ignit --scenario text-layout/scenario.json --image text-l
 ```
 
 ![Wrapping and ellipsis](text-layout.png)
+
+## Sensors
+
+[Sensors](../../examples/sensors/project.json) requires Lua. The app starts with `unavailable`. The [scenario](../../examples/sensors/scenario.json) grants temperature access and checks the simulated reading of 23.5 °C. After revocation, a button press requests another reading. The last value stays on screen. `Error: 5` means permission denied and `Drops: 0` means no notifications were lost.
+
+```sh
+ignite build sensors/project.json sensors.ignit
+ignite run sensors.ignit --component main --scenario sensors/scenario.json --image sensors.ppm
+```
+
+![Temperature and error code after revocation](sensors.png)
+
+## Thermometer Service
+
+Use a Lua build to run the [app](../../examples/thermometer-service/main.lua) with its [scenario](../../examples/thermometer-service/scenario.json). The `main` component displays shared package data. The background [worker](../../examples/thermometer-service/service.lua) records temperature and humidity in shared state and keeps running while the app is suspended. The scenario checks that startup fails without permission, grants access and starts the service. After temperature access is revoked, the screen retains the last readings of 23.5 °C and 45% with `permission denied`. The scenario stops the service at the end.
+
+```sh
+ignite build thermometer-service/project.json thermometer-service.ignit
+ignite run thermometer-service.ignit --component main --scenario thermometer-service/scenario.json --image thermometer-service.ppm
+```
+
+![Last readings and permission denial](thermometer-service.png)
+
+## PC Monitor
+
+The [project](../../examples/pc-monitor/project.json) runs without Lua. The offline simulator receives no Companion data, so the screen shows a dash below the title. These commands use only the local renderer. See the [PC Monitor guide](PC-MONITOR.md) for the permissions required to share CPU and RAM metrics.
+
+```sh
+ignite build pc-monitor/project.json pc-monitor.ignit
+ignite run pc-monitor.ignit --component main --image pc-monitor.ppm
+```
+
+![PC Monitor without Companion data](pc-monitor.png)
 
 Open the PPM files in an image viewer. Each scenario run uses fresh temporary storage.
