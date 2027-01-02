@@ -48,9 +48,18 @@ Mask bits0..5 соответствуют порядку каналов выше.
 
 ## Системные функции
 
-`ignite.beep(frequency_hz,duration_ms)` требует audio.play; это только bounded buzzer, не audio playback/haptics. `ignite.brightness(percent,duration_ms)` требует текущего session ui.brightness grant и даёт override5..100% на1..5000ms. Неподдерживаемый output — not_supported. В inactive loading outputs запрещены. OS ограничивает beep100..10000Hz, до5s непрерывно даже при retune,100ms между командами, quiet не короче предыдущего burst; mute останавливает звук.
+`ignite.beep(frequency_hz,duration_ms)` требует audio.play; это только bounded buzzer, не audio playback/haptics. `ignite.brightness(percent,duration_ms)` требует текущего session ui.brightness grant и даёт override5..100% на1..5000ms. Неподдерживаемый output — not_supported. В inactive loading outputs запрещены. OS ограничивает beep100..10000Hz, до5s непрерывно даже при retune,100ms между командами, quiet не короче предыдущего burst.
 
 Authenticated settings_get/set: brightness_mode=manual/automatic, brightness_manual5..100, brightness_fallback5..100, audio_muted0/1. Read-only brightness_supported/mute_supported отражают backend. Автояркость создаёт system demand ALS1Hz, EMA1/4 на новом sample, hysteresis3п.п., максимум5п.п./s. Ошибка ALS ведёт к fallback50% по умолчанию. Override прекращается при expiry, смене consumer, suspend или revoke, затем возвращается системная политика. Это начальная policy без измеренной фотометрической калибровки.
+
+Core сохраняет `audio_muted` перед вызовом `Platform::mute_apply`. Если запись
+не удалась, Core оставляет прежний режим и не вызывает адаптер. Если адаптер
+возвращает ошибку, `settings_set` сообщает её, а `settings_get` и привязка
+`${settings:audio_muted}` уже показывают сохранённый режим. При значении `1`
+Core блокирует новые сигналы. Остановка текущего звука при ошибке не подтверждена.
+Код последней попытки доступен в диагностике `mute_apply_error`. Повторите
+запись того же значения или коснитесь колокольчика с надписью «Ошибка».
+При следующем запуске с доступным адаптером Core снова применяет сохранённый режим.
 
 После подтверждённого выключения экрана Core снимает системный запрос автояркости. При пробуждении он удерживает последний подтверждённый уровень с учётом ограничения профиля до одного периода ALS (1 с). Если нового корректного образца нет, в том числе при неизменном кэше, действуют обычный гистерезис и ограничение скорости перехода к `brightness_fallback`. Новый корректный образец возобновляет автоматическую регулировку.
 

@@ -56,17 +56,23 @@ Error Core::systemSetting(std::string_view key, std::string_view value, bool man
         brightnessUntil_ = 0;
         luxValid_ = false;
         systemNext_ = 0;
-        if (key == "audio_muted")
+        if (key == "audio_muted") {
             quickSettingChanged(QuickAction::sound, QuickAction::none);
-        else if (key == "brightness_manual" || key == "brightness_mode")
+            if (ringing_)
+                operationDirty_ = true;
+            muteError_ = platform_.mute_apply(value == "1");
+            const auto old = previous.find(key);
+            if (old == previous.end() || old->second != value) {
+                // The binding reflects the durable policy even if the adapter failed.
+                bindingsDirty_ = true;
+                // Successful requests and active overlays already schedule a redraw.
+                if (muteError_ != Error::ok && !operationDirty_)
+                    events_.post({4, 0, runtime_.generation()});
+            }
+            return muteError_;
+        }
+        if (key == "brightness_manual" || key == "brightness_mode")
             quickSettingChanged(QuickAction::level, QuickAction::automatic);
-        if (key == "audio_muted" && ringing_)
-            operationDirty_ = true;
-        if (key == "audio_muted" && platform_.mute_apply)
-            muteError_ = platform_.mute_apply(
-                settings_.contains("audio_muted") && settings_.at("audio_muted") == "1");
-        if (key == "audio_muted" && muteError_ != Error::ok)
-            return muteError_; // Policy is durable, but hardware acknowledgement failed.
     }
     return error;
 }
