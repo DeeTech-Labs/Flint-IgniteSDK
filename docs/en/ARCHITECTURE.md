@@ -119,6 +119,10 @@ Integration tests exercise resume, duplicate chunks, integrity failures, updates
 
 Use four spaces, no tabs, in maintained source. `.editorconfig` and `.clang-format` capture the project style. Generated font data is not manually reformatted. `tools/build_builtin_fonts.py --font-dir /path/to/lato` regenerates the common built-in font subsets.
 
+Built-in fonts share identical masks and overlap transparent bytes at adjacent mask boundaries. Use `fontPixelOffset` to locate each mask. Offsets may repeat or appear out of order. Row stride equals the glyph width in bytes. The generator checks that every offset fits in 16 bits. Dimensions, bearings and baseline placement are preserved.
+
+Run `python3 -B tests/test_generation.py BuiltinFontTests GenerationTests.test_font_authoring_defaults_to_output_directory` to check metrics and pixels for all four built-in fonts against their pre-packing hashes. For exact regeneration, use Lato Regular, Bold and Light matching the SHA-256 values in the corresponding `.inc` headers and compare the generated files with the checked-in assets.
+
 ## Explicit remaining limits
 
 Lua 5.4.9 is the only application scripting engine. Its bounded prototype runs on
@@ -304,7 +308,7 @@ After release, the [transition from Clock to Apps](../../src/core_touch.cpp) req
 
 [Settings](../../system/scripts/settings.lua) v11 reuses five card surfaces for the main list, Display, Date & time and Power. The main list has 40 px cards on a 45 px pitch. Bluetooth and Language act directly. Unavailable Bluetooth has a muted label and no action. Swipe right to go back one level.
 
-Factory `system.settings/main` v11 and `system.status/brightness` v9 work together. The internal `brightness` action opens a system editor over the running Settings instance. It uses the quick panel presentation mechanism and checks ownership, modal priority and release inside the button before saving through `systemSetting`. Driver acknowledgements update the view without an extra Lua timer. Third-party apps cannot invoke this action.
+Factory `system.settings/main` v11 and `system.status/brightness` v10 work together. The internal `brightness` action opens a system editor over the running Settings instance. It uses the quick panel presentation mechanism and checks ownership, modal priority and release inside the button before saving through `systemSetting`. Driver acknowledgements update the view without an extra Lua timer. Third-party apps cannot invoke this action.
 
 While the brightness editor is open, a minute change does not schedule a redraw. Core retries a failed brightness request once a second without requesting another frame for the same failure. Recovery refreshes the displayed level. Changing sound leaves any brightness save error visible.
 

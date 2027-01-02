@@ -82,17 +82,29 @@ local function release()
     set(ui.back,'color',surface)
     held = nil
 end
+local pending
+local function update()
+    local start = setting('week_start') == 'sunday' and 1 or 0
+    if sunday ~= start and pointer then release() pointer = nil end
+    if pointer then pending = true return end
+    pending = nil
+    local date
+    if not failed then
+        setting('time_source') -- Subscribe on load and after resume, even before the first RTC read.
+        ignite.timer(1,read('day_delay') or 0,false)
+        date = read('today')
+        if not sunday then initial = read('selection') or date or initial end
+    end
+    if sunday ~= start or today ~= date then
+        local follow = not year or today and year*100+month == today//100
+        today,sunday = date,start
+        grid(initial or follow and today)
+        initial = nil
+    end
+end
 local function event(kind,amount,x,y,id)
-    if kind == 'timer' then
-        if pointer then return end
-        local date = read('today')
-        if date ~= today then
-            local follow = not year or today and year*100+month == today//100
-            today = date
-            grid(follow and today)
-        end
-    elseif kind == 'resume' and not failed then
-        ignite.timer(1,1000,true)
+    if kind == 'timer' or kind == 'time_changed' or kind == 'resume' then
+        update()
     elseif kind == 'touch_cancel' or kind == 'suspend' or kind == 'focus_lost' then
         release()
         pointer = nil
@@ -120,17 +132,9 @@ local function event(kind,amount,x,y,id)
             end
         end
     end
+    if pending and not pointer and kind ~= 'suspend' then update() end
 end
 
-local function update()
-    local start = setting('week_start') == 'sunday' and 1 or 0
-    if sunday ~= start then
-        if pointer then release() end
-        pointer,sunday = nil,start
-        grid(initial)
-        initial = nil
-    end
-end
 for i=1,16 do
     local t,err = read('when.' .. i)
     if t then
@@ -138,11 +142,6 @@ for i=1,16 do
         marked[date] = true
         initial = initial or date
     elseif err ~= 7 then failed = true break end
-end
-if not failed then
-    today = read('today')
-    initial = read('selection') or today or initial
-    ignite.timer(1,1000,true)
 end
 ignite.schedule(0)
 return {event=event,update=update}

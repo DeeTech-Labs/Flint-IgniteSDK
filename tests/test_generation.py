@@ -1,6 +1,8 @@
 """Regression coverage for build-local, deterministic SDK generation."""
 import hashlib
+import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -15,6 +17,43 @@ def snapshot(root):
             for p in root.rglob("*") if p.is_file()
             and "build" not in p.relative_to(root).parts
             and "__pycache__" not in p.parts}
+
+
+def indexed_font(path):
+    data, table = path.read_text(encoding="utf-8").split("};", 1)
+    blob = bytes.fromhex("".join(re.findall(r"0x([0-9a-f]{2})", data)))
+    offsets = [int(n) for n in table.split("{")[1].split("}")[0].split(",")]
+    return blob, offsets
+
+
+class BuiltinFontTests(unittest.TestCase):
+    def test_builtin_metrics_and_pixels(self):
+        # Hash the original header, sorted glyph records and every expanded
+        # mask in codepoint order. No system TTF or rasterizer version required.
+        references = {
+            "flint_body": "3db4fffe268ef2d3f502d419d39abbc844421043b955fe6cad2c1b63e10a0fc3",
+            "flint_brand": "06dbff092b941cd4215292e7ca596e34264759c334340d85d3abac7b903c9c22",
+            "flint_time_compact": "ca85f666679ba396b8022da4bc782b7fa62a66eda8fece4c91c7a617bc695910",
+            "flint_time_large": "b6e9f9e85a825a8a14b526e207376779ff84c46c37a3510f54675c87779f5a6d",
+        }
+        for name, expected in references.items():
+            with self.subTest(font=name):
+                data, offsets = indexed_font(ROOT / "include/flint/graphics/fonts" / (name + ".inc"))
+                count = struct.unpack_from(">I", data)[0]
+                self.assertEqual(len(offsets), count)
+                start = 24 + 28 * count
+                digest = hashlib.sha256(data[:start])
+                expanded = 0
+                for i, offset in enumerate(offsets):
+                    _, height, width = struct.unpack_from(">3I", data, 24 + 28 * i)
+                    size = width * height
+                    self.assertGreaterEqual(offset, start)
+                    self.assertLessEqual(offset, 65535)
+                    self.assertLessEqual(offset + size, len(data))
+                    digest.update(data[offset:offset + size])
+                    expanded += size
+                self.assertEqual(digest.hexdigest(), expected)
+                self.assertLess(len(data) - start, expanded)
 
 
 class GenerationTests(unittest.TestCase):
@@ -82,6 +121,26 @@ class GenerationTests(unittest.TestCase):
         self.run_tool("build_builtin_fonts.py", "--font-dir", fonts)
         output = self.sdk / "build/generated/fonts"
         self.assertEqual(len(list(output.glob("*.inc"))), 4)
+        # Compare indexed reads on clipped rows with independently rasterized
+        # masks. Preserve signed bearings and odd strides, including shared masks.
+        from PIL import ImageFont
+        font = ImageFont.truetype(str(fonts / "Lato-Regular.ttf"), 20)
+        data, offsets = indexed_font(output / "flint_body.inc")
+        self.assertLess(len(set(offsets)), len(offsets))
+        for i, offset in enumerate(offsets):
+            cp, height, width, advance, ascent, left, _ = struct.unpack_from(">7i", data, 24 + 28 * i)
+            char = chr(cp)
+            mask, (x, y) = font.getmask2(char, mode="L", anchor="ls")
+            self.assertEqual((width, height, left, -ascent, advance),
+                             (*mask.size, x, y, round(font.getlength(char))))
+            pixels = bytes(mask)
+            self.assertEqual(data[offset:offset + width * height], pixels)
+            for row in range(max(0, ascent - 8), min(height, ascent + 2)):
+                lo, hi = max(0, 2 - left), min(width, 11 - left)
+                if lo < hi:
+                    begin = offset + row * width
+                    self.assertEqual(data[begin + lo:begin + hi],
+                                     bytes(mask.getpixel((col, row)) for col in range(lo, hi)))
         self.assertEqual(before, snapshot(self.sdk))
         times = {p.name: p.stat().st_mtime_ns for p in output.iterdir()}
         self.run_tool("build_builtin_fonts.py", "--font-dir", fonts)

@@ -402,7 +402,7 @@ class Core {
     bool quickValid() const;
     bool brightnessEditorVisible() const;
     bool brightnessAutomatic() const;
-    unsigned manualBrightness() const;
+    unsigned savedBrightness(bool automatic) const;
     std::string brightnessHint(bool ru) const;
     std::string brightnessNow() const;
     Error brightnessRender(FlintRender::Scene &scene);

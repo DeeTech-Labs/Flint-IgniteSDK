@@ -8,6 +8,10 @@ constexpr uint64_t QuickHoldMs = 2000;
 bool presentationButton(int x, int y) {
     return x >= 16 && x < 264 && y >= 180 && y < 234;
 }
+// Share key construction across the card, confirmation and result text bindings.
+void setDetailText(Values &fields, const char *key, const char *value) {
+    fields[key] = value;
+}
 int bodyWidth(std::string_view text) {
     return FlintRender::textWidth(
         FlintRender::Body, reinterpret_cast<const uint8_t *>(text.data()), text.size());
@@ -647,49 +651,53 @@ Error Core::detailsRender(FlintRender::Scene &scene) {
         fields["details.id"] = packageLabel(id, card ? 234 : 240);
     fields["details.name"] = lines ? std::string{} : launcherLabel(d.row, card ? 194 : 240);
     if (card) {
-        fields["details.origin"] = d.factory ? (ru ? "Системное" : "System")
-                                             : (ru ? "Пользовательское" : "User installed");
+        setDetailText(fields, "details.origin",
+            d.factory ? (ru ? "Системное" : "System")
+                      : (ru ? "Пользовательское" : "User installed"));
         fields["details.component"] = d.row.target.substr(slash);
-        fields["details.publisherLabel"] = ru ? "Издатель" : "Publisher";
+        setDetailText(fields, "details.publisherLabel", ru ? "Издатель" : "Publisher");
         fields["details.publisher"] = d.publisher;
         fields["details.version"] = (ru ? "Версия " : "Version ") + std::to_string(d.version);
         if (!d.factory)
-            fields["details.request"] = ru ? "Удалить пакет" : "Remove package";
+            setDetailText(fields, "details.request", ru ? "Удалить пакет" : "Remove package");
     } else if (confirm) {
         // Inactive bindings must be empty. Missing values render as a dash.
         const char *question = ru ? "Удалить пакет?" : "Remove package?";
         const char *warning = ru ? "Все компоненты" : "All components and";
         const char *consequence = ru ? "и данные будут удалены." : "their data will be lost.";
-        fields["details.question"] = lines < 3 ? question : "";
-        fields["details.ask"] = lines >= 3 ? question : "";
+        setDetailText(fields, "details.question", lines < 3 ? question : "");
+        setDetailText(fields, "details.ask", lines >= 3 ? question : "");
         fields["details.id"] = lines == 0 ? std::string_view(label) : "";
         fields["details.id1"] = lines == 1 ? std::string_view(label) : "";
         fields["details.id2"] = lines == 2 ? std::string_view(label) : "";
         fields["details.id34"] = lines >= 3 ? std::string_view(label) : "";
-        fields["details.warning"] = lines < 3 ? warning : "";
-        fields["details.consequence"] = lines < 3 ? consequence : "";
+        setDetailText(fields, "details.warning", lines < 3 ? warning : "");
+        setDetailText(fields, "details.consequence", lines < 3 ? consequence : "");
         auto &loss = fields["details.loss"];
         if (lines == 3)
             loss.append(warning).append("\n").append(consequence);
         else if (lines == 4)
             loss = ru ? "\nДанные пакета удалятся." : "\nAll package data will be lost.";
-        fields["details.remove"] = ru ? "Удалить" : "Remove";
-        fields["details.cancel"] = ru ? "Отмена" : "Cancel";
+        setDetailText(fields, "details.remove", ru ? "Удалить" : "Remove");
+        setDetailText(fields, "details.cancel", ru ? "Отмена" : "Cancel");
     } else {
-        fields["details.close"] = ru ? "Закрыть" : "Close";
-        fields["details.result"] = d.removed ? (ru ? "Пакет удалён" : "Package removed")
-                                             : (ru ? "Ошибка удаления" : "Removal failed");
+        setDetailText(fields, "details.close", ru ? "Закрыть" : "Close");
+        setDetailText(fields, "details.result",
+            d.removed ? (ru ? "Пакет удалён" : "Package removed")
+                      : (ru ? "Ошибка удаления" : "Removal failed"));
         if (!d.removed) {
             fields["details.message"] = d.result == Error::io_error
                 ? (ru ? "Ошибка записи." : "Storage error.")
                 : (ru ? "Код ошибки " : "Error code ") + std::to_string(unsigned(d.result));
-            fields["details.detail"] = ru ? "Пакет остался на часах." : "Package still installed.";
+            setDetailText(fields, "details.detail",
+                ru ? "Пакет остался на часах." : "Package still installed.");
         } else if (d.result != Error::ok) {
-            fields["details.message"] = ru ? "Очистка продолжится" : "Cleanup will resume";
-            fields["details.detail"] = ru ? "при перезапуске." : "on restart.";
+            setDetailText(
+                fields, "details.message", ru ? "Очистка продолжится" : "Cleanup will resume");
+            setDetailText(fields, "details.detail", ru ? "при перезапуске." : "on restart.");
         } else {
-            fields["details.message"] = ru ? "Данные удалены." : "Data deleted.";
-            fields["details.detail"] = "";
+            setDetailText(fields, "details.message", ru ? "Данные удалены." : "Data deleted.");
+            setDetailText(fields, "details.detail", "");
         }
     }
     const auto error = presentation_->render(fields, scene);
@@ -921,10 +929,11 @@ Core::QuickAction Core::quickHit(int x, int y) const {
         const bool automatic = brightnessAutomatic();
         if (y >= 67 && y < 126 && (automatic || quick_.automaticAvailable))
             return QuickAction::automatic;
-        if (!automatic && y >= 166 && y < 226) {
-            if (x < 84 && manualBrightness() > 5)
+        if (y >= 166 && y < 226) {
+            const auto level = savedBrightness(automatic);
+            if (x < 84 && level > 5)
                 return QuickAction::darker;
-            if (x >= 196 && manualBrightness() < 100)
+            if (x >= 196 && level < 100)
                 return QuickAction::brighter;
         }
         return QuickAction::none;
@@ -1145,9 +1154,11 @@ void Core::quickTick() {
         closeQuick();
         activateRole(Role::clock);
     } else if (action == QuickAction::brighter || action == QuickAction::darker) {
-        const int level = int(manualBrightness()) + (action == QuickAction::brighter ? 5 : -5);
-        quick_.error =
-            systemSetting("brightness_manual", std::to_string(std::clamp(level, 5, 100)));
+        const bool automatic = brightnessAutomatic();
+        const int level =
+            int(savedBrightness(automatic)) + (action == QuickAction::brighter ? 5 : -5);
+        quick_.error = systemSetting(automatic ? "brightness_fallback" : "brightness_manual",
+            std::to_string(std::clamp(level, 5, 100)));
     } else if (action == QuickAction::close) {
         closeQuick();
     } else if (action == QuickAction::balanced || action == QuickAction::economy) {

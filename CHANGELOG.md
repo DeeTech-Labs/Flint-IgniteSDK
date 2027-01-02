@@ -6,6 +6,8 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Schedule the Events month view at local midnight instead of polling every second. Rebuild Core together with the version 4 `system.calendar` factory package.
+- Skip minute redraw deadlines for idle declarative watch faces such as Dusk when the adapter confirms the display is off. Lua schedules and time checkpoints are unchanged.
 - Make the Sensors example readable on Spark. Version 2 shows the last successful temperature in °C, including cached readings on button presses. It keeps the value across errors and displays the status code and dropped notifications separately.
 - Prevent `ignite storage` from reporting unchanged Windows files as modified when Python returns different creation and metadata change times for the path and open handle.
 - Keep taps and holds next to the Apps scroll indicator consistent when moves arrive together. Entering the visible track still cancels selection. Update Core and Launcher v9 together.
@@ -97,7 +99,7 @@ The format follows Keep a Changelog.
 - Use `ignite storage` to count logical bytes by package in offline factory and user directories. The report separates active and rollback objects, data, incoming transfers and unassigned files without launching apps or recovering storage. An incomplete factory scan marks uncertain user package priority as `priority_unknown`.
 - Start with [Hello World](docs/en/HELLO-WORLD.md), a static Spark app included in SDK installations with or without Lua.
 - Add [Ignite Steps](docs/en/MULTI-SCREEN.md), a bilingual Lua example with list and detail screens, touch cancellation and a runnable navigation scenario.
-- Open Brightness under [Settings → Display](docs/en/UI-LAYOUT.md) on Spark. Settings v11 and Status v9 show the applied brightness, saved manual level and profile limit separately. Adjust by five percentage points or use automatic brightness with a light sensor. After wake, Settings shows Fallback if no fresh reading arrives within one second.
+- Open Brightness under [Settings → Display](docs/en/UI-LAYOUT.md) on Spark. Settings v11 and Status v10 show the applied brightness, saved level and profile limit separately. In automatic mode the buttons adjust the fallback for missing sensor readings without changing manual brightness. Adjust by five percentage points or use automatic brightness with a light sensor. After wake, Settings shows Fallback if no fresh reading arrives within one second.
 - Check [example upgrades](docs/en/SDK.md#example-upgrades) against the pull request base in Linux CI. Changed package bytes require a higher version for the same ID and publisher, even after a directory rename.
 - Remove a user package from its Apps card after a separate confirmation. The result distinguishes storage errors before removal from cleanup that resumes on restart. Rebuild with Launcher v9 and report [display success and failure](docs/en/SDK.md) through `Core::notifyFramePresented` and `Core::notifyFrameFailed` to enable these controls.
 - Hold an entry in the factory Apps list for 600 ms and release to inspect the package, component, publisher, version and origin. Swipe right to return to the same position.
@@ -150,6 +152,8 @@ The format follows Keep a Changelog.
 - Regression coverage for malformed images, clipping, theme/cache invalidation, large catalogs, touch and generation isolation.
 
 ### Changed
+- Reduce compiled code size for the Spark launcher details, confirmation and removal result screens by sharing text binding setup.
+- Reduce built-in font arrays by 3,388 bytes by sharing glyph masks and using 16-bit offsets. Glyph metrics and pixels are preserved. Use `fontPixelOffset` to locate each mask.
 - Suspend automatic brightness sampling while the panel is off. Display adapters must call `Core::notifyDisplayWake()` on leaving off before checking brightness restoration. The last acknowledged policy level remains capped for up to one second. If no fresh sample arrives, brightness gradually approaches the configured fallback.
 - Reorganize [Spark Settings](docs/en/UI-LAYOUT.md) v10 into Display, Date & time, Power, Bluetooth and Language. Swipe right to go back. Animations shows the saved preference and explains temporary profile restrictions. Leaving a control cancels a tap even within a single input batch. Settings now starts and navigates within a 30 KiB Lua heap on the host.
 - Reduce Lua memory pressure in the factory Countdown (`system.timer` version 2). English and Russian views run within a 31 KiB Lua heap in host tests.
