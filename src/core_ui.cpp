@@ -1058,8 +1058,8 @@ void Core::notifyDisplayOff() {
         closeQuick();
     else if (quick_.pending == QuickAction::light || quick_.pressed == QuickAction::light)
         cancelQuickContact();
-    if (lightSource_ || (settings_.contains("brightness_mode") &&
-                            settings_.at("brightness_mode") == "automatic"))
+    if (lightSource_ ||
+        (settings_.contains("brightness_mode") && settings_.at("brightness_mode") == "automatic"))
         brightnessTick(platform_.monotonic());
 }
 
