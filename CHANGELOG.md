@@ -92,6 +92,7 @@ The format follows Keep a Changelog.
 - Keep revocation denied in RAM if durable persistence fails, suppress pending readings after revoke, and distinguish saved output policy from failed hardware acknowledgement.
 
 ### Added
+- Read one Unicode scalar at a time with [`ignite.utf8_next`](docs/en/LUA-API.md#reading-utf-8) in Lua apps and watch faces that request `CapUtf8Cursor` (262144) and App API.
 - Start with [Hello World](docs/en/HELLO-WORLD.md), a static Spark app included in SDK installations with or without Lua.
 - Add [Ignite Steps](docs/en/MULTI-SCREEN.md), a bilingual Lua example with list and detail screens, touch cancellation and a runnable navigation scenario.
 - Open Brightness under [Settings → Display](docs/en/UI-LAYOUT.md) on Spark. Settings v11 and Status v10 show the applied brightness, saved level and profile limit separately. In automatic mode the buttons adjust the fallback for missing sensor readings without changing manual brightness. Adjust by five percentage points or use automatic brightness with a light sensor. After wake, Settings shows Fallback if no fresh reading arrives within one second.

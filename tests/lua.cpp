@@ -100,6 +100,40 @@ int main() {
     CHECK(!app.active());
     AppHost host;
     host.enabled = true;
+    constexpr auto absent = "if ignite.utf8_next or string or utf8 then return false end return "
+                            "{update=function() end}";
+    CHECK(app.load(absent, memory, 4096, scene, host) == Error::ok);
+    AppHost cursor = host;
+    cursor.utf8Cursor = true;
+    CHECK(app.loadService(absent, memory, 4096, cursor) == Error::ok);
+    cursor.enabled = false;
+    CHECK(app.load(absent, memory, 4096, scene, cursor) == Error::ok);
+    cursor.enabled = true;
+    auto read = [&](const std::string &args) {
+        return app.load("ignite.utf8_next(" + args + "); return {update=function() end}", memory,
+            4096, scene, cursor);
+    };
+    CHECK(read("'" + std::string(MaxAppString, 'a') + "',192") == Error::ok);
+    CHECK(read("'" + std::string(MaxAppString + 1, 'a') + "',1") == Error::invalid_argument);
+    for (const auto *args : {"", "1,1", "'a'", "'a',1,2", "'a','1'", "'a',1.0", "'a',0", "'a',-1",
+             "'a',3", "'\\xc2\\x80',2", "'\\x80',1", "'\\xc0\\x80',1", "'\\xe0\\x80\\x80',1",
+             "'\\xf0\\x80\\x80\\x80',1", "'\\xed\\xa0\\x80',1", "'\\xf4\\x90\\x80\\x80',1",
+             "'\\xf5\\x80\\x80\\x80',1", "'\\xf0\\x90\\x80',1", "'\\xe0\\xa0x',1"})
+        CHECK(read(args) == Error::invalid_argument);
+    CHECK(app.load(R"(
+        local next = ignite.utf8_next
+        local s = '\0\xC2\x80\xE0\xA0\x80\xF4\x8F\xBF\xBF'
+        local p = 1
+        for i=1,4 do
+            local ch,n = next(s,p)
+            if #ch ~= i or n ~= p+i then return false end
+            p = n
+        end
+        if string or utf8 or next('',1) ~= nil or next(s,p) ~= nil or
+           next('a\x80',1) ~= 'a' or next('\x80b',2) ~= 'b' then return false end
+        return {update=function() end}
+    )",
+              memory, 4096, scene, cursor) == Error::ok);
     for (auto kind : {FlintRender::CatalogIcon, FlintRender::ResourceImage}) {
         scene.ops[1].kind = kind;
         scene.ops[1].w = scene.ops[1].h = 48;
