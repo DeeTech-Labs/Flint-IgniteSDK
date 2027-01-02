@@ -95,9 +95,13 @@ for formats and selection rules.
 ### Spark power profiles
 
 Open Settings and tap **Power →**. The arrow beside a name marks the active
-profile. Tap and release on a row to select it. To leave Watch only, open
-Settings from quick settings and select another profile. The top-left arrow
-returns to the other settings.
+profile. Tap and release on a row to select it. The top-left arrow returns
+to the other settings.
+
+To leave **Watch only**, swipe down from the top of the watch face to open
+Quick settings and tap **Exit**. The watch immediately switches to
+**Balanced**. To use a different profile, open Settings, tap **Power →**
+and select the profile.
 
 ![Settings and the selected Watch only profile](power-profiles.png)
 
