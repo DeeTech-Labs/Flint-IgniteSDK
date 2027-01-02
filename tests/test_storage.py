@@ -21,7 +21,7 @@ class StorageTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory(prefix="offline storage ")
         self.addCleanup(directory.cleanup)
-        self.root = Path(directory.name)
+        self.root = Path(directory.name).resolve()
         self.factory = self.root / "factory"
         self.store = self.root / "storage"
         self.factory.mkdir()
@@ -65,6 +65,51 @@ class StorageTests(unittest.TestCase):
         self.assertIn("clock", self.invoke("--factory", self.factory))
         (self.factory / "copy.ignit").write_bytes(data)
         self.assertIn("duplicate_factory_id", self.report("--factory", self.factory, code=1)["issues"])
+
+    def test_factory_priority_requires_complete_scan(self):
+        active, previous = self.package(2), self.package(1)
+        (self.store / "clock.ref").write_bytes(self.put(active))
+        (self.store / "clock.ref.previous").write_bytes(self.put(previous))
+        args = ("--storage-root", self.store)
+        for options in (args, (*args, "--factory", self.factory)):
+            row = self.report(*options)["packages"]["clock"]
+            self.assertEqual((row["active"], row["rollback"]), (len(active), len(previous)))
+
+        known = self.package(1, package="known")
+        (self.store / "known.ref").write_bytes(self.put(known))
+        (self.factory / "known.ignit").write_bytes(known)
+        (self.factory / "broken.ignit").write_bytes(b"broken")
+        for path, issue in [(self.factory, "unverified_package"),
+                            (self.root / "missing", "unreadable_root")]:
+            with self.subTest(issue=issue):
+                report = self.report(*args, "--factory", path, code=1)
+                self.assertIn(issue, report["issues"])
+                row = report["packages"]["clock"]
+                self.assertEqual((row["active"], row["rollback"]), (0, 0))
+                self.assertEqual(row["priority_unknown"], len(active) + len(previous))
+                self.assertEqual(report["packages"]["known"]["shadowed"],
+                                 len(known) if path == self.factory else 0)
+
+    def test_factory_read_failure(self):
+        obj = self.package(1)
+        (self.store / "clock.ref").write_bytes(self.put(obj))
+        (self.factory / "clock.ignit").write_bytes(obj)
+        inventory = Inventory(CHECK)
+        with patch("ignite_storage.open_regular", side_effect=PermissionError):
+            inventory.scan("factory", self.factory)
+        inventory.scan("storage", self.store)
+        self.assertEqual(inventory.issues["read_failed"], 1)
+        self.assertEqual(inventory.rows["clock"]["active"], 0)
+        self.assertEqual(inventory.roots["storage"]["priority_unknown"], len(obj))
+
+    def test_unreferenced_corruption_counts_as_unknown(self):
+        data = b"broken"
+        (self.store / ("0" * 64 + ".ignit")).write_bytes(data)
+        for options in ((), ("--factory", self.factory)):
+            report = self.report("--storage-root", self.store, *options)
+            self.assertEqual(report["roots"]["storage"]["unknown"], len(data))
+            self.assertEqual(report["packages"], {})
+            self.assertEqual(report["issues"], {})
 
     def test_staged_rollback_and_read_only(self):
         current = self.package(3)

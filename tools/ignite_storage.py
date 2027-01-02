@@ -15,7 +15,8 @@ from compile_ignite import identifier
 OBJECT = re.compile(r"[0-9a-f]{64}\.ignit")
 TRANSFER = {"incoming.part" + suffix for suffix in ("", ".meta", ".old", ".meta.old", ".tmp", ".meta.tmp")}
 SYSTEM = {".owner", "settings.bin", "grants.bin", "epoch", "alarms.bin", "last-sync.bin"}
-COLUMNS = ("factory", "active", "rollback", "shadowed", "private", "shared", "references")
+COLUMNS = ("factory", "active", "rollback", "shadowed", "priority_unknown",
+           "private", "shared", "references")
 OTHER = ("transfer", "system", "pending", "unknown")
 
 
@@ -145,12 +146,15 @@ class Inventory:
         self.issues = Counter()
         self.roots = {}
         self.factory_ids = set()
+        self.factory_incomplete = False
         self.directories = set()
 
     def scan(self, kind, path):
         totals = dict.fromkeys((*COLUMNS, *OTHER), 0)
         totals["total"] = 0
         self.roots[kind] = totals
+        if kind == "factory":
+            self.factory_incomplete = True
         try:
             with directory(path) as (root, fd):
                 info = root.lstat() if fd is None else os.fstat(fd)
@@ -171,6 +175,8 @@ class Inventory:
                 if ({n: fingerprint(i) for n, i in entries.items()} !=
                         {n: fingerprint(i) for n, i in after.items()}):
                     self.issues["changed"] += 1
+                if kind == "factory":
+                    self.factory_incomplete = bool(self.issues)
         except (OSError, ValueError):
             self.issues["unreadable_root"] += 1
 
@@ -229,8 +235,13 @@ class Inventory:
                     if package + ".removing" in entries:
                         raise AccountingError("conflicting_removal")
                     obj, active = reference(name, package)
-                    shadowed = package in self.factory_ids
-                    charge(obj, "shadowed" if shadowed else "active", package)
+                    # A partial factory scan proves matches, but cannot rule out other IDs.
+                    priority = None
+                    if package in self.factory_ids:
+                        priority = "shadowed"
+                    elif self.factory_incomplete:
+                        priority = "priority_unknown"
+                    charge(obj, priority or "active", package)
                     staged = obj[:-6] + ".r.tmp"
                     previous = staged if staged in entries else name + ".previous"
                     if previous in entries:
@@ -239,7 +250,7 @@ class Inventory:
                             continue
                         if prior["publisher"] != active["publisher"] or prior["version"] >= active["version"]:
                             raise AccountingError("invalid_rollback")
-                        charge(backup, "shadowed" if shadowed else "rollback", package)
+                        charge(backup, priority or "rollback", package)
                 elif name.startswith("app-") and name.endswith(".kv") and valid_id(name[4:-3]):
                     charge(name, "private", name[4:-3])
                 elif name.startswith("shared-") and name.endswith(".bin") and valid_id(name[7:-4]):
@@ -276,7 +287,7 @@ def run(args):
         width = max([12, *map(len, inventory.rows)])
         print("ID".ljust(width), *(key.rjust(10) for key in COLUMNS))
         for package, row in sorted(inventory.rows.items()):
-            print(package.ljust(width), *(str(row[key]).rjust(10) for key in COLUMNS))
+            print(package.ljust(width), *(str(row[key]).rjust(max(10, len(key))) for key in COLUMNS))
         for kind, totals in inventory.roots.items():
             print(kind, *(f"{key}={totals.get(key, 0)}" for key in (*OTHER, "total")))
         if inventory.issues:

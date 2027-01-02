@@ -21,7 +21,7 @@ def run(*args):
 
 
 with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
-    root = Path(directory)
+    root = Path(directory).resolve()
     prefix = root / "sdk"
     run(cmake, "--install", build, "--prefix", prefix, "--config", configuration)
     sdk = prefix / "bin/ignite"
