@@ -1461,6 +1461,16 @@ int main(int argc, char **argv) {
     };
     format("hour_format", "12");
     format("date_format", "mdy");
+    Writer english;
+    english.n(uint8_t(Role::locale), 1);
+    english.text("system.locale/en");
+    CHECK(u16(restored.handle({Method::role_set, 5, false, english.data}, calendarSession)
+                  .payload.data()) == 0);
+    CHECK(restored.scene(scene) == Error::ok);
+    CHECK(text(scene) == "02/29/202411:59:58PMTime approximate");
+    // A sync at the very same instant must clear the checkpoint warning.
+    CHECK(u16(restored.handle({Method::time_set, 6, false, midnight.data}, calendarSession)
+                  .payload.data()) == 0);
     CHECK(restored.scene(scene) == Error::ok);
     CHECK(text(scene) == "02/29/202411:59:58PM");
     CHECK(restored.launch(userClock, "main") == Error::ok);

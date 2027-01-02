@@ -129,10 +129,18 @@ other settings.
 | Date | 31.12.2026 (default), 12/31/2026, 2026-12-31 |
 | Start of week | Monday (default), Sunday |
 
-The date is an example showing the order of day, month and year. Adjust the UTC
+The Date row shows an example of the selected format. Below the three buttons,
+Last sync shows the date of the last successful time sync using that format
+and the current UTC offset. A dash means the date is unknown. Adjust the UTC
 offset and seconds display on the main Settings screen.
 
 ![The Formats screen with a 12-hour clock and a Sunday week start](formats.png)
+
+When the watch starts from a saved time checkpoint, the built-in face shows
+“Time approximate” until the next successful time sync. If the time is unknown,
+the watch prompts you to set it in Flare.
+
+![Approximate time with seconds and AM](clock-approximate.png)
 
 ### Navigation
 

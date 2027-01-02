@@ -40,8 +40,9 @@ bool stateFile(std::string_view name) {
     const bool stagedPrevious = name.ends_with(".r.tmp");
     if (!stagedPrevious && name.ends_with(".tmp"))
         name.remove_suffix(4);
-    if (name == "epoch" || name == "alarms.bin" || name == "settings.bin" || name == "grants.bin" ||
-        name == "incoming.part" || name == "incoming.part.meta")
+    if (name == "epoch" || name == "last-sync.bin" || name == "alarms.bin" ||
+        name == "settings.bin" || name == "grants.bin" || name == "incoming.part" ||
+        name == "incoming.part.meta")
         return true;
     if (name.ends_with(".ref.previous"))
         name.remove_suffix(9);

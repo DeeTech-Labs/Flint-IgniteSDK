@@ -127,6 +127,17 @@ def exercise(output, samples=None):
         elif len(samples) not in (8, 10):
             raise RuntimeError('Expected eight or ten face packages')
         subprocess.run([sys.argv[1], root, output, *samples], check=True)
+    for lang in ("ru", "en"):
+        with Image.open(output / f"{lang}-approximate.ppm") as actual, \
+                Image.open(ROOT / "docs" / lang / "clock-approximate.png") as expected:
+            assert actual.size == expected.size == (280, 240)
+            assert actual.tobytes() == expected.convert("RGB").tobytes()
+        # An approximate clock adds a single line below the existing date, time and period.
+        with Image.open(output / f"{lang}-approximate.ppm") as approximate, \
+                Image.open(output / "trusted-midnight.ppm") as trusted:
+            bounds = ImageChops.difference(approximate, trusted).getbbox()
+            assert bounds and bounds[0] >= 40 and bounds[1] >= 199
+            assert bounds[2] <= 240 and bounds[3] <= 220
     with Image.open(output / "only-stock.ppm") as idle, Image.open(output / "back-pressed.ppm") as down:
         assert ImageChops.difference(idle, down).getbbox() == (14, 10, 52, 48)
 

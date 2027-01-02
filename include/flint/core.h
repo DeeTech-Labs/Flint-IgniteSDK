@@ -219,6 +219,12 @@ class Core {
     EventBus events_;
     std::vector<PermissionRecord> grants_;
     uint64_t epoch_{}, base_{}, lastSave_{}, nextEpochSave_{UINT64_MAX};
+    uint64_t lastSyncUtc_{};
+    Error lastSyncStorage_{Error::ok};
+    const char *timeSource() const;
+    Error loadLastSync();
+    void confirmTimeSync();
+    std::string lastSyncDate() const;
     uint64_t epochWrites_{}, epochWriteErrors_{};
     uint32_t epochFailures_{};
     void checkpointEpoch();
