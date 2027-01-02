@@ -35,7 +35,8 @@ undelivered `touch_up` events. Clear all contacts on focus loss or suspension.
 
 For a Lua app or watch face, set `app_api: 1` (`CapAppApi`, 128) and include
 `CapUtf8Cursor` (262144) in `capabilities`. For example, 65 becomes 262209.
-The function is absent without this bit and in all services.
+The function is absent without this bit and in all services. VS Code extension
+0.1.1 adds completion and highlighting for the cursor.
 
 `ignite.utf8_next(s, pos)` returns one Unicode scalar encoded as a UTF-8 string
 and the next 1-based byte index. For `"Я!"`, position 1 yields `"Я", 3`,

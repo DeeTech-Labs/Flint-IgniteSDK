@@ -2,6 +2,7 @@
   "set": ["node, property, integer", "UI · Changes a node. The background is protected."],
   "value": ["key, value", "UI · Publishes an integer or string to an app binding."],
   "read": ["name, [key]", "App API · Returns value, error. Services can read time."],
+  "utf8_next": ["s, pos", "App or watch face · app_api + CapUtf8Cursor (262144) · Up to 192 bytes. Returns one Unicode scalar and the next 1-based byte index, or nil at the end."],
   "action": ["key, value", "UI · Navigation requires focused user input."],
   "catalog": ["index", "UI · packages.list · Zero-based index. Returns name, target, error."],
   "storage_get": ["key, [default_i32]", "UI · storage.private · Returns value, error."],
