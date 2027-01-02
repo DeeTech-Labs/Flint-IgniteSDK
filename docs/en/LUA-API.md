@@ -26,6 +26,11 @@ All callbacks in one tick share instruction/native budgets; input precedes senso
 No service Scene/focus/UI APIs. Standard Lua libraries, require/load, OS/filesystem/network/
 debug/native pointers are not exposed by the sandbox.
 
+When a system modal opens, Core cancels each active contact whose `touch_down`
+has reached the app. Match `touch_cancel` by `pointer` and clear the press
+without activating the control. Core drops queued touch events, including
+undelivered `touch_up` events. Clear all contacts on focus loss or suspension.
+
 ## Reads and timers
 
 `ignite.read(name[,key]) -> string_or_integer_or_nil,error`:

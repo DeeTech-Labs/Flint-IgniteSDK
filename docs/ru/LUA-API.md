@@ -27,6 +27,12 @@ Service host operations также заблокированы при load/pause/
 Lua chunk возвращает table обработчиков. UI обязан содержать `update(dt_ms, pressed)` (пустая функция допустима при schedule0);
 Необязательный обработчик `event(kind, value, x, y, pointer, at)` получает ввод, смену фокуса и события жизненного цикла. При App API ввод получает `event`. Таймер вызывает `event('timer', id)`. Для `touch_move` и `touch_up` аргументы `minX, minY, maxX, maxY, minSum, minDiff, maxSum, maxDiff` описывают [границы x, y, x+y и x−y](SDK.md) по всем переданным точкам. Не храните handles после suspend/stop/update/перезапуска.
 
+При открытии модального системного окна Core отменяет каждый активный контакт,
+для которого приложение уже получило `touch_down`. В `touch_cancel` проверяйте
+`pointer` и сбрасывайте нажатие без выбора. Core удаляет из очереди ещё не
+доставленные касания, включая `touch_up`. При потере фокуса или приостановке
+сбрасывайте все контакты.
+
 Service: `event('start',0)`, `event('pause',reason)`, `event('resume',0)`,
 `event('stop',reason)`, timer, `sensor`, `message`, `state`, `persisted`, `policy`.
 `update` появляется только при включённом schedule. [Причины и lifecycle](BACKGROUND-SERVICES.md).

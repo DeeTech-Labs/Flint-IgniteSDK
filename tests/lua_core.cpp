@@ -10,8 +10,81 @@ using namespace flint;
             std::exit(1);                                                                          \
         }                                                                                          \
     } while (false)
+namespace {
+void modalContacts(const char *root, const char *factory, const char *package) {
+    Platform platform;
+    platform.system_ui = true;
+    uint64_t now = 1000;
+    platform.monotonic = [&] { return now; };
+    platform.pairing = [](std::string_view) { return Bytes{1}; };
+    Platform::PairingPrompt prompt;
+    platform.pairing_prompt = [&] { return prompt; };
+    Core core(std::string(root) + "-modal", factory, platform);
+    CHECK(core.begin() == Error::ok);
+    std::filesystem::copy_file(package, core.packages().staging());
+    std::string id;
+    CHECK(core.packages().commit(core.packages().staging(), id) == Error::ok);
+    const auto input = [&](InputKind kind, uint8_t pointer) {
+        CHECK(core.postInput({kind, 0, core.runtime().generation(), 30, 25, pointer, now}) ==
+            Error::ok);
+    };
+    const auto expect = [&](std::string_view expected) {
+        core.tick();
+        FlintRender::Scene scene;
+        CHECK(core.scene(scene) == Error::ok);
+        const std::string result(reinterpret_cast<const char *>(scene.data), scene.used);
+        if (result != expected)
+            std::cerr << "expected " << expected << ", got " << result << '\n';
+        CHECK(result == expected);
+    };
+    enum ContactCase { Single, FirstReleased, BothHeld };
+    for (const auto scenario : {Single, FirstReleased, BothHeld}) {
+        CHECK(core.launch(id, "contacts") == Error::ok);
+        if (scenario != Single)
+            input(InputKind::touch_down, 15);
+        input(InputKind::touch_down, 3);
+        if (scenario == FirstReleased)
+            input(InputKind::touch_up, 15);
+        const std::string before = scenario == Single ? "D3"
+            : scenario == FirstReleased               ? "D15D3U15"
+                                                      : "D15D3";
+        expect(before);
+        prompt.code = 123456;
+        core.tick();
+        input(InputKind::touch_up, 3);
+        core.tick();
+        prompt.code = -1;
+        const auto cancelled = before + (scenario == BothHeld ? "X3X15" : "X3");
+        expect(cancelled);
+        // A late release cannot select anything. A new contact must still work.
+        if (scenario == BothHeld)
+            input(InputKind::touch_up, 15);
+        input(InputKind::touch_down, 0);
+        input(InputKind::touch_up, 0);
+        expect(cancelled + "D0U0");
+    }
+
+    // A synchronous prompt can interrupt a full queue before the next tick.
+    CHECK(core.launch(id, "contacts") == Error::ok);
+    input(InputKind::touch_down, 3);
+    expect("D3");
+    input(InputKind::touch_up, 3);
+    for (int i = 0; i < 14; ++i)
+        input(InputKind::touch_down, i);
+    input(InputKind::press, 0);
+    Session session{true, true, 1};
+    Writer window;
+    window.text("open");
+    core.handle({Method::pairing, 1, false, window.data}, session);
+    core.tick();
+    now += 4000;
+    expect("D3X3P");
+    CHECK(core.runtime().nextWake() == UINT64_MAX);
+}
+} // namespace
 int main(int argc, char **argv) {
     CHECK(argc == 8);
+    modalContacts(argv[1], argv[2], argv[7]);
     uint64_t now = 1000;
     Platform platform;
     platform.build_id = "lua-test";
