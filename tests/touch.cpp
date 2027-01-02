@@ -51,6 +51,72 @@ static int position(Core &core, int width, int height) {
             return width == 6 ? scene.ops[i].x : scene.ops[i].y;
     return -9999;
 }
+static int motionProfiles(const std::filesystem::path &root, const std::string &factory) {
+    uint64_t now = 1000;
+    Platform platform;
+    platform.monotonic = [&] { return now; };
+    Core core((root / "motion").string(), factory, platform);
+    CHECK(core.begin() == Error::ok);
+    Session session{true, true, 1};
+    const auto set = [&](std::string_view key, std::string_view value) {
+        Writer w;
+        w.text(key);
+        w.text(value);
+        const auto reply = core.handle({Method::settings_set, 1, false, w.data}, session);
+        return Reader{reply.payload}.n(2) == 0;
+    };
+    const auto touch = [&](InputKind kind, int16_t x, int16_t y) {
+        now += 16;
+        const auto error = core.postInput({kind, 0, core.runtime().generation(), x, y, 0, now});
+        core.tick();
+        return error == Error::ok && core.lastLogicError() == Error::ok;
+    };
+    struct Motion {
+        const char *profile;
+        bool reduce;
+        unsigned boot, edge, list;
+    };
+    for (const auto &mode : {Motion{"balanced", false, 33, 18, 24},
+             Motion{"performance", false, 20, 16, 16}, Motion{"economy", false, 0, 0, 0},
+             Motion{"watch_only", false, 0, 0, 0}, Motion{"night", false, 0, 0, 0},
+             Motion{"performance", true, 0, 0, 0}, Motion{"performance", false, 20, 16, 16}}) {
+        CHECK(set("power_profile", mode.profile) && set("reduce_motion", mode.reduce ? "1" : "0"));
+        CHECK(core.launch("system.boot", "main") == Error::ok);
+        CHECK(core.runtime().nextWake() == (mode.boot ? now + mode.boot : UINT64_MAX));
+        const auto mark = position(core, 6, 45);
+        CHECK(mode.boot ? mark > 0 && mark < 126 : mark == 126);
+        for (unsigned frame = 0; frame < 12 && core.runtime().nextWake() != UINT64_MAX; ++frame) {
+            now += mode.boot;
+            core.tick();
+            CHECK(core.lastLogicError() == Error::ok);
+        }
+        CHECK(core.runtime().nextWake() == UINT64_MAX && position(core, 6, 45) == 126);
+        CHECK(core.launch("system.clock", "main") == Error::ok);
+        CHECK(touch(InputKind::touch_down, 268, 120));
+        CHECK(touch(InputKind::touch_move, 80, 120));
+        CHECK(touch(InputKind::touch_up, 80, 120));
+        if (mode.edge) {
+            CHECK(core.nextWake() == now + mode.edge);
+            for (int i = 0; i < 60 && core.runtime().manifest().id == "system.clock"; ++i) {
+                now = core.nextWake();
+                CHECK(core.tick());
+            }
+        }
+        CHECK(core.runtime().manifest().id == "system.launcher");
+        CHECK(touch(InputKind::touch_down, 70, 200));
+        CHECK(touch(InputKind::touch_move, 70, 130));
+        CHECK(touch(InputKind::touch_up, 70, 130));
+        CHECK(core.runtime().nextWake() == (mode.list ? now + mode.list : UINT64_MAX));
+        if (mode.list) {
+            now += mode.list;
+            core.tick();
+            CHECK(core.runtime().nextWake() == now + mode.list);
+            CHECK(touch(InputKind::touch_cancel, 70, 130));
+        }
+        CHECK(core.runtime().nextWake() == UINT64_MAX);
+    }
+    return 0;
+}
 static int preview(const std::filesystem::path &source, Platform platform) {
     // Keep both localized rows visible regardless of directory enumeration order.
     namespace fs = std::filesystem;
@@ -206,6 +272,7 @@ int main(int argc, char **argv) {
     p.capabilities |= CapBlePolicy;
     p.ble_check = [](bool) { return Error::ok; };
     p.ble_apply = [&](bool enabled) { radio = enabled; };
+    CHECK(motionProfiles(std::filesystem::path(argv[1]).parent_path(), argv[2]) == 0);
     CHECK(preview(argv[2], p) == 0);
     Core core(argv[1], argv[2], p);
     CHECK(core.begin() == Error::ok);

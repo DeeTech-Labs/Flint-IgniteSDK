@@ -716,8 +716,8 @@ bool Core::edgeTick() {
         }
         edge.offset = int(edge.position / 1000);
         edge.dirty = true;
-        constexpr uint64_t FrameMs = 18;
-        edge.nextFrame = at <= UINT64_MAX - FrameMs ? at + FrameMs : UINT64_MAX;
+        const uint64_t frameMs = powerPolicy().performance ? 16 : 18;
+        edge.nextFrame = at <= UINT64_MAX - frameMs ? at + frameMs : UINT64_MAX;
         // Finish the last pixel in the preview. Starting the launcher can take
         // longer than a frame, so schedule that work after this paint.
         if (!edge.instant && edge.commit && edge.targetRendered && edge.offset == 1 &&
