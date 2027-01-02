@@ -27,6 +27,118 @@ static std::string bytes(const fs::path &path) {
     std::ifstream input(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
 }
+static void panelSleep(const fs::path &root, const char *factory) {
+    uint64_t now = 1000;
+    sensors::Simulation backend;
+    sensors::Source light;
+    light.id = 2;
+    light.channels = sensors::bit(sensors::Channel::ambient_light);
+    CHECK(backend.add(light) == Error::ok);
+    Platform platform;
+    platform.monotonic = [&] { return now; };
+    platform.sensors = &backend;
+    platform.rtc_read = [](uint64_t &) { return Error::source_unavailable; };
+    platform.rtc_set = [](uint64_t, uint64_t &token) {
+        token = 1;
+        return Error::ok;
+    };
+    platform.rtc_result = [](uint64_t, bool &complete) {
+        complete = false;
+        return Error::ok;
+    };
+    unsigned level = 0, writes = 0;
+    platform.brightness_apply = [&](unsigned value) {
+        level = value;
+        ++writes;
+        return Error::ok;
+    };
+    Core core((root / "panel").string(), factory, platform);
+    CHECK(core.begin() == Error::ok);
+    Session owner{true, true, 1};
+    const auto request = [&](Method method, Writer &data) {
+        const auto reply = core.handle({method, 1, false, data.data}, owner);
+        CHECK(Reader{reply.payload}.n(2) == unsigned(Error::ok));
+    };
+    const auto set = [&](const char *key, const char *value) {
+        Writer data;
+        data.text(key);
+        data.text(value);
+        request(Method::settings_set, data);
+        core.tick();
+    };
+    set("brightness_mode", "automatic");
+    for (unsigned i = 0; i < 22; ++i) {
+        now += 1000;
+        core.tick();
+    }
+    CHECK(level == 10 && backend.nextWake() == now + 1000);
+    const auto samples = backend.sampleCount();
+    const auto applied = writes;
+    core.notifyDisplayOff();
+    const auto end = now + 3600000;
+    unsigned wakes = 0;
+    while (core.nextWake(DisplayState::off) <= end) {
+        const auto next = core.nextWake(DisplayState::off);
+        CHECK(next > now && ++wakes <= 3600);
+        now = next;
+        core.tick();
+    }
+    std::cout << "ALS off for one hour: " << wakes << " wakes, "
+              << backend.sampleCount() - samples << " samples\n";
+    CHECK(wakes == 0 && backend.sampleCount() == samples && writes == applied);
+    CHECK(backend.nextWake() == UINT64_MAX);
+    now = end;
+    core.tick();
+    CHECK(level == 10 && backend.nextWake() == UINT64_MAX);
+    // A separate diagnostic lease still owns ALS. Its bright cached sample must
+    // not raise the first post-wake frame, even at the same monotonic timestamp.
+    CHECK(backend.setValue(2, sensors::Channel::ambient_light, {1000, 0, 0}) == Error::ok);
+    Writer start;
+    start.n(1, 1);
+    start.n(2, 2);
+    start.n(light.channels, 1);
+    start.n(200);
+    start.n(5000);
+    request(Method::sensor_diagnostic, start);
+    core.tick();
+    CHECK(backend.sampleCount() == samples + 1 && backend.nextWake() == now + 200);
+    core.notifyDisplayOff();
+    now += 200;
+    core.tick();
+    CHECK(level == 10 && backend.sampleCount() == samples + 2);
+    core.notifyDisplayWake();
+    core.notifyDisplayWake();
+    CHECK(level == 10 && writes == applied);
+    core.tick();
+    CHECK(level == 10 && backend.nextWake() == now + 200);
+    now += 200;
+    core.tick();
+    core.tick();
+    CHECK(level == 15);
+    Writer stop;
+    stop.n(0, 1);
+    request(Method::sensor_diagnostic, stop);
+    core.tick();
+    CHECK(backend.nextWake() != UINT64_MAX);
+    Writer utc;
+    utc.n(1800000000, 8);
+    request(Method::time_set, utc);
+    core.tick();
+    core.notifyDisplayOff();
+    CHECK(backend.nextWake() == UINT64_MAX);
+    CHECK(core.nextWake(DisplayState::off) == now + 50);
+    set("power_profile", "night");
+    CHECK(level == 10 && backend.nextWake() == UINT64_MAX);
+    set("brightness_mode", "manual");
+    set("brightness_manual", "70");
+    set("power_profile", "balanced");
+    now += 1000;
+    core.tick();
+    CHECK(level == 70 && backend.nextWake() == UINT64_MAX);
+    core.notifyDisplayWake();
+    CHECK(level == 70 && backend.nextWake() == UINT64_MAX);
+}
+
 static void hardwareTests(const fs::path &root, const char *factory) {
     uint64_t at = 1000;
     sensors::Simulation backend;
@@ -445,6 +557,7 @@ int main(int argc, char **argv) {
     CHECK(fs::exists(preserved / backupObject));
     CHECK(bytes(preserved / "app-test.sensors.kv") == "private-data");
     CHECK(bytes(preserved / "grants.bin") == "durable-grants");
+    panelSleep(root, argv[2]);
     hardwareTests(root, argv[2]);
     std::cout << "Sensor Core/Lua permissions, lifecycle, diagnostics and budgets passed\n";
 }

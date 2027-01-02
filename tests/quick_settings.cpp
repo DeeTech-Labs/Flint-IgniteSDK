@@ -538,6 +538,7 @@ static void flashlight(const fs::path &store, const char *factory, const fs::pat
     c.notifyDisplayOff();
     c.tick();
     CHECK(text(c).find("Bluetooth") != std::string::npos);
+    c.notifyDisplayWake();
     tap(c, 74, 120);
     input(c, InputKind::touch_down, 120, 200);
     input(c, InputKind::touch_move, 120, 48);
@@ -566,6 +567,7 @@ static void flashlight(const fs::path &store, const char *factory, const fs::pat
     fail = false;
     now += 1000;
     CHECK(c.tick() && !c.brightnessRestorePending() && level == 40);
+    c.notifyDisplayWake();
     CHECK(settings(c).at("brightness_manual") == "62");
     set("power_profile", "balanced");
     now += 1000;
@@ -742,7 +744,23 @@ int main(int argc, char **argv) {
     core.tick();
     // The simulated sensor publishes 0 lux. Restore its target without a 5% slew.
     CHECK(brightness == 10 && settings(core).at("brightness_mode") == "automatic");
-    swipe(core, 80, 190, 220, 190);
+    tap(core, 74, 120);
+    swipe(core, 130, 192, 130, 40);
+    CHECK(brightness == 100);
+    failLevel = true;
+    core.notifyDisplayOff();
+    CHECK(core.brightnessRestorePending() && light.nextWake() == UINT64_MAX);
+    core.tick();
+    now += 1000;
+    core.tick();
+    CHECK(core.brightnessRestorePending() && core.nextWake(DisplayState::off) > now + 1000);
+    core.notifyDisplayWake();
+    CHECK(core.brightnessRestorePending() && light.nextWake() != UINT64_MAX);
+    failLevel = false;
+    core.tick();
+    now += 1000;
+    CHECK(core.tick() && !core.brightnessRestorePending() && brightness == 10);
+    openPanel(core);
     tap(core, 224, 133);
     CHECK(settings(core).at("brightness_mode") == "manual");
     now += 1000;

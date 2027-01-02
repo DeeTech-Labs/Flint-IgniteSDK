@@ -114,14 +114,16 @@ void Core::systemTick(uint64_t at) {
         brightnessTick(at);
 }
 void Core::brightnessTick(uint64_t at) {
+    brightnessNext_ = UINT64_MAX;
     if (!platform_.brightness_apply)
         return;
     const auto mode = settings_.find("brightness_mode");
     const bool automatic = mode != settings_.end() && mode->second == "automatic";
     const auto mask = sensors::bit(sensors::Channel::ambient_light);
+    const auto retryAt = at > UINT64_MAX - 1000 ? UINT64_MAX : at + 1000;
     sensors::SourceId wanted{};
     uint8_t priority = UINT8_MAX;
-    if (automatic)
+    if (automatic && !displayOff_)
         for (const auto &source : sensors_.catalog())
             if ((source.channels & mask) &&
                 (!wanted || source.priority < priority ||
@@ -134,39 +136,51 @@ void Core::brightnessTick(uint64_t at) {
             sensors_.systemDemand(lightSource_, mask, 0);
         lightSource_ = wanted;
         luxValid_ = false;
-        if (wanted)
-            brightnessError_ = sensors_.systemDemand(wanted, mask, 1000);
+        if (wanted) {
+            const auto demand = sensors_.systemDemand(wanted, mask, 1000);
+            if (demand != Error::ok)
+                brightnessError_ = demand;
+        }
     }
     if (brightnessUntil_ &&
         (at >= brightnessUntil_ || runtime_.consumerGeneration() != brightnessOwner_ ||
             authorizeApp("ui.brightness") != Error::ok))
         brightnessUntil_ = 0;
     unsigned target = settingNumber(settings_, "brightness_manual", 100);
-    if (automatic) {
-        const auto reading = sensors_.inspect(lightSource_, mask, false, at);
+    if (automatic)
         target = settingNumber(settings_, "brightness_fallback", 50);
-        if (reading.error == Error::ok) {
+    else if (!displayOff_)
+        awaitingLight_ = false;
+    if (automatic && !displayOff_) {
+        const auto reading = sensors_.inspect(lightSource_, mask, false, at);
+        const bool fresh = reading.sample.sampleId != lightSample_ ||
+            reading.sample.generation != lightGeneration_;
+        if (reading.error == Error::ok && (!awaitingLight_ || fresh)) {
             // Update the filter once per sample identity, never on cache reads.
             const auto lux = reading.sample.values[unsigned(sensors::Channel::ambient_light)].x;
             if (lux >= 0 && std::isfinite(lux)) {
                 if (!luxValid_)
                     filteredLux_ = lux;
-                else if (reading.sample.sampleId != lightSample_ ||
-                    reading.sample.generation != lightGeneration_)
+                else if (fresh)
                     filteredLux_ += (lux - filteredLux_) * 0.25;
                 lightSample_ = reading.sample.sampleId;
                 lightGeneration_ = reading.sample.generation;
                 luxValid_ = true;
+                awaitingLight_ = false;
                 target =
                     unsigned(std::clamp(10.0 + 22.5 * std::log10(1.0 + filteredLux_), 10.0, 100.0));
             }
         } else
             luxValid_ = false;
-        systemNext_ = std::min(systemNext_, at > UINT64_MAX - 1000 ? UINT64_MAX : at + 1000);
+        brightnessNext_ = std::min(brightnessNext_, retryAt);
     }
+    // Keep the last confirmed policy level until a new sample arrives.
+    // Temporary app and flashlight levels must not become the wake target.
+    if (automatic && awaitingLight_ && policyBrightness_ <= 100)
+        target = policyBrightness_;
     if (brightnessUntil_) {
         target = brightnessOverride_;
-        systemNext_ = std::min(systemNext_, brightnessUntil_);
+        brightnessNext_ = std::min(brightnessNext_, brightnessUntil_);
     }
     const unsigned cap = powerPolicy().brightnessCap;
     const unsigned light = quick_.lightDrag ? quick_.lightDrag : quick_.lightLevel;
@@ -186,7 +200,7 @@ void Core::brightnessTick(uint64_t at) {
         at < brightnessAt_ || at - brightnessAt_ >= 1000;
     if (!due && lightState_ != LightState::waiting && (retry || target != brightness_) &&
         brightnessAt_ <= UINT64_MAX - 1000)
-        systemNext_ = std::min(systemNext_, brightnessAt_ + 1000);
+        brightnessNext_ = std::min(brightnessNext_, brightnessAt_ + 1000);
     const bool filtered =
         !light && !restoring && automatic && !brightnessUntil_ && brightness_ <= 100 && !overCap;
     const auto delta = std::abs(int(target) - int(brightness_));
@@ -202,7 +216,7 @@ void Core::brightnessTick(uint64_t at) {
         if (brightnessError_ == Error::ok)
             brightness_ = value;
         else if (!restoring || firstRestore)
-            systemNext_ = std::min(systemNext_, at > UINT64_MAX - 1000 ? UINT64_MAX : at + 1000);
+            brightnessNext_ = std::min(brightnessNext_, retryAt);
         // After the first retry nextWake() only schedules further retries
         // for an active display. Always recompute the current policy.
         if (restoring)
@@ -213,6 +227,8 @@ void Core::brightnessTick(uint64_t at) {
         lightState_ = LightState::idle;
     if (light)
         lightState_ = LightState::active;
+    if (lightState_ == LightState::idle && !brightnessUntil_ && brightnessError_ == Error::ok)
+        policyBrightness_ = brightness_;
 }
 static const char *bleLabel(BleLinkState state, bool ru) {
     switch (state) {

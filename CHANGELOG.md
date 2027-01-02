@@ -128,6 +128,7 @@ The format follows Keep a Changelog.
 - Regression coverage for malformed images, clipping, theme/cache invalidation, large catalogs, touch and generation isolation.
 
 ### Changed
+- Suspend automatic brightness sampling while the panel is off. Display adapters must call `Core::notifyDisplayWake()` on leaving off before checking brightness restoration. The last acknowledged policy level remains capped until a fresh sample arrives.
 - Reduce Lua memory pressure in the factory Countdown (`system.timer` version 2). English and Russian views run within a 31 KiB Lua heap in host tests.
 - Let display adapters omit the stock watch face redraw deadline after panel shutdown. Rebuild C++ consumers for the new signature. Calls to `Core::nextWake()` use the visible-screen schedule by default.
 - Reduce Lua memory use when opening and scrolling the Spark Apps list. The launcher now reuses the first row’s node IDs to locate the other rows.

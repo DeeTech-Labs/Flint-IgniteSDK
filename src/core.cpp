@@ -775,8 +775,8 @@ uint64_t Core::nextWake(DisplayState display) const {
         return at;
     auto next = std::min({clockRedrawDeadline(at, display), clockHoldDeadline(),
         runtime_.nextWake(), sensors_.nextWake(foregroundBinding_.key), backgroundNextWake(),
-        systemNext_, alarmNext_, timer_.deadline, nextEpochSave_, startupUntil_, operationUntil_,
-        quick_.releaseAt});
+        systemNext_, brightnessNext_, alarmNext_, timer_.deadline, nextEpochSave_, startupUntil_,
+        operationUntil_, quick_.releaseAt});
     // While the OS needs a visible frame, keep a rate-limited restore deadline.
     // A sleeping panel gets one scheduled retry, then waits for an independent wake.
     if (display == DisplayState::active && lightState_ == LightState::waiting &&

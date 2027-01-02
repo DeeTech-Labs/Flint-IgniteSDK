@@ -281,6 +281,13 @@ touch guard and app focus intact. Pairing, alarms and foreground changes also
 end the flashlight. On exit Core immediately restores the current policy
 with the latest profile ceiling, automatic reading or manual setting.
 
+After confirmed shutdown Core releases only the system ambient-light demand.
+On leaving off, call `Core::notifyDisplayWake()` once on the owner thread before
+checking brightness restoration. This includes button, gesture and alert wakes.
+Core resumes automatic brightness and holds the last confirmed policy level,
+subject to the current profile cap, until a fresh sample arrives. Other sensor
+consumers and timer deadlines continue throughout sleep.
+
 Check `Core::brightnessRestorePending()` after `scene()` and before revealing
 the screen. While it returns `true`, withhold ordinary frames. Core also
 skips synchronous `Platform::present` during recovery. After acknowledgement,

@@ -439,10 +439,28 @@ void Core::closeQuick() {
 }
 
 void Core::notifyDisplayOff() {
+    displayOff_ = true;
+    awaitingLight_ = true;
     if (quick_.page == QuickAction::light)
         closeQuick();
     else if (quick_.pending == QuickAction::light || quick_.pressed == QuickAction::light)
         cancelQuickContact();
+    if (lightSource_ || (settings_.contains("brightness_mode") &&
+                            settings_.at("brightness_mode") == "automatic"))
+        brightnessTick(platform_.monotonic());
+}
+
+void Core::notifyDisplayWake() {
+    if (!displayOff_)
+        return;
+    displayOff_ = false;
+    const auto at = platform_.monotonic();
+    // A diagnostic or app may have kept the sensor running while the panel slept.
+    const auto cached =
+        sensors_.inspect(0, sensors::bit(sensors::Channel::ambient_light), false, at);
+    lightSample_ = cached.sample.sampleId;
+    lightGeneration_ = cached.sample.generation;
+    brightnessTick(at);
 }
 
 bool Core::brightnessRestorePending() const {
