@@ -35,12 +35,12 @@ build/docs-installed/bin/ignite check build/my-clock.ignit
 build/docs-installed/bin/ignite run build/my-clock.ignit --time 12:34 --locale en --image build/my-clock.ppm
 ```
 
-The installed SDK includes 20 example projects in `share/FlintIgniteSDK/examples/`.
+The installed SDK includes 24 example projects in `share/FlintIgniteSDK/examples/`.
 The number of ready-to-run `sample.ignit` files depends on Lua support.
 
 - **All builds** include nine packages for [Hello World](HELLO-WORLD.md) and eight [declarative watchfaces](WATCHFACES.md).
 - **Lua builds** include 18 packages in total. The extra nine cover Classic, Orbit and seven apps — [Ignite Steps](MULTI-SCREEN.md), [Calculator](CALCULATOR.md), [Calendar](CALENDAR.md), [Stopwatch](STOPWATCH.md), [Timer](TIMER.md), [World Clock](WORLD-CLOCK.md) and [Device Info](DEVICE-INFO.md).
-- `text-layout` and `thermometer-service` ship as source projects in both builds.
+- [Six examples](VISUAL-EXAMPLES.md) ship as source projects in both builds. These are Counter, Icons, Text Layout, Sensors, Thermometer Service and PC Monitor.
 
 Run `ignite doctor` to check a local installation. From a source checkout, specify the directory containing the built tools.
 
@@ -89,6 +89,23 @@ directory with the factory theme and both locales.
   Otherwise the command reports an error. Scenarios provide
   their own steps. Without the new options, Lua keeps its existing simulator
   time and locale behavior.
+
+## Offline package storage
+
+Supply `--factory`, `--storage-root` or both distinct directories. Point directly at the directory containing `.ref` files. Keep the snapshot offline and stable during inspection. Use direct paths without links or `..`.
+
+```sh
+build/docs-installed/bin/ignite storage --factory build/docs-installed/share/FlintIgniteSDK/factory
+python3 tools/ignite.py storage --storage-root snapshot/.ignite-simulator --validator build/docs-sdk/ignite-check --json
+```
+
+The command counts logical bytes of top-level regular files. Physical LittleFS allocation and flash wear cannot be inferred from these sizes. The reader checks containers and manifests without launching applications, recovering storage or cleaning up files.
+
+JSON `roots` gives separate totals per directory. `packages` breaks down the same bytes by ID. Add only the `total` values of distinct roots. `factory` counts bundled packages, `active` counts currently referenced objects and `rollback` counts distinct older versions from the same publisher. The current object's `.r.tmp` reference takes precedence. User objects matching an ID in the supplied factory directory count as `shadowed`. If the supplied factory scan is incomplete, other verified user objects count as `priority_unknown` because a factory package might take precedence. With `--storage-root` alone, `active` and `rollback` describe only that directory.
+
+Reference files count as `references`. Attribution of `private` and `shared` data relies on filenames alone, without reading records.
+
+Other categories cover upload files (`transfer`), system files (`system`), transaction remnants (`pending`) and remaining files (`unknown`), including unreferenced objects. Only factory packages and user objects selected by current or rollback references undergo integrity checks. Even a damaged unreferenced object counts as `unknown`. Exit 0 and `complete: true` describe byte accounting, not the integrity of every file. Read errors, damaged references or checked packages, snapshot changes, subdirectories and links produce a partial report with `complete: false`, `issues` counts and exit 1. Unsafe entries are skipped. Invalid arguments return 2.
 
 ## Package contents and CI limits
 
