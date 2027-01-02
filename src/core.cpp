@@ -759,7 +759,8 @@ uint64_t Core::nextWake(DisplayState display) const {
         return at;
     auto next = std::min({clockRedrawDeadline(at, display), clockHoldDeadline(),
         runtime_.nextWake(), sensors_.nextWake(foregroundBinding_.key), backgroundNextWake(),
-        systemNext_, alarmNext_, timer_.deadline, nextEpochSave_, startupUntil_, operationUntil_});
+        systemNext_, alarmNext_, timer_.deadline, nextEpochSave_, startupUntil_, operationUntil_,
+        quick_.releaseAt});
     // Backend conversion/sampling deadlines must wake an otherwise idle Core. Do not use
     // Broker's combined wake here: a throttled service's pending event must wait for tokens.
     if (platform_.sensors)
@@ -2731,6 +2732,8 @@ Frame Core::handle(const Frame &request, Session &session) {
                     fail(Error::invalid_argument);
                     break;
                 }
+                if (quick_.page == QuickAction::tools)
+                    operationDirty_ = true;
                 error = lastBlePolicyError_ = platform_.ble_check(value == "1");
                 if (error != Error::ok)
                     break;

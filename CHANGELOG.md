@@ -71,8 +71,9 @@ The format follows Keep a Changelog.
 - Keep revocation denied in RAM if durable persistence fails, suppress pending readings after revoke, and distinguish saved output policy from failed hardware acknowledgement.
 
 ### Added
+- Swipe left in Spark quick settings for a white-screen flashlight, a temporary touch guard and the local Bluetooth setting. Both pages work without Lua. Rebuild Core and factory `system.status` v6 together. [OS adapters](docs/en/UI-LAYOUT.md#second-quick-settings-page) can use `Core::consumePowerButton` to release the guard on an active display while preserving wake from screen off.
 - Show when Spark last synchronized its clock and warn when the factory face is running from a saved checkpoint. Companion can read `last_sync_utc` and `time_source` with `settings_get`. Rebuild Core and factory packages together.
-- Open Quick settings from the Spark watch face to see the active power profile and switch directly to Economy. Turning Economy off selects Balanced. Watch only has distinct Exit and Economy actions. Rebuild Core and factory `system.status` v5 together.
+- Open Quick settings from the Spark watch face to see the active power profile and switch directly to Economy. Turning Economy off selects Balanced. Watch only has distinct Exit and Economy actions.
 - Choose the hour format, date order and first day of the week in [Settings → Formats](docs/en/UI-LAYOUT.md#time-and-date-formats) or through Companion. The stock clock and its preview show the chosen date and hour format, including AM/PM for 12-hour time. Events v2 follows the first weekday and local date and time formats without changing stored events.
 - Check candidate SDK revisions in ESP32-S3 and Linux Flare builds, compare their factory packages and report proposed submodule updates in GitHub Actions.
 - Add five persistent Spark power profiles. Factory Settings and Flare select a profile directly, preserving the user's display, motion and sound preferences.

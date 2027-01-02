@@ -4,6 +4,7 @@
 #include <new>
 namespace flint {
 namespace {
+constexpr uint64_t QuickHoldMs = 2000;
 bool presentationButton(int x, int y) {
     return x >= 16 && x < 264 && y >= 180 && y < 234;
 }
@@ -199,7 +200,9 @@ std::string Core::uiText(std::string text, int width) {
 bool Core::presentation(std::string_view id, std::string_view component) {
     if (!platform_.system_ui)
         return false;
-    if (component != "quick")
+    if (id != "system.status" ||
+        (component != "quick" && component != "tools" && component != "light" &&
+            component != "lock"))
         closeQuick();
     edge_.reset();
     chooser_.reset();
@@ -213,7 +216,10 @@ bool Core::presentation(std::string_view id, std::string_view component) {
     Installed package;
     if (packages_.locate(id, package) != Error::ok || !package.factory)
         return false;
-    if (platform_.available_memory && platform_.available_memory().internal_bytes < sizeof(Runtime))
+    // Moving between panel pages reuses its one runtime, including when unlocking.
+    const bool reuseQuick = quick_.owner && presentation_;
+    if (!reuseQuick && platform_.available_memory &&
+        platform_.available_memory().internal_bytes < sizeof(Runtime))
         return false;
     if (!presentation_)
         presentation_.reset(new (std::nothrow) Runtime);
@@ -432,13 +438,43 @@ void Core::quickSettingChanged(QuickAction first, QuickAction second) {
     operationDirty_ = true;
 }
 
+void Core::cancelQuickContact() {
+    navigationContact_.reset();
+    quick_.pending = QuickAction::none;
+    quick_.pressed = QuickAction::none;
+    quick_.ready = false;
+    quick_.releaseAt = UINT64_MAX;
+    operationDirty_ = true;
+}
+
+bool Core::consumePowerButton(DisplayState display) {
+    if (quick_.page != QuickAction::lock)
+        return false;
+    cancelQuickContact();
+    if (display == DisplayState::off)
+        return false;
+    quick_.pending = QuickAction::tools;
+    return true;
+}
+
 Core::QuickAction Core::quickHit(int x, int y) const {
+    if (quick_.page == QuickAction::light)
+        return x >= 0 && x < 280 && y >= 0 && y < 240 ? QuickAction::tools : QuickAction::none;
+    if (quick_.page == QuickAction::lock)
+        return x >= 24 && x < 256 && y >= 148 && y < 216 ? QuickAction::unlock : QuickAction::none;
     if (x < 0 || x >= 280 || y < 0 || y >= 232)
         return QuickAction::none;
     if (y < 56)
         return x < 58 ? QuickAction::close : QuickAction::none;
     if (x < 12 || x >= 268)
         return QuickAction::none;
+    if (quick_.page == QuickAction::tools) {
+        if (y >= 216)
+            return QuickAction::none;
+        if (x < 136)
+            return QuickAction::light;
+        return x >= 144 ? QuickAction::lock : QuickAction::none;
+    }
     if (y < 100) {
         if (powerPolicy().watchOnly) {
             if (x < 136)
@@ -469,20 +505,29 @@ Error Core::quickInput(InputEvent event) {
     const auto now = platform_.monotonic();
     if (event.at > now)
         return Error::invalid_argument;
+    const bool locked = quick_.page == QuickAction::lock;
+    if (locked && event.kind == InputKind::focus_lost) {
+        cancelQuickContact();
+        return Error::ok;
+    }
     if (event.kind == InputKind::focus_lost) {
         closeQuick();
         return runtime_.scripted() ? runtime_.postInput(event) : Error::ok;
     }
     if (event.kind == InputKind::touch_cancel) {
-        if (navigationContact_ && navigationContact_->pointer == event.pointer) {
-            navigationContact_.reset();
-            quick_.pressed = QuickAction::none;
-            operationDirty_ = true;
-        }
+        if (navigationContact_ && navigationContact_->pointer == event.pointer)
+            cancelQuickContact();
         return Error::ok;
     }
     if (quick_.pending != QuickAction::none)
         return Error::ok;
+    // A new down after a missing release must never inherit an old hold.
+    if (locked && event.kind == InputKind::touch_down && navigationContact_) {
+        const bool same = navigationContact_->pointer == event.pointer;
+        cancelQuickContact();
+        if (!same)
+            return Error::ok;
+    }
     const auto hit = quickHit(event.x, event.y);
     if (event.kind == InputKind::touch_down && !navigationContact_) {
         if (event.x < 0 || event.x >= 280 || event.y < 0 || event.y >= 240)
@@ -490,6 +535,9 @@ Error Core::quickInput(InputEvent event) {
         navigationContact_ = NavigationContact{
             quick_.owner, event.at ? event.at : now, event.value, event.x, event.y, event.pointer};
         quick_.pressed = hit;
+        quick_.slider = hit == QuickAction::level;
+        if (hit == QuickAction::unlock && navigationContact_->at <= UINT64_MAX - QuickHoldMs)
+            quick_.releaseAt = navigationContact_->at + QuickHoldMs;
         operationDirty_ = true;
     } else if (!navigationContact_ || navigationContact_->pointer != event.pointer ||
         (event.kind != InputKind::touch_move && event.kind != InputKind::touch_up))
@@ -501,6 +549,8 @@ Error Core::quickInput(InputEvent event) {
     if (hit != quick_.pressed || (hit != QuickAction::level && dx + std::abs(up) > 8)) {
         operationDirty_ |= quick_.pressed != QuickAction::none;
         quick_.pressed = QuickAction::none;
+        quick_.releaseAt = UINT64_MAX;
+        quick_.ready = false;
     }
     if (quick_.pressed == QuickAction::level) {
         // Preview locally. Exactly one durable update on release, none on a cancelled drag.
@@ -510,10 +560,25 @@ Error Core::quickInput(InputEvent event) {
         quick_.level = level;
     }
     if (event.kind == InputKind::touch_up) {
-        navigationContact_.reset();
-        quick_.pending = up >= 48 && up * 2 >= dx * 3 ? QuickAction::close : quick_.pressed;
-        quick_.pressed = QuickAction::none;
-        operationDirty_ = true;
+        auto action = quick_.pressed;
+        if (locked) {
+            const auto end = event.at ? event.at : now;
+            action = action == QuickAction::unlock && end >= contact.at &&
+                    end - contact.at >= QuickHoldMs
+                ? QuickAction::tools
+                : QuickAction::none;
+        } else if (!quick_.slider && quick_.page != QuickAction::light) {
+            if (up >= 48 && up * 2 >= dx * 3)
+                action = QuickAction::close;
+            else if (dx >= 48 && dx * 2 >= std::abs(up) * 3) {
+                if (event.x < contact.x && quick_.page == QuickAction::open)
+                    action = QuickAction::tools;
+                else if (event.x > contact.x && quick_.page == QuickAction::tools)
+                    action = QuickAction::open;
+            }
+        }
+        cancelQuickContact();
+        quick_.pending = action;
     }
     return Error::ok;
 }
@@ -524,15 +589,28 @@ void Core::quickTick() {
         closeQuick();
         return;
     }
+    if (quick_.releaseAt != UINT64_MAX && platform_.monotonic() >= quick_.releaseAt) {
+        quick_.ready = true;
+        quick_.releaseAt = UINT64_MAX;
+        operationDirty_ = true;
+    }
     const auto action = quick_.pending;
     quick_.pending = QuickAction::none;
-    if (action == QuickAction::open) {
-        if (!presentation("system.status", "quick")) {
+    if (action == QuickAction::open || action == QuickAction::tools ||
+        action == QuickAction::light || action == QuickAction::lock) {
+        const auto component = action == QuickAction::open ? "quick"
+            : action == QuickAction::tools                 ? "tools"
+            : action == QuickAction::light                 ? "light"
+                                                           : "lock";
+        if (!presentation("system.status", component)) {
             closeQuick();
             return;
         }
         notice_ = true;
         noticeKey_ = "quick";
+        quick_.page = action;
+        if (action != QuickAction::open)
+            return;
         operationUntil_ = UINT64_MAX;
         quick_.automaticAvailable = platform_.brightness_apply && autoBrightnessAvailable();
         Installed settings;

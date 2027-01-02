@@ -194,6 +194,54 @@ Error Core::quickRender(FlintRender::Scene &scene) {
         const auto it = locale_.find(key);
         return it == locale_.end() ? std::string(fallback) : uiText(it->second, 192);
     };
+    constexpr uint16_t accent = 0xfffe, background = 0xfffd, pressed = 0xfffa, mutedInk = 0xfff9;
+    const bool ru = locale_.contains("language_code") && locale_.at("language_code") == "ru";
+    Values values;
+    if (quick_.page == QuickAction::light)
+        return presentation_->render(values, scene);
+    if (quick_.page == QuickAction::lock) {
+        values["quick.locked"] = ru ? "Касания заблокированы" : "Touch locked";
+        values["quick.hint"] = ru ? "Удержите 2 с и отпустите" : "Hold for 2 s and release";
+        values["quick.hold"] = quick_.ready         ? (ru ? "Отпустите" : "Release")
+            : quick_.pressed == QuickAction::unlock ? (ru ? "Держите…" : "Keep holding…")
+                                                    : (ru ? "Разблокировать" : "Unlock");
+        const auto result = presentation_->render(values, scene);
+        if (result != Error::ok)
+            return result;
+        if (scene.count != 6)
+            return Error::invalid_package;
+        if (quick_.ready) {
+            scene.ops[4].color = accent;
+            scene.ops[5].color = background;
+        } else if (quick_.pressed == QuickAction::unlock)
+            scene.ops[4].color = pressed;
+        return Error::ok;
+    }
+    if (quick_.page == QuickAction::tools) {
+        const bool available =
+            (platform_.capabilities & CapBlePolicy) && platform_.ble_check && platform_.ble_apply;
+        const bool enabled =
+            settings_.contains("ble_enabled") && settings_.at("ble_enabled") == "1";
+        values["quick.ble"] = !available       ? (ru ? "Недоступен" : "Unavailable")
+            : lastBlePolicyError_ != Error::ok ? (ru ? "Ошибка" : "Error")
+            : enabled                          ? (ru ? "Вкл." : "On")
+                                               : (ru ? "Выкл." : "Off");
+        values["quick.light"] = ru ? "Фонарик" : "Flashlight";
+        values["quick.lock"] = ru ? "Блокировка" : "Lock";
+        values["quick.touch"] = ru ? "касаний" : "touch input";
+        const auto result = presentation_->render(values, scene);
+        if (result != Error::ok)
+            return result;
+        if (scene.count != 14)
+            return Error::invalid_package;
+        if (quick_.pressed == QuickAction::close)
+            scene.ops[1].color = pressed;
+        if (quick_.pressed == QuickAction::light)
+            scene.ops[5].color = pressed;
+        if (quick_.pressed == QuickAction::lock)
+            scene.ops[6].color = pressed;
+        return Error::ok;
+    }
     const bool automatic =
         settings_.contains("brightness_mode") && settings_.at("brightness_mode") == "automatic";
     const bool muted = settings_.contains("audio_muted") && settings_.at("audio_muted") == "1";
@@ -202,10 +250,8 @@ Error Core::quickRender(FlintRender::Scene &scene) {
     const unsigned cap = powerPolicy().brightnessCap;
     const bool valid = platform_.brightness_apply && level >= 5 && level <= 100 &&
         (dragging || brightnessError_ == Error::ok);
-    const bool ru = locale_.contains("language_code") && locale_.at("language_code") == "ru";
     const auto &policy = powerPolicy();
     const bool economy = policy.name == "economy";
-    Values values;
     static constexpr struct {
         const char *key, *en, *ru;
     } names[] = {{"balanced", "Balanced", "Сбалансированный"},
@@ -261,6 +307,8 @@ Error Core::quickRender(FlintRender::Scene &scene) {
         SettingsButton,
         Gear,
         SettingsLabel,
+        PageOne,
+        PageTwo,
         Count
     };
     if (scene.count != Count)
@@ -271,7 +319,6 @@ Error Core::quickRender(FlintRender::Scene &scene) {
             op.kind != FlintRender::Bitmap && !(op.kind == FlintRender::Text && op.font == 0))
             return Error::invalid_package;
     }
-    constexpr uint16_t accent = 0xfffe, background = 0xfffd, pressed = 0xfffa, mutedInk = 0xfff9;
     auto &ops = scene.ops;
     if (quick_.pressed == QuickAction::close)
         ops[Back].color = pressed;
