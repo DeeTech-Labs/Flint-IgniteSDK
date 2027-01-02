@@ -145,21 +145,29 @@ PendingWrite::~PendingWrite() {
     if (!temporary_.empty())
         unlink(temporary_.c_str());
 }
-Error PendingWrite::prepare(const std::string &path, std::span<const uint8_t> bytes) {
-    if (!temporary_.empty())
-        return Error::invalid_state;
-    auto temporary = path + ".tmp";
+static Error writeTemporary(const std::string &temporary, std::span<const uint8_t> bytes) {
     FILE *file = fopen(temporary.c_str(), "wb");
     if (!file)
         return Error::io_error;
-    path_ = path;
-    temporary_ = std::move(temporary);
     bool ok = fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size();
     if (fflush(file) || fsync(fileno(file)))
         ok = false;
     if (fclose(file))
         ok = false;
+    if (!ok)
+        unlink(temporary.c_str());
     return ok ? Error::ok : Error::io_error;
+}
+Error PendingWrite::prepare(const std::string &path, std::span<const uint8_t> bytes) {
+    if (!temporary_.empty())
+        return Error::invalid_state;
+    auto temporary = path + ".tmp";
+    const auto error = writeTemporary(temporary, bytes);
+    if (error == Error::ok) {
+        path_ = path;
+        temporary_ = std::move(temporary);
+    }
+    return error;
 }
 Error PendingWrite::publish() {
     if (!temporary_.empty() && replaceFile(temporary_.c_str(), path_.c_str()))
@@ -228,6 +236,30 @@ static bool objectName(std::string_view name) {
             return false;
     return true;
 }
+// The digest in .ref selects the matching predecessor as well as the immutable object.
+// Until that single switch, a staged predecessor cannot shadow the live rollback target.
+static std::string stagedPrevious(const std::string &root, std::string_view object) {
+    return root + "/" + std::string(object.substr(0, 64)) + ".r.tmp";
+}
+static bool previousPath(
+    const std::string &root, const std::string &ref, std::string_view object, std::string &path) {
+    if (objectName(object)) {
+        path = stagedPrevious(root, object);
+        struct stat st{};
+        if (stat(path.c_str(), &st) == 0)
+            return S_ISREG(st.st_mode);
+        if (errno != ENOENT)
+            return false;
+    }
+    path = ref + ".previous";
+    return true;
+}
+static bool readReferences(const std::string &root, const std::string &ref,
+    ObjectReference &current, ObjectReference &previous) {
+    std::string path;
+    return current.read(ref) && previousPath(root, ref, current.value(), path) &&
+        previous.read(path, true);
+}
 static bool missingOrOversized(const std::string &path) {
     // File::open rejects missing and oversized objects. Other I/O failures are not
     // proof of corruption and must not authorize a rollback or replacement.
@@ -244,13 +276,12 @@ static void collectObjects(const std::string &root, const std::vector<std::strin
     // listFiles sorts the names. Track one bit per object without duplicating their strings.
     std::vector<bool> used(objects.size());
     for (const auto &ref : refs) {
-        for (const bool previous : {false, true}) {
-            ObjectReference reference;
-            const auto path = root + "/" + ref + (previous ? ".previous" : "");
-            if (!reference.read(path, previous))
-                return;
-            const auto found = std::lower_bound(objects.begin(), objects.end(), reference.value());
-            if (found != objects.end() && *found == reference.value())
+        ObjectReference current, previous;
+        if (!readReferences(root, root + "/" + ref, current, previous))
+            return;
+        for (const auto value : {current.value(), previous.value()}) {
+            const auto found = std::lower_bound(objects.begin(), objects.end(), value);
+            if (found != objects.end() && *found == value)
                 used[found - objects.begin()] = true;
         }
     }
@@ -285,15 +316,32 @@ Error PackageManager::begin(const std::function<Error(std::string_view)> &recove
     }
     if (!listFiles(root_, ".ref", names))
         return Error::io_error;
+    bool keepStaged = false;
     for (const auto &ref : names) {
         auto id = ref.substr(0, ref.size() - 4);
         if (!identifier(id))
             continue;
         auto path = root_ + "/" + ref;
         ObjectReference reference;
-        if (!reference.read(path))
+        if (!reference.read(path)) {
+            keepStaged = true;
             continue; // An I/O error does not establish corruption or justify a rollback.
+        }
         const std::string object(reference.value());
+        std::string previousFile;
+        if (!previousPath(root_, path, object, previousFile)) {
+            keepStaged = true;
+            continue;
+        }
+        // A process may have stopped after switching .ref but before folding the
+        // selected predecessor into the normal .previous file.
+        const auto canonical = path + ".previous";
+        if (previousFile != canonical) {
+            if (replaceFile(previousFile.c_str(), canonical.c_str()))
+                keepStaged = true;
+            else
+                previousFile = canonical;
+        }
         Manifest current;
         const auto status =
             objectName(object) ? inspect(root_ + "/" + object, current) : Error::invalid_package;
@@ -305,7 +353,7 @@ Error PackageManager::begin(const std::function<Error(std::string_view)> &recove
         if (status == Error::io_error && !missingOrOversized(root_ + "/" + object))
             continue;
         if (status != Error::ok || current.id != id) {
-            if (!reference.read(path + ".previous", true))
+            if (!reference.read(previousFile, true))
                 continue;
             const std::string previous(reference.value());
             Manifest backup;
@@ -320,7 +368,8 @@ Error PackageManager::begin(const std::function<Error(std::string_view)> &recove
     collectObjects(root_, names);
     if (listFiles(root_, ".tmp", names))
         for (const auto &temporary : names)
-            unlink((root_ + "/" + temporary).c_str());
+            if (!keepStaged || !temporary.ends_with(".r.tmp"))
+                unlink((root_ + "/" + temporary).c_str());
     return Error::ok;
 }
 Error PackageManager::inspect(const std::string &path, Manifest &m) const {
@@ -881,16 +930,12 @@ Error PreparedInstall::advance(uint32_t budget) {
             state.phase = Phase::collect_remove;
         } else if (name.ends_with(".ref")) {
             // Read at most two tiny references per step, never a catalog-sized set.
-            for (const bool previous : {false, true}) {
-                const auto path = state.root + "/" + name + (previous ? ".previous" : "");
-                ObjectReference reference;
-                if (!reference.read(path, previous))
-                    return state.error = Error::io_error;
-                if (reference.value() == state.garbage) {
-                    state.references.close();
-                    state.phase = Phase::collect_next;
-                    break;
-                }
+            ObjectReference current, previous;
+            if (!readReferences(state.root, state.root + "/" + name, current, previous))
+                return state.error = Error::io_error;
+            if (current.value() == state.garbage || previous.value() == state.garbage) {
+                state.references.close();
+                state.phase = Phase::collect_next;
             }
         }
         break;
@@ -950,6 +995,12 @@ Error PackageManager::advanceCommit(PreparedInstall &prepared, std::string &id, 
     const auto ref = root_ + "/" + state.candidateManifest.id + ".ref";
     const auto object = hexDigest(state.candidatePackage.digest()) + ".ignit";
     const auto objectPath = root_ + "/" + object;
+    const bool stageBackup = !state.previousRef.empty() && state.previousRef != object;
+    auto abortPublication = [&] {
+        if (stageBackup)
+            unlink(stagedPrevious(root_, object).c_str());
+        return state.error = Error::io_error;
+    };
     switch (state.publication) {
     case 0: {
         File currentStaging;
@@ -962,30 +1013,51 @@ Error PackageManager::advanceCommit(PreparedInstall &prepared, std::string &id, 
             return state.error = Error::stale_handle;
         break;
     }
-    case 1:
-        if (!state.previousRef.empty() &&
-            !writeAtomic(ref + ".previous",
+    case 1: {
+        // Repairing the same object must not replace its backup with itself.
+        if (state.previousRef == object)
+            break;
+        const auto pending = stagedPrevious(root_, object);
+        if (state.previousRef.empty()) {
+            if (unlink(pending.c_str()) && errno != ENOENT)
+                return state.error = Error::io_error;
+            break;
+        }
+        const auto temporary = ref + ".previous.tmp";
+        if (writeTemporary(temporary,
                 {reinterpret_cast<const uint8_t *>(state.previousRef.data()),
-                    state.previousRef.size()}))
+                    state.previousRef.size()}) != Error::ok)
             return state.error = Error::io_error;
+        if (replaceFile(temporary.c_str(), pending.c_str())) {
+            unlink(temporary.c_str());
+            return state.error = Error::io_error;
+        }
         break;
+    }
     case 2:
         if (!renameOpenFiles_)
             state.candidateFile.close();
         if (replaceFile(staging().c_str(), objectPath.c_str()))
-            return state.error = Error::io_error;
+            return abortPublication();
         if (renameOpenFiles_ ? !state.candidateFile.refreshAfterRename()
                              : !state.candidateFile.reopenMoved(objectPath))
-            return state.error = Error::io_error;
+            return abortPublication();
         break;
-    case 3:
+    case 3: {
+        const auto pending = stagedPrevious(root_, object);
+        const auto previous = ref + ".previous";
         if (!writeAtomic(ref, {reinterpret_cast<const uint8_t *>(object.data()), object.size()}))
-            return state.error = Error::io_error;
+            return abortPublication();
+        // Already committed. If this housekeeping rename fails, readers use the
+        // selected predecessor in place and begin() retries the rename.
+        if (stageBackup)
+            replaceFile(pending.c_str(), previous.c_str());
         ++revision_;
         state.committed = true;
         id = state.candidateManifest.id;
         completed = true;
         break;
+    }
     default:
         return Error::invalid_state;
     }
@@ -1042,8 +1114,8 @@ Error PackageManager::rollback(std::string_view id, const std::function<Error()>
     if (current.factory)
         return Error::permission_denied;
     auto ref = root_ + "/" + std::string(id) + ".ref";
-    ObjectReference reference;
-    if (!reference.read(ref + ".previous", true))
+    ObjectReference active, reference;
+    if (!readReferences(root_, ref, active, reference))
         return Error::io_error;
     const auto previous = reference.value();
     if (!objectName(previous) || root_ + "/" + std::string(previous) == current.path)

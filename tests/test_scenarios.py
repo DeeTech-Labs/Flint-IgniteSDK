@@ -53,6 +53,31 @@ with tempfile.TemporaryDirectory(dir=ROOT / "temp") as directory:
     assert foreign.read_bytes() == b"keep"
     assert set(store.iterdir()) == {foreign, state}
 
+    # Restart at the .ref switch, before the staged predecessor has been renamed.
+    replay = root / "interrupted-update"
+    run(scenario, replay)
+    replay_state = replay / state.name
+    current = replay_state / "example.counter.ref"
+    previous = replay_state / "example.counter.ref.previous"
+    original = current.read_bytes()
+    package.write_bytes(compile_project(dict(project, version=2), project_path.parent))
+    run(restored, replay)
+    assert current.read_bytes() != original and previous.read_bytes() == original
+    pending = replay_state / (Path(current.read_text()).stem + ".r.tmp")
+    previous.rename(pending)
+    run(restored, replay)
+    assert not pending.exists() and previous.read_bytes() == original
+    assert (replay_state / original.decode("ascii")).read_bytes() == data
+    # Uncommitted writes must also be admitted and discarded on startup.
+    partial = [replay_state / name for name in (
+        "example.counter.ref.previous.tmp", "example.counter.ref.tmp", "a" * 64 + ".r.tmp")]
+    for path in partial:
+        path.write_bytes(original)
+    run(restored, replay)
+    assert not any(path.exists() for path in partial)
+    assert previous.read_bytes() == original
+    package.write_bytes(data)
+
     def direct(storage, success):
         command = [RUN, str(package), "1", "0", str(root / "direct.ppm"),
             "--scenario", str(storage), str(root / "factory")]
@@ -69,11 +94,13 @@ with tempfile.TemporaryDirectory(dir=ROOT / "temp") as directory:
     (unowned / state.name).mkdir(parents=True)
     direct(unowned, False)
     assert not list((unowned / state.name).iterdir())
-    unexpected = state / "notes.tmp"
-    unexpected.write_bytes(b"foreign")
-    run(restored, store, success=False)
-    assert unexpected.read_bytes() == b"foreign"
-    unexpected.unlink()
+    for name in ("notes.tmp", "a" * 63 + ".r.tmp", "A" * 64 + ".r.tmp",
+                 "a" * 64 + ".r", "a" * 64 + ".r.tmp.tmp"):
+        unexpected = state / name
+        unexpected.write_bytes(b"foreign")
+        run(restored, store, success=False)
+        assert unexpected.read_bytes() == b"foreign"
+        unexpected.unlink()
     marker = state / ".owner"
     signature = marker.read_bytes()
     marker.write_bytes(b"invalid")

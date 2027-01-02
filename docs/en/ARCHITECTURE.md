@@ -61,7 +61,11 @@ package and Companion wire formats are unchanged.
 
 Factory packages are read-only filesystem contents built with the firmware. User packages are immutable objects named by their container digest. Each user package has an atomic `.ref` and a previous-version reference. Installation uses `incoming.part`, durable block writes, a complete-file transfer digest, container/manifest/UI validation, then an atomic reference commit. Repeating a block is allowed only when its existing bytes match. Reopening the same transfer resumes at its durable offset.
 
-An interrupted install cannot become active. Startup restores a valid previous version if the current reference is malformed, the object is missing, or validation confirms corruption. Read errors and insufficient memory for the current version (for example, a boot without PSRAM) preserve both versions. Failed active updates reload the previous version. User operations cannot replace or remove factory identities.
+Replacing `<id>.ref` atomically selects both the installed version and its rollback target. For example, if version 2 can roll back to 1, a failed or interrupted update to 3 keeps that option until the switch. After the switch, version 3 can roll back to 2. This holds immediately and after restart.
+
+Core stages the name of the current object in `<candidate-digest>.r.tmp` before moving the candidate. Only the digest selected by `.ref` makes that file authoritative. Core then renames it to `<id>.ref.previous`. If the rename is interrupted, rollback and garbage collection use the selected file directly and startup retries the rename. Keep these files in place when restarting a simulator scenario with `--storage`. Existing installations need no migration.
+
+Startup restores a valid previous version if the current reference is malformed, the object is missing, or validation confirms corruption. Read errors and insufficient memory for the current version (for example, a boot without PSRAM) preserve both versions. Failed active updates reload the previous version. User operations cannot replace or remove factory identities.
 
 Core commits package removal by renaming `<id>.ref` to `<id>.removing`. Until then, selected roles, service autostart, permissions and running instances are unchanged. After the rename, an I/O error can mean that removal has committed and cleanup is incomplete. The marker blocks reinstallation. On startup Core retries cleanup against the current settings and permissions, retaining other packages’ choices. It deletes the marker only after saving those changes and removing private and shared data and the previous reference. If recovery fails, startup reports the error and keeps the marker for the next attempt.
 
@@ -174,7 +178,7 @@ switching remains allowed; restart requirements are decided at publication.
 
 Owner disconnect before publication cancels validation, closes files and preserves
 staging/metadata for resume. Once publication starts, its four stages (proof check,
-rollback reference, object move, atomic ref replacement) finish even without the
+rollback staging, object move, atomic ref replacement) finish even without the
 session; an undelivered reply is discarded. Reconnecting clients inspect the
 catalog. Flare cancels by disconnecting, which cannot undo durable publication;
 it waits up to 45 seconds and reports completion only after success.
