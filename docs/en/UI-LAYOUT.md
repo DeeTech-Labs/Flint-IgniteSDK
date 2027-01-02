@@ -80,6 +80,15 @@ Swipe right or tap the back arrow to return to the same rows. Swipe up from the
 bottom edge to go Home. Scrolling, leaving the row or losing focus cancels the
 hold. A catalog change dismisses the card so a replacement package cannot inherit it.
 
+For an installed user app, tap **Remove package** and review the package ID.
+**Remove** deletes every component, including other apps, faces, services and
+their data. It also clears the package's permissions and role selections.
+Factory apps have no removal button. Tapping the original button position
+again cancels. Moving off a button cancels the tap even if you move back.
+
+**Close** returns to Apps. If removal fails, the package remains installed.
+If the package was removed but cleanup was interrupted, restart to resume cleanup.
+
 The factory Launcher v8 uses the existing `CapTouchBounds` capability and a
 declarative `details` widget. Ship Core and the factory package together with
 `Platform::system_ui` enabled. Supply monotonic millisecond timestamps for

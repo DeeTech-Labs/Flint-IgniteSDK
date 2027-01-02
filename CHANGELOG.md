@@ -82,7 +82,7 @@ The format follows Keep a Changelog.
 - Keep revocation denied in RAM if durable persistence fails, suppress pending readings after revoke, and distinguish saved output policy from failed hardware acknowledgement.
 
 ### Added
-- Remove a user package from its Apps card after a separate confirmation. The result distinguishes storage errors before removal from cleanup that resumes on restart.
+- Remove a user package from its Apps card after a separate confirmation. The result distinguishes storage errors before removal from cleanup that resumes on restart. Rebuild with Launcher v8 and report [display success and failure](docs/en/SDK.md) through `Core::notifyFramePresented` and `Core::notifyFrameFailed` to enable these controls.
 - Hold an entry in the factory Apps list for 600 ms and release to inspect the package, component, publisher, version and origin. Swipe right to return to the same position.
 - Add [session safe mode](docs/en/COMPANION.md#safe-mode-for-one-session) via `Platform::safe_mode`. Boot with the factory clock and Settings, skip custom roles and services, and keep Companion package removal available. `settings_get` reports the mode. Rebuild C++ consumers for the new Platform field.
 - Drag vertically anywhere in the Spark [flashlight](docs/en/UI-LAYOUT.md) to adjust brightness temporarily within the active profile. Tap to exit and restore the current brightness policy. Rebuild Core with factory `system.status` v8.
