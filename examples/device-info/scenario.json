@@ -1,0 +1,12 @@
+{
+    "steps": [
+        {"op": "expect_text", "text": "Simulator"},
+        {"op": "expect_text", "text": "FlinT Spark"},
+        {"op": "expect_text", "text": "ignite-simulator"},
+        {"op": "advance", "ms": 2000},
+        {"op": "expect_text", "text": "Balanced"},
+        {"op": "restart"},
+        {"op": "expect_text", "text": "280 x 240 px"},
+        {"op": "expect_error", "error": 0}
+    ]
+}

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <rect id="tile" x="1" y="1" width="46" height="46" rx="14" fill="#106c85"/>
+  <g id="symbol" fill="#fff">
+    <path d="M18 7h12l2 5H16zm0 34h12l2-5H16z" fill="#9de9ed"/>
+    <rect x="12" y="12" width="24" height="24" rx="7" fill="none" stroke="#fff" stroke-width="3"/>
+    <path d="M37 20h2v7h-2z"/>
+    <circle cx="24" cy="18.5" r="2.2"/>
+    <path d="M20 23h6v6h2v3h-8v-3h2v-3h-2z"/>
+  </g>
+</svg>
