@@ -39,7 +39,7 @@ ignite run text-layout.ignit --scenario text-layout/scenario.json --image text-l
 
 ## Sensors
 
-Для [Sensors](../../examples/sensors/project.json) нужна сборка с Lua. Сначала приложение показывает `unavailable`. [Сценарий](../../examples/sensors/scenario.json) разрешает чтение температуры и проверяет значение 23.5 °C от симулятора. После отзыва разрешения нажатие запрашивает новое измерение. На экране остаётся последнее показание. `Error: 5` означает отказ в доступе, а `Drops: 0` показывает, что уведомления не терялись.
+Для [Sensors](../../examples/sensors/project.json) нужна сборка с Lua. Сначала приложение показывает `unavailable`. [Сценарий](../../examples/sensors/scenario.json) разрешает чтение температуры и проверяет значение 23.5 °C от симулятора. После отзыва разрешения нажатие запрашивает новое измерение. Заголовок `Last reading (°C)` указывает, что 23.5 — последнее полученное значение. `Permission denied (5)` сообщает об отказе в доступе и сохраняет код ошибки. `Drops: 0` означает, что уведомления не терялись.
 
 ```sh
 ignite build sensors/project.json sensors.ignit

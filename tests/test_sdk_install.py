@@ -23,7 +23,9 @@ def run(*args):
 
 def check_sensor_frame(frame, expected_hash):
     # Recover RGB565 from the PPM and apply the same R5 + 3 px margin as spark_screen.h.
-    words = [(r >> 3) << 11 | (g >> 2) << 5 | (b >> 3) for r, g, b in frame.getdata()]
+    pixels = frame.tobytes()
+    words = [(r >> 3) << 11 | (g >> 2) << 5 | (b >> 3)
+             for r, g, b in zip(pixels[::3], pixels[1::3], pixels[2::3])]
     digest = 2166136261
     for word in words:
         for byte in (word >> 8, word & 255):
@@ -160,9 +162,19 @@ with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
                 check_sensor_frame(frame, result["pixel_hash"])
         if name == "sensors":
             assert package.read_bytes() == (ROOT / "examples/sensors/sample.ignit").read_bytes()
-            initial = json.loads(installed("run", package, "--frames", "1", "--image", image))
-            with Image.open(image) as frame:
-                check_sensor_frame(frame, initial["pixel_hash"])
+            # Replay the granted portion in fresh storage to inspect the intermediate frame.
+            steps = json.loads(scenario.read_text(encoding="utf-8"))["steps"]
+            revoke = next(i for i, step in enumerate(steps)
+                          if step["op"] == "permission" and not step["enabled"])
+            reading = root / "reading.json"
+            reading.write_text(json.dumps({"steps": steps[:revoke]}), encoding="utf-8")
+            hashes = {result["pixel_hash"]}
+            for options in (["--frames", "1"], ["--scenario", reading]):
+                phase = json.loads(installed("run", package, "--image", image, *options))
+                with Image.open(image) as frame:
+                    check_sensor_frame(frame, phase["pixel_hash"])
+                hashes.add(phase["pixel_hash"])
+            assert len(hashes) == 3
 
     for name in ("calculator", "calendar"):
         assert (examples / name / "Lato-LICENSE.txt").read_bytes() == (

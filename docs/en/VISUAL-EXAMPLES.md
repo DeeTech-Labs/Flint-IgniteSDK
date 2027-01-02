@@ -39,7 +39,7 @@ ignite run text-layout.ignit --scenario text-layout/scenario.json --image text-l
 
 ## Sensors
 
-[Sensors](../../examples/sensors/project.json) requires Lua. The app starts with `unavailable`. The [scenario](../../examples/sensors/scenario.json) grants temperature access and checks the simulated reading of 23.5 °C. After revocation, a button press requests another reading. The last value stays on screen. `Error: 5` means permission denied and `Drops: 0` means no notifications were lost.
+[Sensors](../../examples/sensors/project.json) requires Lua. The app starts with `unavailable`. The [scenario](../../examples/sensors/scenario.json) grants temperature access and checks the simulated reading of 23.5 °C. After revocation, a button press requests another reading. The `Last reading (°C)` heading identifies 23.5 as the last value received. `Permission denied (5)` explains the failure and preserves the error code. `Drops: 0` means no notifications were lost.
 
 ```sh
 ignite build sensors/project.json sensors.ignit

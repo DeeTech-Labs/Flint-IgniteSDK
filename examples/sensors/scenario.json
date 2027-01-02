@@ -2,7 +2,7 @@
     "steps": [
         {
             "op": "expect_text",
-            "text": "Temperature (°C)"
+            "text": "Last reading (°C)"
         },
         {
             "op": "expect_text",
@@ -41,7 +41,11 @@
         },
         {
             "op": "expect_text",
-            "text": "Error: 5"
+            "text": "Permission denied (5)"
+        },
+        {
+            "op": "expect_text",
+            "text": "23.5"
         }
     ]
 }

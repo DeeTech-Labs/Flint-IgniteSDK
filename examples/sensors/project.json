@@ -18,7 +18,7 @@
                     "kind": "text",
                     "x": 20,
                     "y": 48,
-                    "text": "Temperature (°C)",
+                    "text": "Last reading (°C)",
                     "color": "#ffffff"
                 },
                 {
@@ -35,7 +35,7 @@
                     "kind": "text",
                     "x": 20,
                     "y": 148,
-                    "text": "Error: ${app.error}",
+                    "text": "${app.error}",
                     "color": "#ffffff"
                 },
                 {
