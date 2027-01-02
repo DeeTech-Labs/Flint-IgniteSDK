@@ -65,6 +65,7 @@ The format follows Keep a Changelog.
 - Keep revocation denied in RAM if durable persistence fails, suppress pending readings after revoke, and distinguish saved output policy from failed hardware acknowledgement.
 
 ### Added
+- Choose the hour format, date order and first day of the week on Spark in Settings → Formats. [On-watch instructions](docs/en/UI-LAYOUT.md#time-and-date-formats).
 - Add persistent hour format, date format and first weekday settings for Companion clients and the factory Settings app.
 - Add five persistent Spark power profiles. Factory Settings and Flare select a profile directly, preserving the user's display, motion and sound preferences.
 - Browse months and manage up to 16 local events in [Events](docs/en/SYSTEM-CALENDAR.md). The optional [Calendar example](docs/en/CALENDAR.md) keeps its own launcher entry. Rebuild Core and factory packages together.

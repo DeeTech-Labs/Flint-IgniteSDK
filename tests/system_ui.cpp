@@ -228,7 +228,7 @@ static int checkMenu(Core &core, uint64_t &now, const std::filesystem::path &exa
 
 // Exercise the package text compiler and event handlers with 1 KiB less VM
 // memory than the normal Spark ceiling. Core renders the same package below.
-static int settingsBudget(Core &core, std::string_view language) {
+static int settingsBudget(Core &core, std::string_view language, bool formats) {
     Installed installed;
     File file;
     Package package;
@@ -246,7 +246,8 @@ static int settingsBudget(Core &core, std::string_view language) {
     struct State {
         std::string_view language;
         std::string profile;
-    } state{language, "balanced"};
+        std::string action;
+    } state{language, "balanced", {}};
     AppHost host;
     host.enabled = true;
     host.context = &state;
@@ -267,6 +268,12 @@ static int settingsBudget(Core &core, std::string_view language) {
             return Error::source_unavailable;
         }
         if (service == AppService::settings) {
+            if (key == "hour_format")
+                return out.assign("12");
+            if (key == "date_format")
+                return out.assign("ymd");
+            if (key == "week_start")
+                return out.assign("monday");
             if (key == "power_profile")
                 return out.assign(state.profile);
             if (key == "ble_available" || key == "utc_offset_minutes") {
@@ -280,6 +287,10 @@ static int settingsBudget(Core &core, std::string_view language) {
         }
         if (service == AppService::system_action && value.starts_with("power:")) {
             state.profile = value.substr(6);
+            return Error::ok;
+        }
+        if (service == AppService::system_action) {
+            state.action = value;
             return Error::ok;
         }
         return service == AppService::timer ? Error::ok : Error::not_supported;
@@ -301,6 +312,17 @@ static int settingsBudget(Core &core, std::string_view language) {
         return app.event("touch_down", 0, &touch) == Error::ok &&
             app.event("touch_up", 0, &touch) == Error::ok && app.tick(++now) == Error::ok;
     };
+    if (formats) {
+        CHECK(tap(220, 26));
+        const std::string_view keys[]{"hour_format", "date_format", "week_start"};
+        for (int step = 0; step < 300; ++step) {
+            const int row = step % 3;
+            state.action.clear();
+            CHECK(tap(120, 80 + 54 * row) && state.action == keys[row]);
+        }
+        std::cout << "Settings formats " << language << " peak " << app.peak() << '\n';
+        return 0;
+    }
     CHECK(tap(112, 26));
     constexpr std::string_view profiles[]{
         "balanced", "performance", "economy", "watch_only", "night"};
@@ -374,7 +396,8 @@ int main(int argc, char **argv) {
         return checkMenu(core, now, fixtures, output.parent_path(), 120, 120);
     for (const auto locale : {"en", "ru"}) {
         if (fixture == "system-ui-previews")
-            CHECK(settingsBudget(core, locale) == 0);
+            for (const bool formats : {false, true})
+                CHECK(settingsBudget(core, locale, formats) == 0);
         Writer selection;
         selection.n(unsigned(Role::locale), 1);
         selection.text(std::string(locale) == "ru" ? "system.locale-ru/ru" : "system.locale/en");
@@ -610,16 +633,73 @@ int main(int argc, char **argv) {
                         return contact(InputKind::touch_down, x, y) &&
                             contact(InputKind::touch_up, x, y);
                     };
-                    CHECK(tap(112, 26));
+                    // The same factory Settings page remains available in Watch only.
+                    Writer power;
+                    power.text("power_profile");
+                    power.text("watch_only");
+                    CHECK(request(Method::settings_set, power) == Error::ok);
+                    core.tick();
+                    CHECK(tap(220, 26));
                     const bool ru = std::string_view(locale) == "ru";
+                    const auto checkFormats = [&](const char *hour, const char *date, bool monday,
+                                                  const char *name) {
+                        FlintRender::Scene scene;
+                        CHECK(core.scene(scene) == Error::ok && scene.valid);
+                        const std::string_view content(
+                            reinterpret_cast<const char *>(scene.data), scene.used);
+                        CHECK(content.find(std::string(hour) +
+                                  (ru ? "-часовой формат" : "-hour clock")) != content.npos &&
+                            content.find(date) != content.npos);
+                        CHECK(content.find(ru ? (monday ? "понедельника" : "воскресенья")
+                                              : (monday ? "Monday" : "Sunday")) != content.npos);
+                        for (unsigned i = 0; i < scene.count; ++i) {
+                            const auto &op = scene.ops[i];
+                            if (op.kind == FlintRender::Text && (op.extra & FlintRender::TextBox))
+                                CHECK(FlintRender::textWidth(
+                                          op.font, scene.data + op.offset, op.length) <= op.w);
+                        }
+                        CHECK(preview(core, scene,
+                            name ? output / (std::string(locale) + "-formats-" + name + ".ppm")
+                                 : std::filesystem::path{}));
+                        return 0;
+                    };
+                    CHECK(checkFormats("24", "31.12.2026", true, "default") == 0);
+                    CHECK(contact(InputKind::touch_down, 100, 132));
+                    CHECK(checkFormats("24", "31.12.2026", true, "pressed") == 0);
+                    CHECK(contact(InputKind::touch_cancel, 100, 132));
+                    CHECK(contact(InputKind::touch_down, 150, 104) &&
+                        contact(InputKind::touch_up, 150, 110));
+                    CHECK(checkFormats("24", "31.12.2026", true, nullptr) == 0);
+                    CHECK(tap(100, 80) && tap(100, 134) && tap(100, 188));
+                    CHECK(checkFormats("12", "12/31/2026", false, "us") == 0);
+                    CHECK(tap(32, 26) && render("") && tap(220, 26));
+                    CHECK(checkFormats("12", "12/31/2026", false, nullptr) == 0);
+                    CHECK(tap(100, 134));
+                    CHECK(checkFormats("12", "2026-12-31", false, "iso") == 0);
+                    const auto generation = core.runtime().generation();
+                    for (const auto value : {"dmy", "ymd"}) {
+                        Writer selection;
+                        selection.text("date_format");
+                        selection.text(value);
+                        CHECK(request(Method::settings_set, selection) == Error::ok);
+                        CHECK(core.tick() && core.runtime().generation() == generation);
+                        CHECK(core.runtime().nextWake() == UINT64_MAX);
+                        CHECK(checkFormats("12",
+                                  std::string_view(value) == "dmy" ? "31.12.2026" : "2026-12-31",
+                                  false, nullptr) == 0);
+                    }
+                    CHECK(tap(100, 80) && tap(100, 134) && tap(100, 188));
+                    CHECK(checkFormats("24", "31.12.2026", true, nullptr) == 0);
+                    CHECK(tap(32, 26) && render(""));
+                    CHECK(tap(112, 26));
                     const std::string_view names[] = {ru ? "Сбалансированный" : "Balanced",
                         ru ? "Производительный" : "Performance", ru ? "Экономичный" : "Economy",
                         ru ? "Только часы" : "Watch only", ru ? "Ночной" : "Night"};
                     // First exercise every touch target, then let Companion enter
                     // and leave Watch only without closing this sleeping page.
                     const auto page = core.runtime().generation();
-                    for (auto [row, remote] : {std::pair{0, ""}, {4, ""}, {1, ""}, {3, ""},
-                             {2, ""}, {0, ""}, {3, "watch_only"}, {4, "night"}, {0, "balanced"}}) {
+                    for (auto [row, remote] : {std::pair{0, ""}, {4, ""}, {1, ""}, {3, ""}, {2, ""},
+                             {0, ""}, {3, "watch_only"}, {4, "night"}, {0, "balanced"}}) {
                         if (*remote) {
                             Writer selection;
                             selection.text("power_profile");
