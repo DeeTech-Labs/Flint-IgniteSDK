@@ -25,7 +25,8 @@ void bounded(const char *path, bool ru) {
         unsigned infoReads{}, powerReads{};
     };
     for (bool missing : {false, true}) {
-        Data data{ru, missing ? "" : "other_device", missing ? "" : "host-build", "unknown"};
+        Data data{
+            ru, missing ? "" : "other_device", missing ? "" : "desktop-simulator-v1", "unknown"};
         AppHost host;
         host.enabled = true;
         host.context = &data;
@@ -60,36 +61,58 @@ void bounded(const char *path, bool ru) {
                     return {v.text.data(), v.length};
             return {};
         };
-        const auto unknown = ru ? "Нет данных" : "Unavailable";
-        CHECK(value("model") == (missing ? unknown : data.profile));
-        CHECK(value("build") == (missing ? unknown : data.build));
-        CHECK(value("power") == unknown);
-        CHECK(app.nextWake() == 2000 && app.tick(1999) == Error::ok && data.powerReads == 1);
-        CHECK(app.tick(2000) == Error::ok && !app.visualChanged());
+        const auto labels = [&] {
+            const auto unknown = data.ru ? "Нет данных" : "Unavailable";
+            CHECK(value("model") == (missing ? unknown : data.profile));
+            CHECK(value("build") == (missing ? unknown : data.build));
+            CHECK(value("title") ==
+                (missing ? (data.ru ? "Об устройстве" : "Device info")
+                         : (data.ru ? "Симулятор" : "Simulator")));
+            CHECK(value("label") == (data.ru ? "Сборка" : "Build"));
+            CHECK(value("mode") == (data.ru ? "Питание" : "Power mode"));
+            CHECK(app.nextWake() == UINT64_MAX);
+        };
+        labels();
+        CHECK(value("power") == (ru ? "Нет данных" : "Unavailable"));
+        CHECK(app.tick(3600000) == Error::ok && data.powerReads == 1 && !app.visualChanged());
         data.power = "watch_only";
-        CHECK(app.tick(4000) == Error::ok && value("power") == (ru ? "Только часы" : "Watch only"));
-        CHECK(app.event("focus_lost", 0) == Error::ok && app.nextWake() == UINT64_MAX);
-        CHECK(app.tick(60000) == Error::ok && data.powerReads == 3);
+        data.ru = !ru;
+        CHECK(app.event("preferences_changed", 0) == Error::ok);
+        labels();
+        CHECK(value("power") == (data.ru ? "Только часы" : "Watch only"));
+        CHECK(app.event("suspend", 0) == Error::ok);
         data.power = "";
-        CHECK(app.event("focus_gained", 0) == Error::ok && value("power") == unknown);
+        data.ru = ru;
+        CHECK(app.event("resume", 0) == Error::ok);
+        labels();
+        CHECK(value("power") == (ru ? "Нет данных" : "Unavailable"));
+        CHECK(app.event("focus_lost", 0) == Error::ok);
+        data.ru = !ru;
+        CHECK(app.event("focus_gained", 0) == Error::ok);
+        labels();
         for (unsigned i = 1; i <= 600; ++i) {
             data.power = i % 2 ? "night" : "balanced";
-            CHECK(app.tick(60000 + i * 2000) == Error::ok);
+            data.ru = !data.ru;
+            CHECK(app.event("preferences_changed", 0) == Error::ok);
+            labels();
+            CHECK(value("power") ==
+                (i % 2 ? (data.ru ? "Ночной" : "Night")
+                       : (data.ru ? "Сбалансированный" : "Balanced")));
         }
         CHECK(data.infoReads == 2 && data.powerReads == 604 && app.peak() <= 31 * 1024);
         std::cout << "Device Info Lua peak " << app.peak() << " bytes\n";
     }
 }
 
-void installed(
-    const fs::path &root, const char *factory, const char *sample, const char *output, bool ru) {
+void installed(const fs::path &root, const char *factory, const char *sample, const char *output,
+    bool ru, bool flare) {
     const std::string lang = ru ? "ru" : "en";
-    Rig r{root / lang, factory, output};
+    Rig r{root / (flare ? lang + "-flare" : lang), factory, output};
     r.at = 1000;
     Platform p;
     p.monotonic = [&] { return r.at; };
     p.system_ui = true;
-    p.build_id = std::string(64, 'a');
+    p.build_id = flare ? "desktop-simulator-v1" : std::string(64, 'a');
     r.core = std::make_unique<Core>(r.root.string(), r.factory.string(), p);
     CHECK(r.core->begin() == Error::ok);
     r.tick();
@@ -99,6 +122,18 @@ void installed(
     CHECK(packages.commit(packages.staging(), id) == Error::ok && id == "flint.device-info");
     if (ru)
         r.russian();
+    if (flare) {
+        r.launch(id);
+        r.frame(ru ? "Симулятор" : "Simulator", lang + "-flare");
+        r.frame(p.build_id);
+        CHECK(r.core->runtime().nextWake() == UINT64_MAX);
+        // This fixture has no RTC, time, alarm or sensor deadlines.
+        CHECK(r.core->nextWake(DisplayState::off) == UINT64_MAX);
+        r.tick(3600000);
+        CHECK(r.core->nextWake(DisplayState::off) == UINT64_MAX);
+        CHECK(r.core->runtime().nextWake() == UINT64_MAX);
+        return;
+    }
     const auto first = r.openRow(id, "Device Info", lang + "-launcher");
     r.frame("FlinT Spark", lang + "-long");
     r.frame(p.build_id);
@@ -110,26 +145,48 @@ void installed(
             std::array{"economy", "Economy", "Экономичный"},
             std::array{"night", "Night", "Ночной"}}) {
         r.setting("power_profile", key);
-        r.tick(2000);
+        CHECK(r.core->runtime().nextWake() == UINT64_MAX);
         r.frame(ru ? label : en, lang + "-" + key);
         CHECK(r.core->runtime().generation() == generation);
     }
-    r.input(InputKind::focus_lost, 0, 0);
+    const auto locale = [&](bool russian) {
+        Writer selection;
+        selection.n(unsigned(Role::locale), 1);
+        selection.text(russian ? "system.locale-ru/ru" : "system.locale/en");
+        r.send(Method::role_set, selection);
+    };
+    const auto backColor = [&] {
+        FlintRender::Scene scene;
+        CHECK(r.core->scene(scene) == Error::ok && scene.count > 1);
+        return scene.ops[1].color;
+    };
+    const auto idle = backColor();
+    r.input(InputKind::touch_down, 30, 25);
+    const auto pressed = backColor();
+    CHECK(pressed != idle);
+    locale(!ru);
+    r.frame(ru ? "Device info" : "Об устройстве", lang + "-changed");
+    r.frame(ru ? "Build" : "Сборка");
+    r.frame(ru ? "Power mode" : "Питание");
+    r.frame(ru ? "Night" : "Ночной");
+    CHECK(backColor() == pressed);
+    r.input(InputKind::touch_cancel, 30, 25);
+    r.input(InputKind::touch_up, 30, 25);
+    CHECK(backColor() == idle && r.core->runtime().generation() == generation);
     CHECK(r.core->runtime().nextWake() == UINT64_MAX);
     CHECK(r.core->runtime().suspend() == Error::ok);
-    CHECK(r.core->runtime().resume() == Error::ok);
-    r.tick();
-    CHECK(r.core->runtime().nextWake() == UINT64_MAX);
+    locale(ru);
     r.setting("power_profile", "balanced");
-    r.tick(4000);
-    r.frame(ru ? "Ночной" : "Night");
-    r.input(InputKind::focus_gained, 0, 0);
-    r.frame(ru ? "Сбалансированный" : "Balanced");
-    CHECK(r.core->runtime().suspend() == Error::ok);
-    CHECK(r.core->runtime().nextWake() == UINT64_MAX);
     CHECK(r.core->runtime().resume() == Error::ok);
     r.tick();
-    CHECK(r.core->runtime().nextWake() == r.at + 2000);
+    r.frame(ru ? "Об устройстве" : "Device info", lang + "-resumed");
+    r.frame(ru ? "Сборка" : "Build");
+    r.frame(ru ? "Питание" : "Power mode");
+    r.frame(ru ? "Сбалансированный" : "Balanced");
+    CHECK(r.core->runtime().nextWake() == UINT64_MAX);
+    r.input(InputKind::focus_lost, 0, 0);
+    r.input(InputKind::focus_gained, 0, 0);
+    CHECK(r.core->runtime().nextWake() == UINT64_MAX);
     r.input(InputKind::touch_down, 30, 25);
     r.frame("FlinT Spark", lang + "-pressed");
     r.input(InputKind::touch_move, 39, 25);
@@ -140,7 +197,13 @@ void installed(
     r.tap(58, 55);
     r.tap(57, 56);
     CHECK(r.core->runtime().generation() == generation);
-    r.tap(57, 55);
+    // Resume must restore both subscriptions. Neither update interrupts Back.
+    r.input(InputKind::touch_down, 57, 55);
+    locale(!ru);
+    r.setting("power_profile", "performance");
+    r.frame(ru ? "Performance" : "Производительный", lang + "-held");
+    CHECK(backColor() == pressed && r.core->runtime().nextWake() == UINT64_MAX);
+    r.input(InputKind::touch_up, 57, 55);
     CHECK(r.firstLauncherRow() == first);
     r.launch(id);
     r.setting("power_profile", "watch_only");
@@ -152,6 +215,9 @@ int main(int argc, char **argv) {
     CHECK(argc == 5);
     for (bool ru : {false, true}) {
         bounded(argv[3], ru);
-        installed(argv[1], argv[2], argv[3], argv[4], ru);
+        installed(argv[1], argv[2], argv[3], argv[4], ru, true);
+    }
+    for (bool ru : {false, true}) {
+        installed(argv[1], argv[2], argv[3], argv[4], ru, false);
     }
 }
