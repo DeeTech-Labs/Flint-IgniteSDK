@@ -376,7 +376,6 @@ class Core {
     Error persistSettings();
     Error persistGrants(std::string_view exclude = {});
     void retirePackage(std::string_view id);
-    Error revokePackage(std::string_view id);
     void refreshProviders(std::string_view id, PreparedInstall *prepared = nullptr);
     Error removePackage(std::string_view id, bool recovering);
     void discardInvalidTransfer(Error error);
@@ -409,7 +408,8 @@ class Core {
     uint64_t requests_{}, requestErrors_{}, metricRequests_{};
     std::unique_ptr<PreparedInstall> install_;
     Frame installRequest_;
-    bool installPermissionsRevoked_{};
+    bool installGrantsExcluded_{};
+    Error installGrantRestoreError_{};
     std::optional<Frame> installReply_;
     uint64_t installOwner_{}, installSteps_{};
     Timing installTiming_, installPublishTiming_;

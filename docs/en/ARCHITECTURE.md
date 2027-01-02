@@ -182,11 +182,19 @@ it waits up to 45 seconds and reports completion only after success.
 Before publication, garbage collection handles one directory entry or one pair of
 current/previous references per tick, with memory independent of catalog size.
 Only unreferenced content-addressed objects are removed. Objects orphaned by this
-publication are collected at the next install or startup. Permission revocation
-is a separate step; an empty revocation performs no Flash write. New permission_set
-requests are rejected until publication finishes. The old Runtime continues during
-reference writes and survives publication failures. Pre-publication cleanup errors
-reject the commit without changing the active version.
+publication are collected at the next install or startup. After checking the proof,
+Core writes `grants.bin` without the updating package's grants in a separate step.
+If the package has no grants, this step does not write to Flash. Until publication
+finishes, Core rejects `permission_set` and excludes those grants from other grant
+writes. Replacing `.ref` commits the update. Only then does Core revoke live grants
+and stop the previous version's services.
+
+An error before the reference switch preserves the previous version, its live
+grants and running services. If Core already excluded the grants on disk, it
+saves the current grants again. Core returns any restoration error to the client
+and reports it in `install_grant_restore_error` until the next installation.
+Power loss between the writes or a failed restoration may require granting
+permissions again to the previous version after restart.
 
 `PreparedInstall` binds proof to an open immutable file and PackageManager revision.
 Publication checks the revision, original reference, open-file version and staging
