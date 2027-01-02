@@ -45,91 +45,91 @@
                     "kind": "rounded",
                     "x": 12,
                     "y": 40,
-                    "w": 60,
-                    "h": 40,
+                    "w": 33,
+                    "h": 24,
                     "extra": 14,
-                    "color": "theme.surface",
+                    "color": "theme.pressed",
                     "id": "box"
                 },
                 {
                     "kind": "rounded",
                     "x": 12,
                     "y": 40,
-                    "w": 60,
-                    "h": 40,
+                    "w": 19,
+                    "h": 2,
                     "extra": 14,
-                    "color": "theme.surface"
+                    "color": "theme.accent"
                 },
                 {
                     "kind": "rounded",
                     "x": 12,
                     "y": 40,
-                    "w": 60,
-                    "h": 40,
+                    "w": 33,
+                    "h": 24,
                     "extra": 14,
-                    "color": "theme.surface"
+                    "color": "theme.pressed"
                 },
                 {
                     "kind": "text",
-                    "x": 140,
-                    "y": 36,
-                    "text": "${app.b1}",
-                    "color": "theme.text",
+                    "x": 23,
+                    "y": 64,
+                    "text": "Mo",
+                    "color": "theme.muted",
                     "font": 0,
                     "center": true,
                     "id": "label"
                 },
                 {
                     "kind": "text",
-                    "x": 140,
-                    "y": 36,
-                    "text": "${app.b2}",
-                    "color": "theme.text",
+                    "x": 62,
+                    "y": 64,
+                    "text": "Tu",
+                    "color": "theme.muted",
+                    "font": 0,
+                    "center": true
+                },
+                {
+                    "kind": "text",
+                    "x": 101,
+                    "y": 64,
+                    "text": "We",
+                    "color": "theme.muted",
                     "font": 0,
                     "center": true
                 },
                 {
                     "kind": "text",
                     "x": 140,
-                    "y": 36,
-                    "text": "${app.b3}",
-                    "color": "theme.text",
+                    "y": 64,
+                    "text": "Th",
+                    "color": "theme.muted",
                     "font": 0,
                     "center": true
                 },
                 {
                     "kind": "text",
-                    "x": 140,
-                    "y": 36,
-                    "text": "${app.b4}",
-                    "color": "theme.text",
+                    "x": 179,
+                    "y": 64,
+                    "text": "Fr",
+                    "color": "theme.muted",
                     "font": 0,
                     "center": true
                 },
                 {
                     "kind": "text",
-                    "x": 140,
-                    "y": 36,
-                    "text": "${app.b5}",
-                    "color": "theme.text",
+                    "x": 218,
+                    "y": 64,
+                    "text": "Sa",
+                    "color": "theme.accent",
                     "font": 0,
                     "center": true
                 },
                 {
                     "kind": "text",
-                    "x": 140,
-                    "y": 36,
-                    "text": "${app.b6}",
-                    "color": "theme.text",
-                    "font": 0,
-                    "center": true
-                },
-                {
-                    "kind": "text",
-                    "x": 140,
-                    "y": 36,
-                    "text": "${app.b7}",
-                    "color": "theme.text",
+                    "x": 257,
+                    "y": 64,
+                    "text": "Su",
+                    "color": "theme.accent",
                     "font": 0,
                     "center": true
                 },
@@ -189,19 +189,83 @@
                 },
                 {
                     "kind": "text",
-                    "x": 140,
-                    "y": 36,
-                    "text": "${app.b14}",
-                    "color": "theme.text",
+                    "x": 76,
+                    "y": 35,
+                    "text": "←",
+                    "color": "theme.accent",
+                    "font": 0,
+                    "center": true
+                },
+                {
+                    "kind": "text",
+                    "x": 244,
+                    "y": 35,
+                    "text": "→",
+                    "color": "theme.accent",
+                    "font": 0,
+                    "center": true
+                },
+                {
+                    "kind": "text",
+                    "x": 23,
+                    "y": 64,
+                    "text": "Пн",
+                    "color": "theme.muted",
+                    "font": 0,
+                    "center": true,
+                    "id": "week_ru"
+                },
+                {
+                    "kind": "text",
+                    "x": 62,
+                    "y": 64,
+                    "text": "Вт",
+                    "color": "theme.muted",
+                    "font": 0,
+                    "center": true
+                },
+                {
+                    "kind": "text",
+                    "x": 101,
+                    "y": 64,
+                    "text": "Ср",
+                    "color": "theme.muted",
                     "font": 0,
                     "center": true
                 },
                 {
                     "kind": "text",
                     "x": 140,
-                    "y": 36,
-                    "text": "${app.b15}",
-                    "color": "theme.text",
+                    "y": 64,
+                    "text": "Чт",
+                    "color": "theme.muted",
+                    "font": 0,
+                    "center": true
+                },
+                {
+                    "kind": "text",
+                    "x": 179,
+                    "y": 64,
+                    "text": "Пт",
+                    "color": "theme.muted",
+                    "font": 0,
+                    "center": true
+                },
+                {
+                    "kind": "text",
+                    "x": 218,
+                    "y": 64,
+                    "text": "Сб",
+                    "color": "theme.accent",
+                    "font": 0,
+                    "center": true
+                },
+                {
+                    "kind": "text",
+                    "x": 257,
+                    "y": 64,
+                    "text": "Вс",
+                    "color": "theme.accent",
                     "font": 0,
                     "center": true
                 }
@@ -271,9 +335,9 @@
                 {
                     "kind": "rounded",
                     "x": 12,
-                    "y": 40,
-                    "w": 60,
-                    "h": 40,
+                    "y": 56,
+                    "w": 256,
+                    "h": 37,
                     "extra": 14,
                     "color": "theme.surface",
                     "id": "box"
@@ -281,34 +345,34 @@
                 {
                     "kind": "rounded",
                     "x": 12,
-                    "y": 40,
-                    "w": 60,
-                    "h": 40,
+                    "y": 97,
+                    "w": 256,
+                    "h": 37,
                     "extra": 14,
                     "color": "theme.surface"
                 },
                 {
                     "kind": "rounded",
                     "x": 12,
-                    "y": 40,
-                    "w": 60,
-                    "h": 40,
+                    "y": 138,
+                    "w": 256,
+                    "h": 37,
                     "extra": 14,
                     "color": "theme.surface"
                 },
                 {
                     "kind": "rounded",
-                    "x": 12,
-                    "y": 40,
-                    "w": 60,
-                    "h": 40,
+                    "x": 15,
+                    "y": 181,
+                    "w": 250,
+                    "h": 44,
                     "extra": 14,
-                    "color": "theme.surface"
+                    "color": "theme.accent"
                 },
                 {
                     "kind": "text",
                     "x": 140,
-                    "y": 36,
+                    "y": 81,
                     "text": "${app.b1}",
                     "color": "theme.text",
                     "font": 0,
@@ -318,7 +382,7 @@
                 {
                     "kind": "text",
                     "x": 140,
-                    "y": 36,
+                    "y": 122,
                     "text": "${app.b2}",
                     "color": "theme.text",
                     "font": 0,
@@ -327,7 +391,7 @@
                 {
                     "kind": "text",
                     "x": 140,
-                    "y": 36,
+                    "y": 163,
                     "text": "${app.b3}",
                     "color": "theme.text",
                     "font": 0,
@@ -336,18 +400,18 @@
                 {
                     "kind": "text",
                     "x": 140,
-                    "y": 36,
+                    "y": 210,
                     "text": "${app.b4}",
-                    "color": "theme.text",
+                    "color": "theme.background",
                     "font": 0,
                     "center": true
                 },
                 {
                     "kind": "text",
                     "x": 140,
-                    "y": 36,
+                    "y": 111,
                     "text": "${app.b5}",
-                    "color": "theme.text",
+                    "color": "theme.muted",
                     "font": 0,
                     "center": true
                 }
@@ -373,7 +437,7 @@
                 "path": "scripts/calendar-day.lua",
                 "includes": [
                     "scripts/calendar-common.lua",
-                    "scripts/calendar-buttons.lua"
+                    "scripts/calendar-format.lua"
                 ]
             }
         },
@@ -417,72 +481,72 @@
                 {
                     "kind": "rounded",
                     "x": 12,
-                    "y": 40,
-                    "w": 60,
-                    "h": 40,
+                    "y": 56,
+                    "w": 256,
+                    "h": 34,
                     "extra": 14,
                     "color": "theme.surface",
                     "id": "box"
                 },
                 {
                     "kind": "rounded",
-                    "x": 12,
-                    "y": 40,
-                    "w": 60,
-                    "h": 40,
+                    "x": 10,
+                    "y": 92,
+                    "w": 46,
+                    "h": 39,
                     "extra": 14,
                     "color": "theme.surface"
                 },
                 {
                     "kind": "rounded",
-                    "x": 12,
-                    "y": 40,
-                    "w": 60,
-                    "h": 40,
+                    "x": 10,
+                    "y": 136,
+                    "w": 46,
+                    "h": 39,
                     "extra": 14,
                     "color": "theme.surface"
                 },
                 {
                     "kind": "rounded",
-                    "x": 12,
-                    "y": 40,
-                    "w": 60,
-                    "h": 40,
+                    "x": 224,
+                    "y": 92,
+                    "w": 46,
+                    "h": 39,
                     "extra": 14,
                     "color": "theme.surface"
                 },
                 {
                     "kind": "rounded",
-                    "x": 12,
-                    "y": 40,
-                    "w": 60,
-                    "h": 40,
+                    "x": 224,
+                    "y": 136,
+                    "w": 46,
+                    "h": 39,
                     "extra": 14,
                     "color": "theme.surface"
                 },
                 {
                     "kind": "rounded",
-                    "x": 12,
-                    "y": 40,
-                    "w": 60,
-                    "h": 40,
+                    "x": 14,
+                    "y": 182,
+                    "w": 116,
+                    "h": 44,
                     "extra": 14,
                     "color": "theme.surface"
                 },
                 {
                     "kind": "rounded",
-                    "x": 12,
-                    "y": 40,
-                    "w": 60,
-                    "h": 40,
+                    "x": 136,
+                    "y": 182,
+                    "w": 130,
+                    "h": 44,
                     "extra": 14,
-                    "color": "theme.surface"
+                    "color": "theme.accent"
                 },
                 {
                     "kind": "text",
                     "x": 140,
-                    "y": 36,
-                    "text": "${app.b1}",
+                    "y": 80,
+                    "text": "${app.name}",
                     "color": "theme.text",
                     "font": 0,
                     "center": true,
@@ -490,55 +554,55 @@
                 },
                 {
                     "kind": "text",
-                    "x": 140,
-                    "y": 36,
-                    "text": "${app.b2}",
+                    "x": 33,
+                    "y": 118,
+                    "text": "+",
                     "color": "theme.text",
                     "font": 0,
                     "center": true
                 },
                 {
                     "kind": "text",
-                    "x": 140,
-                    "y": 36,
-                    "text": "${app.b3}",
+                    "x": 33,
+                    "y": 162,
+                    "text": "–",
                     "color": "theme.text",
                     "font": 0,
                     "center": true
                 },
                 {
                     "kind": "text",
-                    "x": 140,
-                    "y": 36,
-                    "text": "${app.b4}",
+                    "x": 247,
+                    "y": 118,
+                    "text": "+",
                     "color": "theme.text",
                     "font": 0,
                     "center": true
                 },
                 {
                     "kind": "text",
-                    "x": 140,
-                    "y": 36,
-                    "text": "${app.b5}",
+                    "x": 247,
+                    "y": 162,
+                    "text": "–",
                     "color": "theme.text",
                     "font": 0,
                     "center": true
                 },
                 {
                     "kind": "text",
-                    "x": 140,
-                    "y": 36,
-                    "text": "${app.b6}",
+                    "x": 72,
+                    "y": 211,
+                    "text": "${app.delete}",
                     "color": "theme.text",
                     "font": 0,
                     "center": true
                 },
                 {
                     "kind": "text",
-                    "x": 140,
-                    "y": 36,
-                    "text": "${app.b7}",
-                    "color": "theme.text",
+                    "x": 201,
+                    "y": 211,
+                    "text": "${app.save}",
+                    "color": "theme.background",
                     "font": 0,
                     "center": true
                 },
@@ -546,11 +610,77 @@
                     "kind": "text",
                     "x": 140,
                     "y": 154,
-                    "text": "${app.b15}",
+                    "text": "${app.clock}",
                     "color": "theme.text",
                     "font": 2,
                     "center": true,
                     "id": "time"
+                },
+                {
+                    "kind": "text",
+                    "x": 140,
+                    "y": 143,
+                    "text": "${app.clock}",
+                    "color": "theme.text",
+                    "font": 0,
+                    "center": true,
+                    "id": "time12"
+                },
+                {
+                    "kind": "rounded",
+                    "x": 14,
+                    "y": 177,
+                    "w": 122,
+                    "h": 47,
+                    "extra": 14,
+                    "color": "theme.surface",
+                    "id": "cancel"
+                },
+                {
+                    "kind": "rounded",
+                    "x": 144,
+                    "y": 177,
+                    "w": 122,
+                    "h": 47,
+                    "extra": 14,
+                    "color": "theme.accent"
+                },
+                {
+                    "kind": "text",
+                    "x": 75,
+                    "y": 207,
+                    "text": "${app.cancel}",
+                    "color": "theme.text",
+                    "font": 0,
+                    "center": true
+                },
+                {
+                    "kind": "text",
+                    "x": 205,
+                    "y": 207,
+                    "text": "${app.delete}",
+                    "color": "theme.background",
+                    "font": 0,
+                    "center": true
+                },
+                {
+                    "kind": "text",
+                    "x": 140,
+                    "y": 99,
+                    "text": "${app.name}",
+                    "color": "theme.text",
+                    "font": 0,
+                    "center": true
+                },
+                {
+                    "kind": "text",
+                    "x": 140,
+                    "y": 130,
+                    "text": "${app.clock}",
+                    "color": "theme.muted",
+                    "font": 0,
+                    "center": true,
+                    "id": "last"
                 }
             ],
             "permissions": [
@@ -574,7 +704,7 @@
                 "path": "scripts/calendar-edit.lua",
                 "includes": [
                     "scripts/calendar-common.lua",
-                    "scripts/calendar-buttons.lua"
+                    "scripts/calendar-format.lua"
                 ]
             }
         },

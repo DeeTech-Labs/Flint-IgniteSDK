@@ -1,3 +1,20 @@
+local function label(i,x,y,s,color)
+    local n = ui.label+i-1
+    set(n,'visible',1)
+    set(n,'x',x)
+    set(n,'y',y)
+    set(n,'color',color or text)
+    value('b' .. i,s)
+end
+local function box(i,x,y,w,h,color)
+    local n = ui.box+i-1
+    set(n,'visible',1)
+    set(n,'x',x)
+    set(n,'y',y)
+    set(n,'w',w)
+    set(n,'h',h)
+    set(n,'color',color)
+end
 local alphabet = ru and {'А','Б','В','Г','Д','Е','Ё','Ж','З','И','Й','К','Л','М','Н','О','П','Р','С','Т','У','Ф','Х','Ц','Ч','Ш','Щ','Ъ','Ы','Ь','Э','Ю','Я','0','1','2','3','4','5','6','7','8','9','-'} or {'A','B','C','D','E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z','0','1','2','3','4','5','6','7','8','9','-'}
 
 local typed,group = {},0
