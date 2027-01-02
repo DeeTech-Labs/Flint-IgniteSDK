@@ -1,0 +1,10 @@
+{
+    "steps": [
+        {"op": "expect_text", "text": "+ Add"},
+        {"op": "advance", "ms": 60000},
+        {"op": "expect_text", "text": "Local"},
+        {"op": "restart"},
+        {"op": "expect_text", "text": "+ Add"},
+        {"op": "expect_error", "error": 0}
+    ]
+}

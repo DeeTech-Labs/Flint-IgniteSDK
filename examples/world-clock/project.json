@@ -1,0 +1,85 @@
+{
+    "id": "flint.world-clock",
+    "name": "World Clock",
+    "publisher": "deetech",
+    "version": 1,
+    "components": [
+        {
+            "id": "main",
+            "type": "app",
+            "app_api": 1,
+            "capabilities": 6339,
+            "budget": {
+                "internal": 49152,
+                "external": 0,
+                "instructions": 4096
+            },
+            "permissions": [
+                "ui.render",
+                "ui.navigation",
+                "input.focused",
+                "time.read",
+                "time.timer.create",
+                "storage.private",
+                "system.locale.read",
+                "system.settings.read"
+            ],
+            "logic": {
+                "language": "lua",
+                "path": "main.lua"
+            },
+            "ui": [
+                {"kind": "rect", "w": 280, "h": 240, "color": "theme.background"},
+                {"kind": "rounded", "x": 14, "y": 10, "w": 38, "h": 38, "extra": 19, "color": "theme.surface", "id": "back"},
+                {"kind": "bitmap", "x": 25, "y": 21, "bits": "00000038007000e001c0038007000e000e000700038001c000e0007000380000", "scale": 1, "color": "theme.accent"},
+                {"kind": "text", "x": 63, "y": 35, "text": "${app.title}", "color": "theme.text", "center": false, "font": 0},
+                {"kind": "text", "x": 17, "y": 72, "text": "${app.home}", "color": "theme.muted", "center": false, "font": 0, "id": "home"},
+                {"kind": "text", "x": 200, "y": 72, "text": "${app.localtime}", "color": "theme.accent", "center": true, "font": 0},
+                {"kind": "rounded", "x": 12, "y": 84, "w": 256, "h": 44, "extra": 17, "color": "theme.surface", "id": "row0"},
+                {"kind": "text", "x": 22, "y": 113, "text": "${app.z0}", "color": "theme.text", "center": false, "font": 0},
+                {"kind": "text", "x": 148, "y": 113, "text": "${app.d0}", "color": "theme.accent", "center": true, "font": 0},
+                {"kind": "text", "x": 214, "y": 113, "text": "${app.t0}", "color": "theme.text", "center": true, "font": 0},
+                {"kind": "rounded", "x": 12, "y": 132, "w": 256, "h": 44, "extra": 17, "color": "theme.surface", "id": "row1"},
+                {"kind": "text", "x": 22, "y": 161, "text": "${app.z1}", "color": "theme.text", "center": false, "font": 0},
+                {"kind": "text", "x": 148, "y": 161, "text": "${app.d1}", "color": "theme.accent", "center": true, "font": 0},
+                {"kind": "text", "x": 214, "y": 161, "text": "${app.t1}", "color": "theme.text", "center": true, "font": 0},
+                {"kind": "rounded", "x": 12, "y": 180, "w": 256, "h": 44, "extra": 17, "color": "theme.surface", "id": "row2"},
+                {"kind": "text", "x": 22, "y": 209, "text": "${app.z2}", "color": "theme.text", "center": false, "font": 0},
+                {"kind": "text", "x": 148, "y": 209, "text": "${app.d2}", "color": "theme.accent", "center": true, "font": 0},
+                {"kind": "text", "x": 214, "y": 209, "text": "${app.t2}", "color": "theme.text", "center": true, "font": 0},
+                {"kind": "text", "x": 140, "y": 96, "text": "${app.offset}", "color": "theme.accent", "center": true, "font": 0, "id": "offset"},
+                {"kind": "rounded", "x": 12, "y": 110, "w": 61, "h": 48, "extra": 17, "color": "theme.surface", "id": "b0"},
+                {"kind": "text", "x": 42, "y": 141, "text": "${app.z0}", "color": "theme.text", "center": true, "font": 0},
+                {"kind": "rounded", "x": 77, "y": 110, "w": 61, "h": 48, "extra": 17, "color": "theme.surface", "id": "b1"},
+                {"kind": "text", "x": 107, "y": 141, "text": "${app.z1}", "color": "theme.text", "center": true, "font": 0},
+                {"kind": "rounded", "x": 142, "y": 110, "w": 61, "h": 48, "extra": 17, "color": "theme.surface", "id": "b2"},
+                {"kind": "text", "x": 172, "y": 141, "text": "${app.z2}", "color": "theme.text", "center": true, "font": 0},
+                {"kind": "rounded", "x": 207, "y": 110, "w": 61, "h": 48, "extra": 17, "color": "theme.surface", "id": "b3"},
+                {"kind": "text", "x": 237, "y": 141, "text": "${app.d0}", "color": "theme.text", "center": true, "font": 0},
+                {"kind": "rounded", "x": 12, "y": 172, "w": 124, "h": 48, "extra": 17, "color": "theme.surface", "id": "b4"},
+                {"kind": "text", "x": 74, "y": 203, "text": "${app.remove}", "color": "theme.text", "center": true, "font": 0},
+                {"kind": "rounded", "x": 144, "y": 172, "w": 124, "h": 48, "extra": 17, "color": "theme.accent", "id": "b5"},
+                {"kind": "text", "x": 206, "y": 203, "text": "${app.save}", "color": "theme.background", "center": true, "font": 0}
+            ]
+        }
+    ],
+    "icons": {
+        "main": 100,
+        "mask": 101
+    },
+    "resources": [
+        {
+            "id": 100,
+            "path": "icon.png",
+            "format": "image",
+            "representation": "INDEX8"
+        },
+        {
+            "id": 101,
+            "path": "mask.png",
+            "format": "image",
+            "representation": "A4",
+            "mask": "alpha"
+        }
+    ]
+}
