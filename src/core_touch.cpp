@@ -854,8 +854,13 @@ Error Core::homeInput(InputEvent event) {
             if (runtime_.manifest().id == "system.launcher") {
                 const bool outside =
                     std::abs(event.x - contact.x) + std::abs(event.y - contact.y) > TapSlop;
-                if (event.kind == InputKind::touch_move)
-                    contact.moved |= outside;
+                if (event.kind == InputKind::touch_move) {
+                    // A row minus the visible track is not rectangular. Remember actual
+                    // track visits before the runtime combines moves into bounds.
+                    const bool onTrack = runtime_.factoryLauncher_ && launcherCount_ > 4 &&
+                        event.x >= 269 && event.x < 272 && event.y >= 43 && event.y < 197;
+                    contact.moved |= outside || onTrack;
+                }
                 if (event.kind == InputKind::touch_up && contact.moved && !outside)
                     event.kind = InputKind::touch_cancel;
             }

@@ -2,7 +2,7 @@
     "id": "system.launcher",
     "name": "Launcher",
     "publisher": "deetech",
-    "version": 8,
+    "version": 9,
     "components": [
         {
             "id": "main",
