@@ -132,6 +132,82 @@ struct Harness {
         return request(Method::install_commit);
     }
 };
+static void powerProfiles(const fs::path &fixtures, const std::string &factory) {
+    Harness h(fixtures / "power", factory);
+    const auto install = [&](const std::string &name) {
+        const auto file = name + ".ignit";
+        fs::copy_file(fixtures / file, h.root / file);
+        const auto id = h.install(name);
+        CHECK(h.grant(id, "app.background.execute") == Error::ok);
+        return id;
+    };
+    const auto profile = [&](std::string_view name) {
+        Writer w;
+        w.text("power_profile");
+        w.text(name);
+        CHECK(h.request(Method::settings_set, w.data) == Error::ok);
+    };
+    const auto a = install("busy-a"), b = install("busy-b");
+    CHECK(h.grant(a, "app.background.autostart") == Error::ok);
+    CHECK(h.control(4, a) == Error::ok);
+    h.tick();
+    CHECK(h.rows().at(a).state == ServiceState::running);
+    const auto instance = h.rows().at(a).instance;
+
+    CHECK(h.control(0, b) == Error::ok && h.control(2, b) == Error::ok);
+    for (const auto name : {"economy", "watch_only", "night"}) {
+        profile(name);
+        CHECK(h.control(3, b) == Error::invalid_state);
+        h.tick();
+        const auto rows = h.rows();
+        CHECK(rows.at(a).state == ServiceState::paused && rows.at(a).reason == ServiceReason::energy);
+        CHECK(rows.at(b).state == ServiceState::paused && rows.at(b).reason == ServiceReason::user);
+    }
+    const auto callbacks = h.rows().at(a).callbacks;
+    h.low = true;
+    profile("performance");
+    h.tick(3, 1000);
+    CHECK(h.rows().at(a).callbacks == callbacks && h.rows().at(a).reason == ServiceReason::energy);
+    h.low = false;
+    h.tick();
+    const auto resumed = h.rows();
+    CHECK(resumed.at(a).state == ServiceState::running && resumed.at(a).instance == instance);
+    CHECK(resumed.at(b).state == ServiceState::paused && resumed.at(b).reason == ServiceReason::user);
+
+    profile("economy");
+    h.tick();
+    CHECK(h.control(1, a) == Error::ok);
+    CHECK(h.control(0, a) == Error::invalid_state);
+    profile("balanced");
+    h.tick();
+    CHECK(h.rows().at(a).reason == ServiceReason::user && h.rows().at(a).autostart);
+
+    // At cold boot an eligible service can wait without reserving a VM or spinning.
+    profile("night");
+    h.reboot();
+    h.tick(3);
+    const auto waiting = h.rows().at(a);
+    CHECK(waiting.state == ServiceState::stopped && !waiting.reserved && waiting.autostart);
+    CHECK(h.core->nextWake() > h.now);
+    h.low = true;
+    profile("balanced");
+    h.tick();
+    CHECK(h.rows().at(a).state == ServiceState::stopped);
+    h.low = false;
+    CHECK(h.core->nextWake() <= h.now);
+    h.tick();
+    CHECK(h.rows().at(a).state == ServiceState::running);
+    CHECK(h.rows().at(b).state == ServiceState::stopped);
+
+    // Manual start/stop between lifting the restriction and the deferred boot pass.
+    h.low = true;
+    h.reboot();
+    h.tick();
+    h.low = false;
+    CHECK(h.control(0, a) == Error::ok && h.control(1, a) == Error::ok);
+    h.tick();
+    CHECK(h.rows().at(a).state == ServiceState::stopped && h.rows().at(a).autostart);
+}
 static void serviceRemoval(const fs::path &fixtures, const std::string &factory) {
     Harness h(fixtures / "removal", factory);
     const auto install = [&](const std::string &name) {
@@ -465,6 +541,7 @@ int main(int argc, char **argv) {
     const auto removalFactory = h.root / "removal-factory";
     fs::create_directory(removalFactory);
     fs::copy_file(fs::path(h.factory) / "clock.ignit", removalFactory / "clock.ignit");
+    powerProfiles(h.root, removalFactory.string());
     serviceRemoval(h.root, removalFactory.string());
     interruptedRemoval(h.root, removalFactory.string());
     const auto a = h.install("a"), b = h.install("b");
