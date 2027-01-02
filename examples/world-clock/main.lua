@@ -57,6 +57,19 @@ local function refresh()
     ignite.schedule(utc and (60-utc%60)*1000 or 5000)
 end
 
+local steps = {-60,60,-1,1}
+local function allowed(i)
+    local n = draft + steps[i]
+    return n >= -720 and n <= 840
+end
+
+local function editor()
+    value('offset',offset(draft))
+    for i=1,4 do
+        set(ui.b0+2*i-1,'color',allowed(i) and 0xfffc or 0xfff9)
+    end
+end
+
 local function screen(i)
     slot = i
     for j=ui.home,ui.b5+1 do
@@ -66,7 +79,7 @@ local function screen(i)
     ignite.schedule(0)
     draft = zones[i] or 0
     value('title',ru and 'Смещение UTC' or 'UTC offset')
-    value('offset',offset(draft))
+    editor()
     -- The list and editor share four publication slots.
     value('z0',ru and '-1 ч' or '-1 h')
     value('z1',ru and '+1 ч' or '+1 h')
@@ -81,9 +94,8 @@ local function tap(i)
         if slot then screen() else ignite.action('role','launcher') end
     elseif not slot then screen(i)
     elseif i <= 4 then
-        local next = draft + (i <= 2 and 60 or 1) * (i%2 == 0 and 1 or -1)
-        if next >= -720 and next <= 840 then draft = next end
-        value('offset',offset(draft))
+        draft = draft + steps[i]
+        editor()
     else
         local n = i == 6 and draft or nil
         if n == zones[slot] then screen() return end
@@ -106,7 +118,9 @@ local function hit(x,y)
             local row = (y-84)//48+1
             if zones[row] ~= false then return row end
         end
-    elseif y >= 110 and y < 158 and (x-12)%65 < 61 then return (x-12)//65+1
+    elseif y >= 110 and y < 158 and (x-12)%65 < 61 then
+        local i = (x-12)//65+1
+        if allowed(i) then return i end
     elseif y >= 172 and y < 220 then
         if x < 136 then return 5 elseif x >= 144 then return 6 end
     end
@@ -125,7 +139,7 @@ local function event(kind,amount,x,y,id)
         pointer,held = id,hit(x,y)
         repeated = false
         if held then highlight(true) end
-        if slot and held and held >= 1 and held <= 4 then ignite.schedule(450) end
+        if slot and steps[held] then ignite.schedule(450) end
     elseif kind == 'focus_lost' or kind == 'suspend' or pointer == id and
         (kind == 'touch_cancel' or kind == 'touch_up' or kind == 'touch_move' and held ~= hit(x,y)) then
         local i = held
@@ -139,9 +153,14 @@ end
 screen()
 return {event=event,update=function()
     if not slot then refresh()
-    elseif held and held >= 1 and held <= 4 then
+    elseif steps[held] then
         tap(held)
         repeated = true
-        ignite.schedule(120)
+        if allowed(held) then ignite.schedule(120)
+        else
+            highlight(false)
+            held = nil
+            ignite.schedule(0)
+        end
     end
 end}

@@ -17,14 +17,51 @@ int main(int argc, char **argv) {
         r.setting("hour_format", "12");
         r.launch(id);
         r.frame("--:--", lang + "-unset");
+        const auto bytes = [](const fs::path &path) {
+            std::ifstream input(path, std::ios::binary);
+            CHECK(input);
+            return std::string(std::istreambuf_iterator<char>(input), {});
+        };
+        const auto disabled = [&](int x, const char *expected) {
+            r.frame(expected, lang + "-idle");
+            r.input(InputKind::touch_down, x, 130);
+            CHECK(r.core->runtime().nextWake() == UINT64_MAX);
+            r.frame(expected, lang + "-disabled");
+            CHECK(bytes(r.output / (lang + "-idle.ppm")) ==
+                bytes(r.output / (lang + "-disabled.ppm")));
+            r.input(InputKind::touch_up, x, 130);
+        };
+        const auto hold = [&](int x, const char *expected) {
+            r.input(InputKind::touch_down, x, 130);
+            CHECK(r.core->runtime().nextWake() == r.at + 450);
+            r.tick(450);
+            CHECK(r.core->runtime().nextWake() == UINT64_MAX);
+            r.frame(expected);
+            r.input(InputKind::touch_up, x, 130);
+            r.frame(expected);
+        };
         r.tap(60, 100);
-        for (int i = 0; i < 15; ++i)
+        for (int i = 0; i < 13; ++i)
             r.tap(100, 130);
+        hold(100, "UTC+14:00");
+        disabled(100, "UTC+14:00");
+        disabled(235, "UTC+14:00");
+        for (int i = 0; i < 15; ++i)
+            r.tap(170, 130);
+        disabled(100, "UTC+13:45");
+        for (int i = 0; i < 14; ++i)
+            r.tap(235, 130);
+        hold(235, "UTC+14:00");
         r.frame("UTC+14:00", lang + "-editor");
         r.tap(200, 190);
         r.tap(70, 150);
         for (int i = 0; i < 13; ++i)
             r.tap(40, 130);
+        disabled(40, "UTC-12:00");
+        disabled(170, "UTC-12:00");
+        r.tap(235, 130);
+        disabled(40, "UTC-11:59");
+        hold(170, "UTC-12:00");
         r.tap(200, 190);
         r.frame(ru ? "Не сохранено" : "Save failed", lang + "-retry");
         r.tick(1000);
@@ -91,11 +128,6 @@ int main(int argc, char **argv) {
             r.tap(60, y);
             r.frame(ru ? "Сбой чтения" : "Read failed");
         }
-        const auto bytes = [](const fs::path &path) {
-            std::ifstream input(path, std::ios::binary);
-            CHECK(input);
-            return std::string(std::istreambuf_iterator<char>(input), {});
-        };
         CHECK(bytes(file) == bytes(backup));
         r.launch(id);
         r.frame("UTC+05:45");
