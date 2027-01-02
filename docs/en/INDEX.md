@@ -24,8 +24,16 @@ checkouts; that does not assert that the new pages have been published on GitHub
 | Flare developer | [Build](https://github.com/DeeTech-Labs/Flint-Flare/blob/main/docs/en/BUILD.md) | [Extend Flare](https://github.com/DeeTech-Labs/Flint-Flare/blob/main/docs/en/DEVELOPMENT.md) | CTest, QML smoke and relevant session tests |
 | Contributor | [Contributing](CONTRIBUTING.md) | Select a project and a focused check set | Diff, changelog, RU/EN and reproducible evidence |
 
-Tutorials: [first app](APP-QUICKSTART.md), [list and detail screens](MULTI-SCREEN.md). Task guides: [images/icons](FLIM.md),
-[Spark watchfaces](WATCHFACES.md), [Spark Calculator](CALCULATOR.md), [stopwatch](STOPWATCH.md), [World Clock](WORLD-CLOCK.md), [Device Info](DEVICE-INFO.md),
+## Getting started
+
+1. Follow [Your first Ignite application](APP-QUICKSTART.md) to set up the tools.
+2. Build [Hello World](HELLO-WORLD.md) and change the greeting. This example runs without Lua.
+3. With Lua enabled, try [Ignite Steps](MULTI-SCREEN.md) to open a detail screen and return to the selected row.
+
+## Task guides
+
+[Images and icons](FLIM.md), [Spark watchfaces](WATCHFACES.md), [Spark Calculator](CALCULATOR.md),
+[stopwatch](STOPWATCH.md), [World Clock](WORLD-CLOCK.md), [Device Info](DEVICE-INFO.md),
 [sensor access](SENSORS.md), [UI + service](BACKGROUND-SERVICES.md), [PC Monitor](PC-MONITOR.md).
 See the [Timer example](TIMER.md) for foreground intervals and automatic repeat.
 References: [Lua](LUA-API.md), [generated registry](REGISTRY.md), [tools](SDK.md).

@@ -1,0 +1,35 @@
+{
+    "id": "flint.hello-world",
+    "name": "Hello World",
+    "publisher": "deetech",
+    "version": 1,
+    "components": [
+        {
+            "id": "main",
+            "type": "app",
+            "capabilities": 1,
+            "permissions": ["ui.render"],
+            "budget": {
+                "internal": 16384,
+                "external": 0,
+                "instructions": 4
+            },
+            "ui": [
+                {
+                    "kind": "rect",
+                    "w": 280,
+                    "h": 240,
+                    "color": "#102030"
+                },
+                {
+                    "kind": "text",
+                    "x": 140,
+                    "y": 130,
+                    "center": true,
+                    "text": "Hello World!",
+                    "color": "#FFFFFF"
+                }
+            ]
+        }
+    ]
+}
