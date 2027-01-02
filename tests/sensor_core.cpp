@@ -4,6 +4,7 @@
 #include <flint/sensor_simulation.h>
 #include <fstream>
 #include <iostream>
+#include <memory>
 
 using namespace flint;
 namespace fs = std::filesystem;
@@ -196,6 +197,134 @@ static void panelSleep(const fs::path &root, const char *factory) {
         advance(1000);
         CHECK(level == 30);
     }
+}
+
+static void fallbackRestart(const fs::path &root, const char *factory) {
+    const auto store = root / "fallback";
+    const auto settings = store / "settings.bin";
+    const auto temporary = store / "settings.bin.tmp";
+    sensors::Simulation backend;
+    sensors::Source light;
+    light.id = 1;
+    light.channels = sensors::bit(sensors::Channel::ambient_light);
+    CHECK(backend.add(light) == Error::ok);
+    backend.available(light.id, false);
+    uint64_t now = 1000;
+    unsigned acknowledged = 0, attempted = 0, calls = 0;
+    bool reject = false;
+    Platform platform;
+    platform.monotonic = [&] { return now; };
+    platform.sensors = &backend;
+    platform.system_ui = true;
+    platform.brightness_apply = [&](unsigned level) {
+        ++calls;
+        attempted = level;
+        if (reject)
+            return Error::io_error;
+        acknowledged = level;
+        return Error::ok;
+    };
+    std::unique_ptr<Core> core;
+    Session session{true, true, 1};
+    const auto boot = [&] {
+        core.reset();
+        core = std::make_unique<Core>(store.string(), factory, platform);
+        CHECK(core->begin() == Error::ok);
+        core->tick();
+    };
+    const auto set = [&](const char *key, const char *value, Error expected = Error::ok) {
+        Writer data;
+        data.text(key);
+        data.text(value);
+        const auto frame = core->handle({Method::settings_set, 1, false, data.data}, session);
+        Reader in{frame.payload};
+        CHECK(in.n(2) == unsigned(expected) && in.done());
+    };
+    const auto read = [&](Method method, std::string_view wanted) {
+        const auto frame = core->handle({method, 2, false, {}}, session);
+        Reader in{frame.payload};
+        CHECK(in.n(2) == unsigned(Error::ok));
+        std::string result;
+        for (auto count = in.n(2); count; --count) {
+            const auto key = in.text(80);
+            const auto value = in.text(192);
+            if (key == wanted)
+                result = value;
+        }
+        CHECK(in.done() && !result.empty());
+        return result;
+    };
+    const auto check = [&](const char *fallback, const char *profile, Error error) {
+        CHECK(read(Method::settings_get, "brightness_mode") == "automatic");
+        CHECK(read(Method::settings_get, "brightness_fallback") == fallback);
+        CHECK(read(Method::settings_get, "power_profile") == profile);
+        CHECK(read(Method::diagnostics, "brightness_apply_error") == std::to_string(unsigned(error)));
+    };
+    const auto panel = [&](std::string_view text) {
+        FlintRender::Scene scene;
+        CHECK(core->scene(scene) == Error::ok);
+        const std::string_view labels(reinterpret_cast<const char *>(scene.data), scene.used);
+        CHECK(labels.find(text) != std::string_view::npos);
+    };
+    const auto advance = [&](unsigned ms) {
+        now += ms;
+        core->tick();
+    };
+
+    boot();
+    set("brightness_fallback", "35");
+    set("brightness_mode", "automatic");
+    boot();
+    check("35", "balanced", Error::ok);
+    CHECK(acknowledged == 35);
+    const auto generation = core->runtime().generation();
+    CHECK(core->postInput({InputKind::touch_down, 0, generation, 140, 10}) == Error::ok);
+    CHECK(core->postInput({InputKind::touch_up, 0, generation, 140, 90}) == Error::ok);
+    core->tick();
+    panel("35%");
+    const auto original = bytes(settings);
+    CHECK(!original.empty() && fs::create_directory(temporary));
+    const auto before = calls;
+    set("brightness_fallback", "65", Error::io_error);
+    advance(1000);
+    check("35", "balanced", Error::ok);
+    CHECK(bytes(settings) == original && acknowledged == 35 && calls == before);
+    CHECK(fs::remove(temporary));
+
+    // The acknowledgement covers persistence. The next policy tick can still fail.
+    reject = true;
+    set("brightness_fallback", "65");
+    check("65", "balanced", Error::ok);
+    const auto saved = bytes(settings);
+    CHECK(saved != original && calls == before);
+    advance(1000);
+    check("65", "balanced", Error::io_error);
+    CHECK(attempted == 40 && acknowledged == 35 && bytes(settings) == saved);
+    panel("—");
+    reject = false;
+    advance(999);
+    CHECK(calls == before + 1 && acknowledged == 35);
+    advance(1);
+    check("65", "balanced", Error::ok);
+    CHECK(calls == before + 2 && acknowledged == 40);
+    panel("40%");
+
+    // The same saved target is capped on boot and on a retry after another refusal.
+    set("power_profile", "economy");
+    reject = true;
+    boot();
+    check("65", "economy", Error::io_error);
+    CHECK(attempted == 40 && acknowledged == 40);
+    reject = false;
+    advance(1000);
+    check("65", "economy", Error::ok);
+    CHECK(acknowledged == 40);
+    set("power_profile", "balanced");
+    const auto balanced = bytes(settings);
+    boot();
+    check("65", "balanced", Error::ok);
+    CHECK(acknowledged == 65);
+    CHECK(bytes(settings) == balanced);
 }
 
 static void hardwareTests(const fs::path &root, const char *factory) {
@@ -617,6 +746,7 @@ int main(int argc, char **argv) {
     CHECK(bytes(preserved / "app-test.sensors.kv") == "private-data");
     CHECK(bytes(preserved / "grants.bin") == "durable-grants");
     panelSleep(root, argv[2]);
+    fallbackRestart(root, argv[2]);
     hardwareTests(root, argv[2]);
     std::cout << "Sensor Core/Lua permissions, lifecycle, diagnostics and budgets passed\n";
 }
