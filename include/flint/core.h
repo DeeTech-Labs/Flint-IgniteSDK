@@ -398,6 +398,7 @@ class Core {
     Error clockInput(InputEvent event);
     Error quickInput(InputEvent event);
     bool quickValid() const;
+    bool brightnessEditorVisible() const;
     bool brightnessAutomatic() const;
     unsigned manualBrightness() const;
     std::string brightnessHint(bool ru) const;
