@@ -862,14 +862,84 @@ static void brightnessEditor(
         CHECK(settings(c).at("brightness_mode") == "automatic");
         now += 1000;
         c.tick();
+        c.tick();
+        const auto reserve = [&](unsigned expected) {
+            const auto current = settings(c);
+            CHECK(current.at("brightness_mode") == "automatic");
+            CHECK(current.at("brightness_fallback") == std::to_string(expected));
+            CHECK(current.at("brightness_manual") == "10");
+            CHECK(contains(ru ? "Если нет показаний" : "Without sensor data"));
+            FlintRender::Scene scene;
+            CHECK(c.scene(scene) == Error::ok && scene.count == 13);
+            const auto &op = scene.ops[8];
+            CHECK(std::string(reinterpret_cast<const char *>(scene.data + op.offset), op.length) ==
+                std::to_string(expected) + "%");
+        };
+        reserve(50);
         save(c, "automatic");
+        const auto sampleWake = c.nextWake();
+        const auto sampleWrites = writes;
+        input(c, InputKind::touch_down, 196, 166);
+        save(c, "reserve-pressed");
+        input(c, InputKind::touch_up, 196, 166);
+        c.tick();
+        reserve(55);
+        CHECK(contains(ru ? "Профиль до 40%" : "Profile max 40%"));
+        for (int i = 0; i < 10; ++i)
+            CHECK(!c.tick() && c.nextWake() == sampleWake && writes == sampleWrites);
+        CHECK(fs::create_directory(blocked));
+        tap(c, 14, 166);
+        reserve(55);
+        CHECK(contains(ru ? "Ошибка записи" : "Save failed"));
+        save(c, "reserve-storage");
+        CHECK(fs::remove(blocked));
+        tap(c, 83, 225);
+        reserve(50);
+        CHECK(!contains(ru ? "Ошибка записи" : "Save failed"));
+
+        // Remote edits supersede a hold and a queued release, even at a mode switch.
+        input(c, InputKind::touch_down, 210, 195);
+        change(c, "brightness_fallback", "7");
+        CHECK(c.tick() && plusColor() == idle);
+        input(c, InputKind::touch_up, 210, 195);
+        c.tick();
+        reserve(7);
+        tap(c, 14, 166);
+        reserve(5);
+        save(c, "reserve-min");
+        tap(c, 83, 225);
+        reserve(5);
+        input(c, InputKind::touch_down, 210, 195);
+        input(c, InputKind::touch_up, 210, 195);
+        change(c, "brightness_fallback", "98");
+        c.tick();
+        reserve(98);
+        tap(c, 265, 225);
+        reserve(100);
+        save(c, "reserve-max");
+        tap(c, 196, 166);
+        reserve(100);
+        input(c, InputKind::touch_down, 44, 195);
+        change(c, "brightness_mode", "manual");
+        input(c, InputKind::touch_up, 44, 195);
+        c.tick();
+        CHECK(settings(c).at("brightness_manual") == "10");
+        input(c, InputKind::touch_down, 210, 195);
+        input(c, InputKind::touch_up, 210, 195);
+        change(c, "brightness_mode", "automatic");
+        c.tick();
+        reserve(100);
+        change(c, "brightness_fallback", "50");
+        c.tick();
         // Keep the last sample frozen across wake. The profile can make the
         // fallback and the fresh level identical, so ink must refresh without PWM.
         change(c, "power_profile", "night");
         now += 1000;
         c.tick();
         CHECK(applied == 10);
-        for (const bool editor : {true, false}) {
+        enum class Recovery { inEditor, inList, afterExit };
+        for (const auto recovery : {Recovery::inEditor, Recovery::inList, Recovery::afterExit}) {
+            const bool editor = recovery != Recovery::inList;
             if (!editor)
                 swipe(c, 60, 120, 130, 120);
             c.notifyDisplayOff();
@@ -884,13 +954,26 @@ static void brightnessEditor(
             CHECK(c.tick());
             CHECK(contains(ru ? "Резерв" : "Fallback") && writes == ack);
             save(c, editor ? "fallback" : "fallback-list");
+            if (recovery == Recovery::afterExit) {
+                tap(c, 210, 195);
+                reserve(55);
+                CHECK(applied == 10 && contains(ru ? "Сейчас 10%" : "Current 10%"));
+                CHECK(contains(ru ? "Резерв · до 10%" : "Fallback · max 10%"));
+                save(c, "reserve-limited");
+                // Leave while frozen. The list must observe the first new reading
+                // even though the profile cap keeps the acknowledged level at 10%.
+                swipe(c, 60, 120, 108, 120);
+                CHECK(contains(ru ? "Тайм-аут" : "Screen timeout"));
+                CHECK(contains(ru ? "Резерв" : "Fallback"));
+            }
             gate.frozen = false;
             now += 1000;
             c.tick();
             c.tick();
             CHECK(contains(ru ? "Профиль до 10%" : "Profile max 10%") && writes == ack);
-            if (!editor)
+            if (recovery != Recovery::inEditor)
                 tap(c, 100, 40);
+            reserve(recovery == Recovery::afterExit ? 55 : 50);
         }
         // With headroom the same deadline also advances PWM by one step.
         change(c, "power_profile", "economy");
@@ -904,6 +987,9 @@ static void brightnessEditor(
         ++now;
         CHECK(c.tick());
         CHECK(applied == 15 && contains(ru ? "Резерв" : "Fallback"));
+        tap(c, 44, 195);
+        reserve(50);
+        CHECK(applied == 15 && contains(ru ? "Сейчас 15%" : "Current 15%"));
         gate.frozen = false;
         ++now;
         c.tick();
@@ -914,6 +1000,7 @@ static void brightnessEditor(
         c.tick();
         CHECK(applied == 10);
         tap(c, 210, 195);
+        reserve(55);
         CHECK(settings(c).at("brightness_manual") == "10");
         tap(c, 265, 125);
         CHECK(settings(c).at("brightness_mode") == "manual");
@@ -947,6 +1034,12 @@ static void brightnessEditor(
     CHECK(safe.begin() == Error::ok);
     safe.tick();
     open(safe);
+    CHECK(settings(safe).at("brightness_mode") == "automatic");
+    CHECK(settings(safe).at("brightness_fallback") == "55");
+    CHECK(text(safe).find("55%") != std::string::npos);
+    CHECK(applied == 40 && text(safe).find(ru ? "Сейчас 40%" : "Current 40%") != std::string::npos);
+    tap(safe, 44, 195);
+    CHECK(settings(safe).at("brightness_fallback") == "50");
     CHECK(settings(safe).at("brightness_mode") == "automatic");
     tap(safe, 100, 95);
     CHECK(settings(safe).at("brightness_mode") == "manual");

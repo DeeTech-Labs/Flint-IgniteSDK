@@ -30,6 +30,8 @@ the same value or tapping the bell marked **Error**. On the next startup with
 an available adapter, Core applies the saved mode again.
 Muting or restoring sound keeps the current temporary brightness request and the ambient light filter intact.
 
+The [brightness editor](UI-LAYOUT.md#brightness) adjusts `brightness_fallback` in automatic mode and `brightness_manual` in manual mode. Editing the fallback preserves the sensor filter and any temporary app override. If Companion changes the mode or the edited value before Core processes a tap, Core cancels that tap.
+
 A successful `settings_set` for `brightness_fallback` confirms that Core saved the preference. `settings_get` returns that value even if the driver rejects a later brightness change. A failed write to `settings.bin.tmp` leaves the previous preference intact. In automatic mode with unavailable ALS, check `brightness_apply_error` in `diagnostics` after the next policy tick. A nonzero value indicates an error. Core retries after one second. With no slider drag in progress, Quick settings shows the last acknowledged level or a dash on error. The profile cap and gradual adjustment can keep the level below the requested fallback.
 
 After confirmed display shutdown, Core releases its automatic brightness demand. On wake, it holds the last confirmed policy level within the current profile cap for up to one ALS period (1 s). If no new valid sample arrives, including when the cached sample stays unchanged, the normal hysteresis and slew apply to `brightness_fallback`. Switching to manual brightness and back keeps the original wake deadline. Core ignores the sample cached at wake until a new valid reading arrives.

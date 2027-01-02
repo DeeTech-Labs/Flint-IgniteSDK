@@ -2,7 +2,7 @@
     "id": "system.status",
     "name": "System status",
     "publisher": "deetech",
-    "version": 9,
+    "version": 10,
     "components": [
         {
             "id": "main",
