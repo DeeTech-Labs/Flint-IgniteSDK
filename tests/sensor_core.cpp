@@ -128,6 +128,15 @@ static void hardwareTests(const fs::path &root, const char *factory) {
     setting("brightness_mode", "automatic");
     step();
     CHECK(brightness.back() == 35 && backend.nextWake() != UINT64_MAX);
+    // The fallback is also a personal setting. A cap must take effect without
+    // waiting for the ALS slew limiter, then let the fallback recover normally.
+    setting("power_profile", "watch_only");
+    step(0);
+    CHECK(brightness.back() == 20);
+    setting("power_profile", "balanced");
+    for (int i = 0; i < 3; ++i)
+        step();
+    CHECK(brightness.back() == 35);
     backend.available(2, true);
     step();
     CHECK(brightness.back() == 40); // Slew limited by five percentage points per second.
@@ -142,6 +151,18 @@ static void hardwareTests(const fs::path &root, const char *factory) {
     CHECK(backend.setValues(2, lux) == Error::ok);
     step();
     CHECK(brightness.back() == stable && brightness.size() == stableCalls); // Hysteresis.
+    CHECK(stable > 40);
+    setting("brightness_mode", "manual");
+    setting("brightness_manual", "41");
+    step();
+    CHECK(brightness.back() == 41);
+    setting("brightness_mode", "automatic");
+    setting("power_profile", "economy");
+    step(0);
+    CHECK(brightness.back() == 40);
+    setting("power_profile", "balanced");
+    step();
+    CHECK(brightness.back() == 45);
     fs::copy_file(
         root / "sensors.ignit", core.packages().staging(), fs::copy_options::overwrite_existing);
     std::string id;
@@ -152,6 +173,15 @@ static void hardwareTests(const fs::path &root, const char *factory) {
     CHECK(overrideBrightness() == "0");
     step();
     CHECK(brightness.back() == 90);
+    setting("power_profile", "economy");
+    step(0);
+    CHECK(brightness.back() == 40);
+    CHECK(overrideBrightness() == "0");
+    step();
+    CHECK(brightness.back() == 40);
+    setting("power_profile", "performance");
+    step();
+    CHECK(brightness.back() == 90); // Original temporary request still owns the output.
     CHECK(grant(false) == Error::ok);
     step();
     CHECK(brightness.back() < 90);

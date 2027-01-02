@@ -242,6 +242,46 @@ int main(int argc, char **argv) {
     core.tick();
     CHECK(text(core).find("53%") != std::string::npos);
 
+    const auto profile = [&](std::string_view name) {
+        Writer w;
+        w.text("power_profile");
+        w.text(name);
+        Session owner{true, true, 7};
+        const auto reply = core.handle({Method::settings_set, 1, false, w.data}, owner);
+        CHECK(Reader{reply.payload}.n(2) == 0);
+        core.tick();
+    };
+    profile("economy");
+    CHECK(brightness == 40 && text(core).find("40%") != std::string::npos);
+    capture(core, output / "economy.ppm");
+    CHECK(settings(core).at("brightness_manual") == "53");
+    input(core, InputKind::touch_down, 248, 110);
+    CHECK(text(core).find("40%") != std::string::npos);
+    input(core, InputKind::touch_cancel, 248, 110);
+    failLevel = true;
+    profile("night");
+    CHECK(brightness == 40 && text(core).find("Action failed") != std::string::npos);
+    const auto failedCalls = changes;
+    failLevel = false;
+    now += 999;
+    core.tick();
+    CHECK(changes == failedCalls);
+    ++now;
+    core.tick();
+    CHECK(brightness == 10 && text(core).find("10%") != std::string::npos);
+    capture(core, output / "night.ppm");
+    // Drag previews and releases above the cap keep the user's full selection.
+    tap(core, 248, 110);
+    CHECK(brightness == 10 && text(core).find("10%") != std::string::npos);
+    CHECK(settings(core).at("brightness_manual") == "100");
+    tap(core, 140, 110);
+    CHECK(settings(core).at("brightness_manual") == "53");
+    profile("balanced");
+    CHECK(text(core).find("10%") != std::string::npos); // Last acknowledged until the next write.
+    now += 1000;
+    core.tick();
+    CHECK(brightness == 53 && text(core).find("53%") != std::string::npos);
+
     swipe(core, 74, 180, 207, 180);
     CHECK(!muted && core.runtime().generation() == generation);
     input(core, InputKind::touch_down, 74, 180);

@@ -152,11 +152,17 @@ void Core::systemTick(uint64_t at) {
         target = brightnessOverride_;
         systemNext_ = std::min(systemNext_, brightnessUntil_);
     }
-    const bool due = brightness_ > 100 || at < brightnessAt_ || at - brightnessAt_ >= 1000;
+    const unsigned cap = powerPolicy().brightnessCap;
+    target = std::min(target, cap);
     const bool retry = brightnessError_ != Error::ok;
+    // A newly lowered ceiling takes effect on this tick, even within the ALS
+    // deadband. Keep the usual retry interval if the adapter rejects the write.
+    const bool overCap = brightness_ <= 100 && brightness_ > cap;
+    const bool due = (!retry && (brightness_ > 100 || overCap)) || at < brightnessAt_ ||
+        at - brightnessAt_ >= 1000;
     if (!due && (retry || target != brightness_) && brightnessAt_ <= UINT64_MAX - 1000)
         systemNext_ = std::min(systemNext_, brightnessAt_ + 1000);
-    const bool filtered = automatic && !brightnessUntil_ && brightness_ <= 100;
+    const bool filtered = automatic && !brightnessUntil_ && brightness_ <= 100 && !overCap;
     const auto delta = std::abs(int(target) - int(brightness_));
     if (due && (retry || delta >= (filtered ? 3 : 1))) {
         const auto value = filtered
@@ -181,9 +187,8 @@ Error Core::quickRender(FlintRender::Scene &scene) {
         settings_.contains("brightness_mode") && settings_.at("brightness_mode") == "automatic";
     const bool muted = settings_.contains("audio_muted") && settings_.at("audio_muted") == "1";
     const bool dragging = quick_.pressed == QuickAction::level;
-    const unsigned level = dragging ? quick_.level
-        : automatic                 ? brightness_
-                                    : settingNumber(settings_, "brightness_manual", 100);
+    const unsigned level =
+        dragging ? std::min<unsigned>(quick_.level, powerPolicy().brightnessCap) : brightness_;
     const bool valid = platform_.brightness_apply && level >= 5 && level <= 100 &&
         (dragging || brightnessError_ == Error::ok);
     const bool ru = locale_.contains("language_code") && locale_.at("language_code") == "ru";
