@@ -248,6 +248,10 @@ An authenticated client can read two fields through `settings_get`. Both are rea
 | `time_source` | Current time source. `unset` means no time is available, `checkpoint` indicates approximate time after restart, `rtc` indicates a hardware clock reading and `companion` means Core accepted a `time_set` request |
 | `last_sync_utc` | Decimal Unix UTC seconds from the last successful `time_set` request. The string `0` means there is no confirmed history |
 
+UI components declaring `system.settings.read` can read the same `time_source` through the [Lua API](LUA-API.md). Core computes its value on every read. A `settings_set` request for this key returns `invalid_argument`.
+
+For an active UI component that read `time_source`, Runtime tracks a single pending `time_changed` flag. While it is set, `nextWake()` requests an immediate tick. This adds no RTC polling. Adapters advertising `rtc_wakes_core` must wake Core when a valid reading becomes available.
+
 On platforms with `rtc_set`, Core records a sync once `rtc_result` confirms the write. While the operation is pending, after a failure or after a timeout, the previous date remains visible. The current `time_source` can already be `companion`. Core must observe confirmation within the first 5,000 ms of the request. An acknowledgement first observed at or after the deadline counts as a timeout, even if the adapter already reports success. Without `rtc_set`, saving the time in Core completes the sync. Boot RTC readings and periodic checkpoints leave the history unchanged.
 
 Core atomically replaces a single 16-byte record in `last-sync.bin`. The `FTS1` signature precedes UTC (`u64`) and the CRC32 of the first 12 bytes (`u32`), both little-endian. Core ignores damaged records. If the history write fails, the current session keeps the confirmed sync in memory. After restart, Core can only report the last saved record. Diagnostics include `last_sync_storage_error` on read or write failure and omit it again after a successful write.

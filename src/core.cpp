@@ -553,6 +553,12 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
         if (const auto *preference = timePreference(key))
             return reply.assign(preference->choices.front());
     }
+    if (service == AppService::settings && key == "time_source") {
+        const auto error = reply.assign(timeSource());
+        if (error == Error::ok && &host == &foregroundBinding_)
+            runtime_.watchesTime_ = true;
+        return error;
+    }
     if (service == AppService::settings && key == "power_profile")
         return reply.assign(powerPolicy().name);
     if (service == AppService::settings && key == "motion_reduced") {
@@ -2619,6 +2625,7 @@ Frame Core::handle(const Frame &request, Session &session) {
                 epochFailures_ = 0;
                 lastSave_ = base_;
                 trustedTimeSet_ = true;
+                runtime_.notifyTimeChanged();
                 alarmNext_ = 0;
                 bindingsDirty_ = true;
                 nextEpochSave_ =
@@ -2711,8 +2718,12 @@ Frame Core::handle(const Frame &request, Session &session) {
                         settings_.erase(entry);
                     else
                         entry->second.swap(value);
-                } else if (formatChanged && session.id &&
-                    runtime_.manifest().id == "system.calendar") {
+                    break;
+                }
+                if (!formatChanged)
+                    break;
+                runtime_.notifyTimeChanged();
+                if (session.id && runtime_.manifest().id == "system.calendar") {
                     const auto &page = runtime_.component().id;
                     const bool showsPreference =
                         key == "week_start" ? page == "main" : page == "day" || page == "edit";
@@ -2753,12 +2764,17 @@ Frame Core::handle(const Frame &request, Session &session) {
                 fail(Error::invalid_argument);
                 break;
             }
+            int previousOffset{};
+            const bool offsetChanged =
+                utcOffset(previousOffset) != Error::ok || previousOffset != offset;
             auto old = settings_;
             settings_[key] = value;
             error = persistSettings();
             if (error != Error::ok)
                 settings_ = std::move(old);
             else {
+                if (offsetChanged)
+                    runtime_.notifyTimeChanged();
                 alarmNext_ = 0;
                 bindingsDirty_ = true;
             }

@@ -79,6 +79,7 @@ void Core::systemTick(uint64_t at) {
             epoch_ = epoch;
             base_ = at;
             rtcBootAccepted_ = true;
+            runtime_.notifyTimeChanged();
             alarmNext_ = 0;
             rtcState_ = 2;
             nextEpochSave_ = UINT64_MAX;

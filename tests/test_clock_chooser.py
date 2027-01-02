@@ -43,16 +43,18 @@ return {
             local utc = ignite.read('time.read')
             local zone = ignite.read('system.settings.read','utc_offset_minutes')
             local profile = ignite.read('system.info')
+            local source, err = ignite.read('system.settings.read','time_source')
             if not utc or not zone then
                 ignite.value('touch','clock missing')
             elseif profile then
-                ignite.value('touch','idle')
+                ignite.value('touch',source == 'companion' and err == 0 and 'idle' or 'wrong source')
             else
                 -- This is the isolated preview. Declarations alone cannot enable writes
                 -- or access to unrelated settings, even with a foreground app installed.
                 local setting = ignite.read('system.settings.read','show_seconds')
                 local result = ignite.storage_set('probe','denied')
-                ignite.value('touch',not setting and result == 4 and 'snapshot ' .. zone or 'leak')
+                local isolated = not setting and result == 4 and not source and err == 4
+                ignite.value('touch',isolated and 'snapshot ' .. zone or 'leak')
             end
             ignite.schedule(0)
         end
@@ -74,8 +76,23 @@ return {
                {'kind': 'text', 'x': 40, 'y': 160,
                 'text': ' UTC ${settings:utc_offset} S ${settings:show_seconds}'}],
     }
+    # The two apps in the same user package have different permission declarations.
+    (directory / 'source.lua').write_text("""
+return {update = function()
+    local source, err = ignite.read('system.settings.read','time_source')
+    ignite.value('source',source or err)
+end}
+""", encoding='utf-8')
+    probe = {
+        'id': 'source', 'type': 'app', 'capabilities': 65, 'app_api': 1,
+        'logic': {'language': 'lua', 'path': 'source.lua'},
+        'permissions': ['ui.render', 'system.settings.read'],
+        'budget': {'internal': 49152, 'external': 0, 'instructions': 4096},
+        'ui': [{'kind': 'rect', 'w': 280, 'h': 240},
+               {'kind': 'text', 'text': '${app.source}'}]}
+    denied = dict(probe, id='denied', permissions=['ui.render'])
     project = {'id': 'test.interactive', 'name': 'Interactive', 'publisher': 'tests',
-               'version': 1, 'components': [component]}
+               'version': 1, 'components': [component, probe, denied]}
     (directory / 'script.ignit').write_bytes(compile_project(project, directory))
 
 

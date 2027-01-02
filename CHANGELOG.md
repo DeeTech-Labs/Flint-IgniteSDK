@@ -71,6 +71,9 @@ The format follows Keep a Changelog.
 - Keep revocation denied in RAM if durable persistence fails, suppress pending readings after revoke, and distinguish saved output policy from failed hardware acknowledgement.
 
 ### Added
+- Lua screens that read `time_source` receive one `time_changed` event for pending changes to UTC, offset or time preferences. Refresh on resume to subscribe again. Rebuild C++ consumers with the updated Runtime.
+- Lua apps and watch faces declaring `system.settings.read` can read `time_source` to distinguish approximate time after a restart from RTC or Companion time and detect an unset clock.
+- Add World Clock as an installable Ignite app with three saved UTC offsets, local day differences, 12/24-hour display and a warning for restored time.
 - Show when Spark last synchronized its clock and warn when the factory face is running from a saved checkpoint. Companion can read `last_sync_utc` and `time_source` with `settings_get`. Rebuild Core and factory packages together.
 - Open Quick settings from the Spark watch face to see the active power profile and switch directly to Economy. Turning Economy off selects Balanced. Watch only has distinct Exit and Economy actions. Rebuild Core and factory `system.status` v5 together.
 - Choose the hour format, date order and first day of the week in [Settings → Formats](docs/en/UI-LAYOUT.md#time-and-date-formats) or through Companion. The stock clock and its preview show the chosen date and hour format, including AM/PM for 12-hour time. Events v2 follows the first weekday and local date and time formats without changing stored events.

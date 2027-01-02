@@ -69,6 +69,11 @@ class Runtime {
     size_t nativeHeap_{}, nativePeak_{};
     bool loading_{}, focused_{true}, tickChanged_{}, pendingVisual_{};
     bool inputDispatch_{}, factoryLauncher_{};
+    bool watchesTime_{}, timeChanged_{};
+    void notifyTimeChanged() {
+        if (watchesTime_ && state() == State::active)
+            timeChanged_ = true;
+    }
     std::array<InputEvent, 16> inputs_{};
     size_t inputHead_{}, inputSize_{};
     Error appCall(
@@ -110,9 +115,9 @@ public:
     Error postInput(InputEvent event);
     Error tick(uint64_t now);
     uint64_t nextWake() const {
-        return state() != State::active      ? UINT64_MAX
-            : (inputSize_ || pendingVisual_) ? 0
-                                             : lua_.nextWake();
+        if (state() != State::active)
+            return UINT64_MAX;
+        return inputSize_ || pendingVisual_ || timeChanged_ ? 0 : lua_.nextWake();
     }
     const LuaDiagnostic &diagnostic() const {
         return lua_.diagnostic();

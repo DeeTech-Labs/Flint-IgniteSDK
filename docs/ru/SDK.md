@@ -34,9 +34,9 @@ build/docs-installed/bin/ignite run build/my-clock.ignit --time 12:34 --locale r
 
 Каталог `share/FlintIgniteSDK/examples/` в установленном SDK содержит исходники
 [десяти циферблатов](WATCHFACES.md), [калькулятора](CALCULATOR.md),
-[календаря](CALENDAR.md), [секундомера](STOPWATCH.md) и [таймера](TIMER.md).
+[календаря](CALENDAR.md), [секундомера](STOPWATCH.md), [таймера](TIMER.md) и [мирового времени](WORLD-CLOCK.md).
 В папках восьми декларативных циферблатов есть готовые пакеты `sample.ignit`.
-При включённой Lua такие пакеты есть также у Classic, Orbit и четырёх приложений.
+При включённой Lua такие пакеты есть также у Classic, Orbit и пяти приложений.
 
 Проверьте локальную установку командой `ignite doctor`. Из корня исходного дерева укажите каталог с собранными инструментами.
 
@@ -219,7 +219,7 @@ git submodule update --init --recursive
 
 ### События и жизненный цикл
 
-Таблица приложения по-прежнему обязана иметь `update(dt_ms, pressed)`. Дополнительный необязательный обработчик `event(kind, value)` получает `press`, `release`, `hold`, `rotate`, `focus_lost`, `focus_gained`, `timer`, `suspend`, `resume`. `value` — знаковое i32, у таймера — ID 1..8, у suspend/resume — 0. Core доставляет события синхронно в своём цикле. Обработчика destroy нет; критичное состояние следует сохранять заранее. События не выполняются в фоне.
+Таблица приложения по-прежнему обязана иметь `update(dt_ms, pressed)`. Дополнительный необязательный обработчик `event(kind, value)` получает `press`, `release`, `hold`, `rotate`, `focus_lost`, `focus_gained`, `timer`, `time_changed`, `suspend`, `resume`. `value` — знаковое i32, у таймера — ID 1..8, у `time_changed`, `suspend` и `resume` — 0. Core доставляет события синхронно в своём цикле. Обработчика destroy нет; критичное состояние следует сохранять заранее. События не выполняются в фоне.
 
 Адаптер OS передаёт `Core::postInput({kind, value, runtime.generation()})`. Нужны активное Lua-приложение и декларация `input.focused` с пустым scope. Очередь вмещает 16 событий; переполнение возвращает `quota_exceeded`, неверная генерация — `stale_handle`. При потере фокуса последующий ввод отбрасывается до `focus_gained`; уже поставленные события старого запуска не переходят в новый. Очередь очищается при suspend/stop. Для старых пакетов нажатие доставляется через `update(0, true)`. Физические кнопки, debounce и преобразование энкодера реализует адаптер OS, QML-представление — Flare.
 
@@ -242,6 +242,12 @@ git submodule update --init --recursive
 - `system.info` — key `profile` (также по умолчанию) или `build_id`.
 - `system.power.status` — key передаётся read-only адаптеру `Platform::power`; без адаптера `not_supported`. Доступные поля определяет профиль устройства; SDK не подставляет измерения.
 - `system.locale.read`, `system.theme.read`, `system.settings.read` — строка по ключу активной локали, темы или системных настроек; отсутствующий ключ — `source_unavailable`.
+
+Чтобы отличить приблизительное время после перезапуска от времени RTC или Companion,
+экранный компонент может прочитать `ignite.read('system.settings.read', 'time_source')`.
+Успешное чтение также подписывает активный компонент на `event('time_changed', 0)`.
+Перечитайте актуальные значения в обработчике и при возобновлении работы.
+Порядок вызовов и разрешения описаны в [справочнике Lua](LUA-API.md).
 
 Каждой службе нужна одноимённая декларация разрешения с пустым scope. Runtime проверяет capability, активное состояние/инициализацию и канонический класс разрешения перед вызовом Core. Перечисленные read-службы проверяются по component declaration; narrow outputs дополнительно используют текущую Core authorization, включая session `ui.brightness`. Регистрация произвольного permission не открывает новый API. Неизвестные имена возвращают `not_supported`. Регистрация разрешения не означает реализации службы. Никакие переданные приложением principals или grants не принимаются.
 
