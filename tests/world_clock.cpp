@@ -2,7 +2,7 @@
 using namespace clock_tests;
 
 int main(int argc, char **argv) {
-    CHECK(argc == 5);
+    CHECK(argc == 7);
     const Platform platform;
     CHECK((platform.capabilities & CapTouchBounds) != 0);
     const auto missingBounds = platform.capabilities & ~CapTouchBounds;
@@ -17,6 +17,40 @@ int main(int argc, char **argv) {
         Installed absent;
         CHECK(manager.revision() == revision);
         CHECK(manager.locate("flint.world-clock", absent) != Error::ok);
+    }
+    const auto bytes = [](const fs::path &path) {
+        std::ifstream input(path, std::ios::binary);
+        CHECK(input);
+        return std::string(std::istreambuf_iterator<char>(input), {});
+    };
+    for (int i : {5, 6}) {
+        Rig r{fs::path(argv[1]) / ("upgrade-" + std::to_string(i)), argv[2], argv[4]};
+        r.boot(0, false);
+        const auto install = [&](const char *path) {
+            auto &packages = r.core->packages();
+            fs::copy_file(path, packages.staging(), fs::copy_options::overwrite_existing);
+            std::string id;
+            CHECK(
+                packages.commit(packages.staging(), id) == Error::ok && id == "flint.world-clock");
+        };
+        install(argv[i]);
+        r.launch("flint.world-clock");
+        CHECK(r.core->runtime().manifest().version == 2);
+        r.tap(60, 100);
+        r.tap(100, 130);
+        r.tap(235, 130);
+        r.tap(200, 190);
+        r.frame("UTC+01:01");
+        const auto file = r.root / "app-flint.world-clock.kv";
+        const auto saved = bytes(file);
+        CHECK(!saved.empty());
+        r.boot(0, false);
+        install(argv[3]);
+        r.boot(0, false);
+        r.launch("flint.world-clock");
+        CHECK(r.core->runtime().manifest().version > 2);
+        CHECK(bytes(file) == saved);
+        r.frame("UTC+01:01");
     }
     for (bool ru : {false, true}) {
         const std::string lang = ru ? "ru" : "en";
@@ -37,11 +71,6 @@ int main(int argc, char **argv) {
         r.setting("hour_format", "12");
         r.launch(id);
         r.frame("--:--", lang + "-unset");
-        const auto bytes = [](const fs::path &path) {
-            std::ifstream input(path, std::ios::binary);
-            CHECK(input);
-            return std::string(std::istreambuf_iterator<char>(input), {});
-        };
         const auto disabled = [&](int x, const char *expected) {
             r.frame(expected, lang + "-idle");
             r.input(InputKind::touch_down, x, 130);
