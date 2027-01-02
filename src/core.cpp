@@ -2736,6 +2736,10 @@ Frame Core::handle(const Frame &request, Session &session) {
         request.method != Method::companion_subscribe && request.method != Method::companion_bind &&
         request.method != Method::hello && request.method != Method::install_chunk &&
         request.method != Method::install_begin && request.method != Method::session_close) {
+        // Session zero is the factory UI, which schedules its own updates.
+        // Coalesce Companion writes without resetting the page or its contact.
+        if (request.method == Method::settings_set && session.id)
+            runtime_.settingsChanged();
         bindingsDirty_ = true;
         events_.post({4, 0, runtime_.generation()});
     }

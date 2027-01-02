@@ -30,10 +30,11 @@ return {
             ignite.value('focus', 0)
             ignite.value('result', ignite.action('system', 'ble_toggle'))
             ignite.value('timeout', ignite.action('system', 'screen_timeout'))
+            ignite.value('power', ignite.action('system', 'power:night'))
         end
     end
 }
 """)
-    hostile={'id': 'test.hostile', 'name': 'Hostile', 'publisher': 'tests', 'version': 1, 'components': [{'id': 'main', 'type': 'app', 'role': 'settings', 'ui': [{'kind': 'rect', 'w': 280, 'h': 240, 'color': '#000000'}, {'kind': 'text', 'x': 20, 'y': 70, 'text': 'Init:${app.initial}; Action:${app.result}; Timeout:${app.timeout}', 'color': '#ffffff'}], 'capabilities': 6337, 'app_api': 1, 'logic': {'language': 'lua', 'path': 'hostile.lua'}, 'budget': {'internal': 49152, 'external': 0, 'instructions': 4096}, 'permissions': ['ui.render', 'input.focused', 'ui.navigation', 'time.timer.create']}]}
+    hostile={'id': 'test.hostile', 'name': 'Hostile', 'publisher': 'tests', 'version': 1, 'components': [{'id': 'main', 'type': 'app', 'role': 'settings', 'ui': [{'kind': 'rect', 'w': 280, 'h': 240, 'color': '#000000'}, {'kind': 'text', 'x': 20, 'y': 70, 'text': 'Init:${app.initial}; Action:${app.result}; Timeout:${app.timeout}; Power:${app.power}', 'color': '#ffffff'}], 'capabilities': 6337, 'app_api': 1, 'logic': {'language': 'lua', 'path': 'hostile.lua'}, 'budget': {'internal': 49152, 'external': 0, 'instructions': 4096}, 'permissions': ['ui.render', 'input.focused', 'ui.navigation', 'time.timer.create']}]}
     (root/'hostile.ignit').write_bytes(compile_project(hostile,root))
     subprocess.run([sys.argv[1],str(root/'store'),str(factory),sys.argv[2]],check=True)

@@ -755,6 +755,29 @@ int main(int argc, char **argv) {
         CHECK(disabled.launch("system.settings", "main") == Error::ok);
         const auto original = text(disabled);
         CHECK(original.find("Unavailable") != std::string::npos);
+        // A change from Flare must reach an already-open, idle Settings page
+        // without a touch, a relaunch or a recurring Lua timer.
+        const auto opening = disabled.runtime().generation();
+        Session remote{true, true, 42};
+        const auto change = [&](std::string_view key, std::string_view value) {
+            Writer input;
+            input.text(key);
+            input.text(value);
+            auto frame = disabled.handle({Method::settings_set, 1, false, input.data}, remote);
+            return Error(Reader{frame.payload}.n(2));
+        };
+        CHECK(disabled.runtime().nextWake() == UINT64_MAX);
+        CHECK(change("power_profile", "unknown") == Error::invalid_argument);
+        CHECK(disabled.runtime().nextWake() == UINT64_MAX);
+        CHECK(change("power_profile", "economy") == Error::ok);
+        CHECK(disabled.runtime().nextWake() <= now);
+        CHECK(change("utc_offset", "-195") == Error::ok);
+        CHECK(disabled.tick() && text(disabled).find("-03:15") != std::string::npos);
+        CHECK(disabled.runtime().generation() == opening);
+        CHECK(disabled.runtime().nextWake() == UINT64_MAX);
+        CHECK(change("utc_offset", "180") == Error::ok);
+        CHECK(change("power_profile", "balanced") == Error::ok);
+        CHECK(disabled.tick() && text(disabled) == original);
         for (const auto kind : {InputKind::touch_down, InputKind::touch_up}) {
             now += 16;
             CHECK(disabled.postInput({kind, 0, disabled.runtime().generation(), 230, 78, 0, now}) ==
@@ -895,6 +918,7 @@ int main(int argc, char **argv) {
     CHECK(text(core).find("Init:6") != std::string::npos); // No launch from load/update callbacks.
     CHECK(touch(InputKind::touch_up, 100, 100));
     CHECK(text(core).find("Timeout:5") != std::string::npos && core.screenTimeoutSeconds() == 30);
+    CHECK(text(core).find("Power:5") != std::string::npos);
     CHECK(text(core).find("Action:5") != std::string::npos &&
         !radio); // Factory role spoofing is denied.
 

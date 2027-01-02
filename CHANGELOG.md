@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Refresh the open Settings page after a successful change from Flare, without restarting the page or polling for changes.
 - Restore the previous app or watch face when a Companion clock selection fails after launch. Both Companion and the on-watch chooser check the first frame before saving the choice.
 - Prevent taps on the Spark Apps scroll indicator from opening a row. Show the package ID when the built-in font can display only replacement glyphs or spaces for an app name.
 - Reopen simulator storage after a package transfer was interrupted during replacement. Reject unrelated backup files before starting Core.
