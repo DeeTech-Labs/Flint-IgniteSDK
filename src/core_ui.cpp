@@ -421,6 +421,17 @@ void Core::closeQuick() {
     notice_ = false;
 }
 
+// A committed setting can replace the action under a held or just-released finger.
+void Core::quickSettingChanged(QuickAction first, QuickAction second) {
+    if (!quick_.owner)
+        return;
+    for (auto *action : {&quick_.pressed, &quick_.pending})
+        if (*action == first || *action == second)
+            *action = QuickAction::none;
+    quick_.error = Error::ok;
+    operationDirty_ = true;
+}
+
 Core::QuickAction Core::quickHit(int x, int y) const {
     if (x < 0 || x >= 280 || y < 0 || y >= 232)
         return QuickAction::none;
@@ -428,10 +439,21 @@ Core::QuickAction Core::quickHit(int x, int y) const {
         return x < 58 ? QuickAction::close : QuickAction::none;
     if (x < 12 || x >= 268)
         return QuickAction::none;
-    if (y < 95)
-        return x >= 196 && quick_.automaticAvailable ? QuickAction::automatic : QuickAction::none;
-    if (y < 137)
+    if (y < 100) {
+        if (powerPolicy().watchOnly) {
+            if (x < 136)
+                return QuickAction::balanced;
+            return x >= 144 ? QuickAction::economy : QuickAction::none;
+        }
+        return powerPolicy().name == "economy" ? QuickAction::balanced : QuickAction::economy;
+    }
+    if (y >= 106 && y < 166) {
+        if (quick_.automaticAvailable && x >= 190)
+            return x >= 196 ? QuickAction::automatic : QuickAction::none;
         return platform_.brightness_apply ? QuickAction::level : QuickAction::none;
+    }
+    if (y < 172 || y >= 226)
+        return QuickAction::none;
     if (x < 136 && platform_.mute_apply)
         return QuickAction::sound;
     if (x >= 144 && quick_.settingsAvailable)
@@ -482,7 +504,8 @@ Error Core::quickInput(InputEvent event) {
     }
     if (quick_.pressed == QuickAction::level) {
         // Preview locally. Exactly one durable update on release, none on a cancelled drag.
-        const unsigned level = 5 + (std::clamp(event.x - 32, 0, 216) * 95 + 108) / 216;
+        const int span = quickSliderSpan();
+        const unsigned level = 5 + (std::clamp(event.x - 29, 0, span) * 95 + span / 2) / span;
         operationDirty_ |= quick_.level != level;
         quick_.level = level;
     }
@@ -513,24 +536,21 @@ void Core::quickTick() {
         operationUntil_ = UINT64_MAX;
         quick_.automaticAvailable = platform_.brightness_apply && autoBrightnessAvailable();
         Installed settings;
-        quick_.settingsAvailable = powerPolicy().watchOnly ||
-            ((platform_.capabilities & CapLua) &&
+        quick_.settingsAvailable = !powerPolicy().watchOnly && (platform_.capabilities & CapLua) &&
             packages_.locate("system.settings", settings) == Error::ok && settings.factory &&
             (settings.manifest.capabilities & ~platform_.capabilities) == 0 &&
             fits(settings.manifest.budget, platform_.memory) &&
             std::any_of(settings.manifest.components.begin(), settings.manifest.components.end(),
                 [](const ComponentInfo &component) {
                     return component.id == "main" && component.role == Role::settings;
-                }));
+                });
     } else if (action == QuickAction::close) {
         closeQuick();
+    } else if (action == QuickAction::balanced || action == QuickAction::economy) {
+        const auto error = setPowerProfile(action == QuickAction::economy ? "economy" : "balanced");
+        if (quick_.owner)
+            quick_.error = error;
     } else if (action == QuickAction::settings) {
-        if (powerPolicy().watchOnly) {
-            const auto error = setPowerProfile(PowerProfiles.front().name);
-            if (error != Error::ok)
-                quick_.error = error;
-            return;
-        }
         closeQuick();
         const auto error = launch("system.settings", "main");
         if (error != Error::ok && !presentation_)

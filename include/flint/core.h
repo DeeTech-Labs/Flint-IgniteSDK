@@ -343,7 +343,17 @@ class Core {
     Error chooserRender(FlintRender::Scene &scene);
     Runtime &drawingRuntime();
     void fillBindings(Values &values, const Runtime &source, uint64_t epoch, bool metrics);
-    enum class QuickAction : uint8_t { none, open, close, level, automatic, sound, settings };
+    enum class QuickAction : uint8_t {
+        none,
+        open,
+        close,
+        economy,
+        balanced,
+        level,
+        automatic,
+        sound,
+        settings
+    };
     struct QuickPanel {
         uint64_t owner{};
         QuickAction pressed{}, pending{};
@@ -357,6 +367,10 @@ class Core {
     void quickTick();
     Error quickRender(FlintRender::Scene &scene);
     QuickAction quickHit(int x, int y) const;
+    void quickSettingChanged(QuickAction first, QuickAction second);
+    int quickSliderSpan() const {
+        return quick_.automaticAvailable ? 144 : 222;
+    }
     Error homeInput(InputEvent event);
     Error edgeInput(InputEvent event);
     bool edgeTick();

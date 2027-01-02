@@ -159,7 +159,7 @@ int main(int argc, char **argv) {
         CHECK(core->postInput({up, 0, previous, 200, 201, 0, at}) == Error::stale_handle);
         CHECK(touch(up, 140, 95));
         core->tick();
-        CHECK(text().find("Brightness") != std::string::npos);
+        CHECK(text().find("Use Economy") != std::string::npos);
         CHECK(tap(31, 28));
         core->tick();
         CHECK(text() == clock);
@@ -181,9 +181,9 @@ int main(int argc, char **argv) {
         int distance;
         const char *screen;
     };
-    for (const Swipe swipe :
-        {Swipe{608, 85, "Watch faces"}, Swipe{600, 85, "Watch faces"}, Swipe{599, 85, "Brightness"},
-            Swipe{592, 8, "Watch faces"}, Swipe{592, 9, "Brightness"}}) {
+    for (const Swipe swipe : {Swipe{608, 85, "Watch faces"}, Swipe{600, 85, "Watch faces"},
+             Swipe{599, 85, "Use Economy"}, Swipe{592, 8, "Watch faces"},
+             Swipe{592, 9, "Use Economy"}}) {
         CHECK(delayedSwipe(140, swipe.firstMove, swipe.distance));
         CHECK(text().find(swipe.screen) != std::string::npos);
         CHECK(tap(31, 28));
@@ -390,7 +390,7 @@ int main(int argc, char **argv) {
     // Lua faces reserve only the right edge for the chooser.
     CHECK(delayedSwipe(244, 608, 85) && text().find("Циферблаты") != std::string::npos);
     CHECK(tap(31, 28) && text() == "idle" + initial);
-    CHECK(delayedSwipe(243, 608, 85) && text().find("Яркость") != std::string::npos);
+    CHECK(delayedSwipe(243, 608, 85) && text().find("Включить экономию") != std::string::npos);
     CHECK(tap(31, 28));
     core->tick();
     CHECK(text() == "idle" + initial);

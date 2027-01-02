@@ -100,7 +100,8 @@ to the other settings.
 
 To leave **Watch only**, swipe down from the top of the watch face to open
 Quick settings and tap **Exit**. The watch immediately switches to
-**Balanced**. To use a different profile, open Settings, tap **Power**
+**Balanced**. Tap **Economy** beside Exit to switch directly to Economy.
+For the remaining profiles, open Settings, tap **Power**
 and select the profile.
 
 ![Settings and the selected Watch only profile](power-profiles.png)
@@ -191,18 +192,31 @@ on the panel or tap the chevron at the top left to return to the clock.
 
 ![Quick settings with sound enabled](../../.github/assets/quick-en.png)
 
-- Tap the track or drag the slider to preview a percentage. Release on the
+- The top line shows the active profile. Tap **Use Economy** from Balanced,
+  Performance or Night. **Turn economy off** always selects **Balanced** and
+  preserves your personal settings. If saving fails, the panel shows an error
+  alongside the active profile.
+- In **Watch only**, tap **Exit** for Balanced or **Economy** to switch directly
+  to Economy. Both actions close the panel. The Settings gear is disabled here.
+- The percentage beside the sun shows the acknowledged brightness. A profile
+  cap appears beside it when applicable. A dash means the level is unknown.
+  Tap the track or drag the slider to preview a percentage. Release on the
   track to save manual mode and a brightness level from 5 to 100% together.
   The backlight may take up to a second to change. Move off the track before
   lifting your finger to cancel.
 - Auto appears when an ambient light sensor is available. Tap again to
   restore your saved manual brightness.
-- The bell shows the current sound mode. Tap to switch modes. If it shows
-  Error, tap again to retry applying the saved mode.
+- Tap the bell to switch sound modes. In Night, **Alerts on** refers to the
+  built-in alarms and timer. If the bell shows Error, tap again to retry the saved mode.
 - The gear opens the built-in Settings app. Gray controls are unavailable.
   For example, a build without Lua supports the panel but disables the
   built-in Settings app. A pairing request takes priority and closes the panel.
 
+The profile action occupies 256×44 pixels. In Watch only, two 124×44 targets
+with an 8-pixel gap share this row. The brightness and Auto targets are 60
+pixels tall. Sound and Settings each occupy 124×54 pixels.
+
+The [Economy capture](../../.github/assets/quick-economy-en.png) shows the active profile and brightness cap.
 These Core captures show [Auto with a simulated light sensor](../../.github/assets/quick-automatic.png)
 and [the panel without Lua or a light sensor](../../.github/assets/quick-no-lua.png).
 

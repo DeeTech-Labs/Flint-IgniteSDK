@@ -659,6 +659,7 @@ Error Core::setPowerProfile(std::string_view name) {
     }
     const bool leaving = powerPolicy().watchOnly;
     power_ = next;
+    quickSettingChanged(QuickAction::economy, QuickAction::balanced);
     if (leaving || next->watchOnly) {
         startupGeneration_ = 0;
         startupUntil_ = UINT64_MAX;

@@ -88,7 +88,7 @@ static void openPanel(Core &core) {
     input(core, InputKind::touch_move, 145, 36);
     input(core, InputKind::touch_up, 150, 90);
     CHECK(core.tick());
-    CHECK(text(core).find("Brightness") != std::string::npos);
+    CHECK(text(core).find("Use Economy") != std::string::npos);
 }
 
 int main(int argc, char **argv) {
@@ -159,14 +159,14 @@ int main(int argc, char **argv) {
     CHECK(text(core).find("100%") != std::string::npos);
     CHECK(text(core).find("Auto") != std::string::npos);
     capture(core, output / "en.ppm");
-    // The entire 58x56 header target is separate from the auto-brightness card.
-    tap(core, 57, 56);
+    // The close target ends at x=58, y=56, before the profile action.
+    tap(core, 11, 56);
     tap(core, 58, 55);
     tap(core, 196, 55);
-    CHECK(text(core).find("Brightness") != std::string::npos);
+    CHECK(text(core).find("Use Economy") != std::string::npos);
     CHECK(settings(core).at("brightness_mode") == "manual");
     swipe(core, 57, 55, 57, 56);
-    CHECK(text(core).find("Brightness") != std::string::npos);
+    CHECK(text(core).find("Use Economy") != std::string::npos);
     tap(core, 57, 55);
     CHECK(text(core) == face);
     openPanel(core);
@@ -182,45 +182,45 @@ int main(int argc, char **argv) {
     CHECK(!muted);
 
     // Preview only while dragging, including a cancelled release or a change of target.
-    input(core, InputKind::touch_down, 32, 110);
-    input(core, InputKind::touch_move, 140, 110);
+    input(core, InputKind::touch_down, 29, 149);
+    input(core, InputKind::touch_move, 101, 149);
     CHECK(core.tick() && text(core).find("53%") != std::string::npos);
     CHECK(changes == 1 && settings(core).at("brightness_manual") == "100");
-    input(core, InputKind::touch_cancel, 140, 110);
-    input(core, InputKind::touch_up, 140, 110);
+    input(core, InputKind::touch_cancel, 101, 149);
+    input(core, InputKind::touch_up, 101, 149);
     core.tick();
     CHECK(text(core).find("100%") != std::string::npos);
-    swipe(core, 55, 110, 75, 155);
+    swipe(core, 55, 149, 75, 173);
     CHECK(settings(core).at("brightness_manual") == "100" && !muted);
-    tap(core, 12, 110);
+    tap(core, 12, 149);
     CHECK(settings(core).at("brightness_manual") == "5");
     now += 1000;
     core.tick();
     CHECK(brightness == 5);
-    tap(core, 267, 110);
+    tap(core, 189, 149);
     now += 1000;
     core.tick();
     CHECK(brightness == 100);
-    tap(core, 196, 56);
+    tap(core, 196, 106);
     CHECK(settings(core).at("brightness_mode") == "automatic");
     now += 1000;
     core.tick();
     CHECK(brightness == 95);
     capture(core, output / "automatic.ppm");
-    tap(core, 224, 75);
+    tap(core, 224, 133);
     CHECK(settings(core).at("brightness_mode") == "manual");
     now += 1000;
     core.tick();
     CHECK(brightness == 100);
-    tap(core, 224, 75);
+    tap(core, 224, 133);
     const auto block = store / "live/settings.bin.tmp";
     CHECK(fs::create_directory(block));
-    tap(core, 140, 110);
+    tap(core, 101, 149);
     CHECK(settings(core).at("brightness_mode") == "automatic");
     CHECK(settings(core).at("brightness_manual") == "100");
     CHECK(text(core).find("Action failed") != std::string::npos);
     CHECK(fs::remove(block));
-    swipe(core, 220, 100, 140, 120);
+    swipe(core, 169, 146, 101, 149);
     CHECK(settings(core).at("brightness_mode") == "manual");
     failLevel = true;
     now += 1000;
@@ -232,32 +232,80 @@ int main(int argc, char **argv) {
     CHECK(text(core).find("53%") != std::string::npos);
     // Returning to the last acknowledged level must clear a later failed attempt too.
     failLevel = true;
-    tap(core, 32, 110);
+    tap(core, 29, 149);
     now += 1000;
     core.tick();
     CHECK(text(core).find("Action failed") != std::string::npos);
     failLevel = false;
-    tap(core, 140, 110);
+    tap(core, 101, 149);
     now += 1000;
     core.tick();
     CHECK(text(core).find("53%") != std::string::npos);
 
-    const auto profile = [&](std::string_view name) {
+    const auto companionSetting = [&](std::string_view key, std::string_view value) {
         Writer w;
-        w.text("power_profile");
-        w.text(name);
+        w.text(key);
+        w.text(value);
         Session owner{true, true, 7};
         const auto reply = core.handle({Method::settings_set, 1, false, w.data}, owner);
         CHECK(Reader{reply.payload}.n(2) == 0);
         core.tick();
     };
-    profile("economy");
-    CHECK(brightness == 40 && text(core).find("Max 40%40%") != std::string::npos);
+    const auto profile = [&](std::string_view name) { companionSetting("power_profile", name); };
+    input(core, InputKind::touch_down, 74, 198);
+    input(core, InputKind::touch_up, 74, 198);
+    companionSetting("audio_muted", "1");
+    CHECK(muted && settings(core).at("audio_muted") == "1");
+    companionSetting("audio_muted", "0");
+    input(core, InputKind::touch_down, 29, 149);
+    companionSetting("brightness_manual", "53");
+    input(core, InputKind::touch_up, 29, 149);
+    core.tick();
+    CHECK(settings(core).at("brightness_manual") == "53");
+    // Profile changes commit once on release. Gaps and cancelled contacts leave it unchanged.
+    for (auto [x, y] : {std::pair{11, 78}, {268, 78}, {140, 100}, {140, 105}, {192, 140}, {70, 168},
+             {140, 200}, {74, 226}})
+        tap(core, x, y);
+    input(core, InputKind::touch_down, 12, 56);
+    capture(core, output / "economy-pressed.ppm");
+    input(core, InputKind::touch_move, 11, 56);
+    input(core, InputKind::touch_up, 12, 56);
+    CHECK(core.tick() && settings(core).at("power_profile") == "balanced");
+    CHECK(fs::create_directory(block));
+    tap(core, 267, 99);
+    CHECK(settings(core).at("power_profile") == "balanced");
+    CHECK(text(core).find("Balanced") != std::string::npos &&
+        text(core).find("Action failed") != std::string::npos);
+    CHECK(fs::remove(block));
+    // A Companion write wins even if the old tap has already been released before tick.
+    for (bool released : {false, true}) {
+        input(core, InputKind::touch_down, 120, 78);
+        if (released)
+            input(core, InputKind::touch_up, 120, 78);
+        profile("performance");
+        if (!released)
+            input(core, InputKind::touch_up, 120, 78);
+        core.tick();
+        CHECK(settings(core).at("power_profile") == "performance");
+        CHECK(text(core).find("Performance") != std::string::npos);
+        profile("balanced");
+    }
+    profile("night");
+    tap(core, 12, 56);
+    CHECK(settings(core).at("power_profile") == "economy");
+    tap(core, 267, 99);
+    CHECK(settings(core).at("power_profile") == "balanced");
+    profile("performance");
+    tap(core, 140, 78);
+    CHECK(settings(core).at("power_profile") == "economy");
+    now += 1000;
+    core.tick();
+    CHECK(brightness == 40 && text(core).find("40% · max 40%") != std::string::npos);
     capture(core, output / "economy.ppm");
     CHECK(settings(core).at("brightness_manual") == "53");
-    input(core, InputKind::touch_down, 248, 110);
-    CHECK(text(core).find("Max 40%100%") != std::string::npos);
-    input(core, InputKind::touch_cancel, 248, 110);
+    input(core, InputKind::touch_down, 173, 149);
+    CHECK(text(core).find("100% · max 40%") != std::string::npos);
+    input(core, InputKind::touch_cancel, 173, 149);
     failLevel = true;
     profile("night");
     CHECK(brightness == 40 && text(core).find("Action failed") != std::string::npos);
@@ -273,27 +321,27 @@ int main(int argc, char **argv) {
         const auto checkFrame = [&](int percent, int thumbCenter, const char *state) {
             FlintRender::Scene scene;
             CHECK(core.scene(scene) == Error::ok);
-            CHECK(text(core).find(label + std::to_string(percent) + "%") != std::string::npos);
-            const auto &thumb = scene.ops[12];
+            CHECK(text(core).find(std::to_string(percent) + "% · " + label) != std::string::npos);
+            const auto &thumb = scene.ops[16];
             CHECK(thumb.x + thumb.w / 2 == thumbCenter);
             capture(core, output / (language + "-night-" + state + ".ppm"));
             CHECK(brightness == 10);
         };
-        input(core, InputKind::touch_down, 248, 110);
-        checkFrame(100, 248, "held-100");
-        input(core, InputKind::touch_up, 248, 110);
+        input(core, InputKind::touch_down, 173, 149);
+        checkFrame(100, 173, "held-100");
+        input(core, InputKind::touch_up, 173, 149);
         core.tick();
         CHECK(settings(core).at("brightness_manual") == "100");
-        checkFrame(10, 43, "released-100");
-        input(core, InputKind::touch_down, 248, 110);
-        input(core, InputKind::touch_move, 140, 110);
-        checkFrame(53, 141, "held-53");
-        input(core, InputKind::touch_up, 140, 110);
+        checkFrame(10, 37, "released-100");
+        input(core, InputKind::touch_down, 173, 149);
+        input(core, InputKind::touch_move, 101, 149);
+        checkFrame(53, 102, "held-53");
+        input(core, InputKind::touch_up, 101, 149);
         core.tick();
         CHECK(settings(core).at("brightness_manual") == "53");
-        checkFrame(10, 43, "released-53");
+        checkFrame(10, 37, "released-53");
     };
-    nightSlider("en", "Max 10%");
+    nightSlider("en", "max 10%");
     profile("balanced");
     CHECK(text(core).find("10%") != std::string::npos); // Last acknowledged until the next write.
     now += 1000;
@@ -367,7 +415,7 @@ int main(int argc, char **argv) {
     CHECK(core.launch("system.clock", "main") == Error::ok);
     openPanel(core);
 #else
-    CHECK(text(core).find("Brightness") != std::string::npos);
+    CHECK(text(core).find("Use Economy") != std::string::npos);
 #endif
     Session session{true, true, 5};
     Writer locale;
@@ -377,15 +425,28 @@ int main(int argc, char **argv) {
     CHECK(Reader{response.payload}.n(2) == 0);
     CHECK(text(core).find("Без звука") != std::string::npos);
     capture(core, output / "ru.ppm");
+    tap(core, 140, 78);
+    CHECK(text(core).find("Экономичный") != std::string::npos);
+    capture(core, output / "ru-economy.ppm");
+    tap(core, 140, 78);
+    CHECK(text(core).find("Сбалансированный") != std::string::npos);
     profile("night");
-    nightSlider("ru", "До 10%");
+    nightSlider("ru", "до 10%");
     profile("balanced");
     now += 1000;
     core.tick();
     input(core, InputKind::touch_down, 75, 180);
     capture(core, output / "silent-pressed.ppm");
     input(core, InputKind::focus_lost, 75, 180);
-    CHECK(muted && text(core).find("Яркость") == std::string::npos);
+    CHECK(muted && text(core).find("Включить экономию") == std::string::npos);
+
+    profile("watch_only");
+    swipe(core, 130, 5, 130, 110);
+    capture(core, output / "ru-watch-only.ppm");
+    tap(core, 206, 198);
+    CHECK(text(core).find("Выйти") != std::string::npos);
+    tap(core, 74, 78);
+    CHECK(settings(core).at("power_profile") == "balanced");
 
     p.sensors = nullptr;
     brightness = 0;
@@ -400,13 +461,13 @@ int main(int argc, char **argv) {
     Core limited((store / "limited").string(), argv[2], p);
     CHECK(limited.begin() == Error::ok);
     openPanel(limited);
-    tap(limited, 32, 110);
+    tap(limited, 29, 149);
     tap(limited, 74, 180);
     CHECK(text(limited).find("No audio") != std::string::npos);
     CHECK(text(limited).find('%') == std::string::npos);
     capture(limited, output / "limited.ppm");
     CHECK(limited.launch("system.clock", "main") == Error::ok);
-    CHECK(text(limited).find("Brightness") == std::string::npos);
+    CHECK(text(limited).find("Use Economy") == std::string::npos);
 #ifdef FLINT_ENABLE_LUA
     CHECK(limited.launch("test.face", "main") == Error::ok);
     tap(limited, 100, 14);

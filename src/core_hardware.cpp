@@ -56,6 +56,10 @@ Error Core::systemSetting(std::string_view key, std::string_view value, bool man
         brightnessUntil_ = 0;
         luxValid_ = false;
         systemNext_ = 0;
+        if (key == "audio_muted")
+            quickSettingChanged(QuickAction::sound, QuickAction::none);
+        else if (key == "brightness_manual" || key == "brightness_mode")
+            quickSettingChanged(QuickAction::level, QuickAction::automatic);
         if (key == "audio_muted" && ringing_)
             operationDirty_ = true;
         if (key == "audio_muted" && platform_.mute_apply)
@@ -192,34 +196,58 @@ Error Core::quickRender(FlintRender::Scene &scene) {
     const bool valid = platform_.brightness_apply && level >= 5 && level <= 100 &&
         (dragging || brightnessError_ == Error::ok);
     const bool ru = locale_.contains("language_code") && locale_.at("language_code") == "ru";
+    const auto &policy = powerPolicy();
+    const bool economy = policy.name == "economy";
     Values values;
-    values["quick.title"] = quick_.error != Error::ok || brightnessError_ != Error::ok
-        ? local("action_error", "Action failed")
-        : powerPolicy().watchOnly ? (ru ? "Только часы" : "Watch only")
-                                  : local("quick_title", ru ? "Быстрый доступ" : "Quick settings");
-    values["quick.brightness"] = cap < 100 ? (ru ? "До " : "Max ") + std::to_string(cap) + "%"
-                                           : local("brightness", ru ? "Яркость" : "Brightness");
+    static constexpr struct {
+        const char *key, *en, *ru;
+    } names[] = {{"balanced", "Balanced", "Сбалансированный"},
+        {"performance", "Performance", "Производительный"}, {"economy", "Economy", "Экономичный"},
+        {"watch_only", "Watch only", "Только часы"}, {"night", "Night", "Ночной"}};
+    for (const auto &name : names)
+        if (policy.name == name.key)
+            values["quick.profile"] = local(name.key, ru ? name.ru : name.en);
+    const bool failed = quick_.error != Error::ok || brightnessError_ != Error::ok;
+    values["quick.error"] =
+        failed ? local("action_error", ru ? "Не удалось" : "Action failed") : "";
+    values["quick.action"] = policy.watchOnly ? local("exit", ru ? "Выйти" : "Exit")
+        : economy ? local("economy_off", ru ? "Выключить экономию" : "Turn economy off")
+                  : local("economy_on", ru ? "Включить экономию" : "Use Economy");
+    values["quick.economy"] =
+        policy.watchOnly ? local("economy_short", ru ? "Экономия" : "Economy") : "";
     values["quick.level"] = valid ? std::to_string(level) + "%" : "—";
+    if (cap < 100)
+        values["quick.level"] += (ru ? " · до " : " · max ") + std::to_string(cap) + "%";
     values["quick.auto"] = quick_.automaticAvailable ? local("auto", ru ? "Авто" : "Auto") : "";
     values["quick.sound"] = !platform_.mute_apply ? local("no_audio", ru ? "Нет звука" : "No audio")
         : muteError_ != Error::ok                 ? local("quick_error", ru ? "Ошибка" : "Error")
         : muted                                   ? local("silent", ru ? "Без звука" : "Silent")
-                : local("sound_on", ru ? "Со звуком" : "Sound on");
-    values["quick.settings"] = powerPolicy().watchOnly ? (ru ? "Выйти" : "Exit")
-                                                       : local("settings", "Settings");
+        : policy.quietApps ? local("alerts_on", ru ? "Сигнал вкл." : "Alerts on")
+                           : local("sound_on", ru ? "Со звуком" : "Sound on");
+    values["quick.settings"] = local("settings", ru ? "Настройки" : "Settings");
     const auto result = presentation_->render(values, scene);
     if (result != Error::ok)
         return result;
     // Factory system.status/quick uses only theme tokens, bitmaps and the built-in font.
     enum Slot {
         Back = 1,
-        Sun = 5,
-        Brightness,
+        Profile = 3,
+        ErrorLabel,
+        ActionButton,
+        Leaf,
+        ExitIcon,
+        ActionLabel,
+        EconomyButton,
+        EconomyLabel,
+        LevelButton,
+        Sun,
         Percent,
-        AutoButton,
-        AutoLabel,
-        Fill = 11,
+        Track,
+        Fill,
         Thumb,
+        AutoButton,
+        AutoCheck,
+        AutoLabel,
         SoundButton,
         Bell,
         SoundLabel,
@@ -240,22 +268,49 @@ Error Core::quickRender(FlintRender::Scene &scene) {
     auto &ops = scene.ops;
     if (quick_.pressed == QuickAction::close)
         ops[Back].color = pressed;
+    constexpr uint16_t text = 0xfffc;
+    if (failed)
+        ops[Profile].y = 7;
+    ops[policy.watchOnly ? Leaf : ExitIcon].x = scene.width;
+    if (policy.watchOnly) {
+        ops[ActionButton].w = 124;
+        ops[ActionLabel].w = 82;
+    } else
+        ops[EconomyButton].w = 0;
+    if (quick_.pressed == QuickAction::balanced ||
+        (quick_.pressed == QuickAction::economy && !policy.watchOnly)) {
+        ops[ActionButton].color = pressed;
+        ops[Leaf].color = ops[ExitIcon].color = ops[ActionLabel].color = text;
+    } else if (quick_.pressed == QuickAction::economy) {
+        ops[EconomyButton].color = pressed;
+        ops[EconomyLabel].color = text;
+    }
+    const bool checked = quick_.automaticAvailable && automatic && !dragging;
+    if (!checked)
+        ops[AutoCheck].x = scene.width;
+    else
+        ops[AutoLabel].y = 133;
     if (!quick_.automaticAvailable) {
         ops[AutoButton].w = 0;
-        ops[Percent].x = 198;
-    } else if (quick_.pressed == QuickAction::automatic || (automatic && !dragging)) {
+        ops[LevelButton].w = 256;
+    } else if (quick_.pressed == QuickAction::automatic) {
+        ops[AutoButton].color = pressed;
+        ops[AutoCheck].color = text;
+    } else if (checked) {
         ops[AutoButton].color = accent;
         ops[AutoLabel].color = background;
     }
+    const int span = quickSliderSpan();
+    ops[Track].w = int16_t(span + 1);
     if (valid) {
-        const int width = (int(level - 5) * 216 + 47) / 95;
-        ops[Fill].w = int16_t(width);
-        ops[Thumb].x = int16_t(32 + width - 11);
+        const int dx = (int(level - 5) * span + 47) / 95;
+        ops[Fill].w = int16_t(dx + 1);
+        ops[Thumb].x = int16_t(ops[Track].x + dx - ops[Thumb].w / 2);
         if (dragging)
             ops[Thumb].color = accent;
     } else {
         ops[Fill].w = ops[Thumb].w = 0;
-        ops[Sun].color = ops[Brightness].color = ops[Percent].color = mutedInk;
+        ops[Sun].color = ops[Percent].color = mutedInk;
     }
     if (!platform_.mute_apply)
         ops[Bell].color = ops[SoundLabel].color = mutedInk;
