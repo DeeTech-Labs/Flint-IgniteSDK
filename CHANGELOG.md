@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Preserve the last restorable [clock checkpoint](docs/en/ARCHITECTURE.md#periodic-checkpoints) on devices without an RTC when the running clock passes the UTC limit. Core skips out-of-range writes and retries. The restored time remains approximate.
 - Schedule the Events month view at local midnight instead of polling every second. Rebuild Core together with the version 4 `system.calendar` factory package.
 - Skip minute redraw deadlines for idle declarative watch faces such as Dusk when the adapter confirms the display is off. Lua schedules and time checkpoints are unchanged.
 - Keep taps and holds next to the Apps scroll indicator consistent when moves arrive together. Entering the visible track still cancels selection. Update Core and Launcher v9 together.
@@ -92,6 +93,7 @@ The format follows Keep a Changelog.
 - Keep revocation denied in RAM if durable persistence fails, suppress pending readings after revoke, and distinguish saved output policy from failed hardware acknowledgement.
 
 ### Added
+- Set local date and time directly on Spark. Review the date, UTC offset and time before applying them. A separate message identifies an RTC write failure. Rebuild Core, Settings v12 and Status v11 together.
 - Report `manual` in [`time_source`](docs/en/LUA-API.md) when Core accepts a manual clock adjustment. Manual changes notify subscribed apps and leave the last confirmed Companion sync intact, including after RTC confirmation.
 - Start with [Hello World](docs/en/HELLO-WORLD.md), a static Spark app included in SDK installations with or without Lua.
 - Add [Ignite Steps](docs/en/MULTI-SCREEN.md), a bilingual Lua example with list and detail screens, touch cancellation and a runnable navigation scenario.

@@ -274,7 +274,7 @@ git submodule update --init --recursive
 - `system.power.status` — key передаётся read-only адаптеру `Platform::power`; без адаптера `not_supported`. Доступные поля определяет профиль устройства; SDK не подставляет измерения.
 - `system.locale.read`, `system.theme.read`, `system.settings.read` — строка по ключу активной локали, темы или системных настроек; отсутствующий ключ — `source_unavailable`.
 
-Чтобы отличить приблизительное время после перезапуска от времени RTC или Companion,
+Чтобы отличить приблизительное время после перезапуска от ручной установки, показаний RTC или синхронизации с Companion,
 экранный компонент может прочитать `ignite.read('system.settings.read', 'time_source')`.
 Успешное чтение также подписывает активный компонент на `event('time_changed', 0)`.
 

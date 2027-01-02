@@ -20,6 +20,13 @@ constexpr uint64_t LastUtc = 4102444800ULL;
 constexpr bool validUtc(uint64_t value) {
     return value >= 1700000000 && value <= LastUtc;
 }
+constexpr uint64_t checkpointDeadline(uint64_t at, uint64_t utc, uint32_t failures = 0) {
+    // Retry after 60 then 120 seconds. Reboot or an explicit adjustment resets the failures.
+    const uint64_t seconds = failures < 2 ? 60 : 120;
+    if (failures >= 3 || utc > LastUtc - seconds || at > UINT64_MAX - seconds * 1000)
+        return UINT64_MAX;
+    return at + seconds * 1000;
+}
 std::string formattedDate(const tm &day, const Values &settings) {
     const auto format = settings.find("date_format");
     char date[40]{};
@@ -1308,8 +1315,8 @@ Error Core::begin() {
         if (parsed.ec == std::errc{} && parsed.ptr == end && validUtc(value))
             epoch_ = value;
     }
-    if (!platform_.rtc_read && epoch_ && base_ <= UINT64_MAX - 60000)
-        nextEpochSave_ = base_ + 60000;
+    if (!platform_.rtc_read && epoch_)
+        nextEpochSave_ = checkpointDeadline(base_, epoch_);
     if (platform_.mute_apply)
         muteError_ = platform_.mute_apply(
             settings_.contains("audio_muted") && settings_.at("audio_muted") == "1");
@@ -1793,7 +1800,7 @@ Error Core::setUtc(uint64_t epoch, TimeOrigin origin) {
     runtime_.notifyTimeChanged();
     alarmNext_ = 0;
     bindingsDirty_ = true;
-    nextEpochSave_ = platform_.rtc_read || at > UINT64_MAX - 60000 ? UINT64_MAX : at + 60000;
+    nextEpochSave_ = platform_.rtc_read ? UINT64_MAX : checkpointDeadline(at, epoch);
     if (platform_.rtc_set) {
         rtcError_ = platform_.rtc_set(epoch, rtcToken_);
         rtcState_ = rtcError_ == Error::ok ? 1 : 3;
@@ -1865,7 +1872,13 @@ void Core::checkpointEpoch() {
     const auto at = platform_.monotonic();
     if (!epoch_ || nextEpochSave_ == UINT64_MAX || at < nextEpochSave_)
         return;
-    const auto text = std::to_string(now());
+    // A late tick can miss the last storable second. Keep the previous checkpoint.
+    const auto utc = now();
+    if (!validUtc(utc)) {
+        nextEpochSave_ = UINT64_MAX;
+        return;
+    }
+    const auto text = std::to_string(utc);
     const auto saved = writeAtomic(
         packages_.root() + "/epoch", {reinterpret_cast<const uint8_t *>(text.data()), text.size()});
     if (saved) {
@@ -1876,10 +1889,7 @@ void Core::checkpointEpoch() {
         ++epochWriteErrors_;
         ++epochFailures_;
     }
-    // Three failures stop automatic writes until a successful explicit clock update or reboot.
-    const uint64_t delay = uint64_t(60000)
-        << std::min<uint32_t>(epochFailures_ ? epochFailures_ - 1 : 0, 2);
-    nextEpochSave_ = epochFailures_ >= 3 || at > UINT64_MAX - delay ? UINT64_MAX : at + delay;
+    nextEpochSave_ = checkpointDeadline(at, utc, epochFailures_);
 }
 bool Core::tick() {
     // Do not stack an unrelated durable checkpoint on an installation I/O step.

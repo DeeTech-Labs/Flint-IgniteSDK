@@ -1,5 +1,4 @@
--- Shared card triples (surface, label, value) keep all four views in one scene.
--- The private Settings environment keeps the compiler within the Spark heap.
+-- Share card triples and private globals to fit the Spark heap.
 set, put, read = ignite.set, ignite.value, ignite.read
 local settings <const> = 'system.settings.read'
 function loc(k) return read('system.locale.read',k) or k end
@@ -7,18 +6,18 @@ function loc(k) return read('system.locale.read',k) or k end
 -- Pages 0..3 are root, Display, Date & time and Power.
 page, down = 0, 0
 power = {'balanced', 'performance', 'economy', 'watch_only', 'night'}
--- Date & time reserves slot 1 for UTC and targets 5/6 for minus/plus.
-formats = {false, 'hour_format', 'date_format', 'week_start', 'offset_down', 'offset_up'}
+-- Date & time uses targets 6/7 for UTC minus/plus.
+formats = {false, 'hour_format', 'date_format', 'week_start', 'manual_time', 'offset_down', 'offset_up'}
 
 -- Nodes 2..16 are cards, 17..21 icons, 22..25 UTC controls,
--- 26..28 last sync, motion policy and the bound timeout.
--- Theme tokens: pressed/surface, background, muted/accent and text (0xfffc).
+-- 26..30 sync, motion, timeout and brightness.
+-- Colors are theme tokens.
 function paint()
-    for i=1,count do set(i*3-1, 'color', down==i and 0xfffa or 0xfffb) end
+    for i=1,5 do set(i*3-1, 'color', down==i and 0xfffa or 0xfffb) end
     if page==2 then
         for i=1,2 do
             local n=20+2*i
-            set(n, 'color', down==i+4 and 0xfffa or 0xfffd)
+            set(n, 'color', down==i+5 and 0xfffa or 0xfffd)
             set(n+1, 'color', ((i==1 and utc<=-720) or (i==2 and utc>=840)) and 0xfff9 or 0xfffe)
         end
     end
@@ -40,8 +39,7 @@ end
 
 function update()
     local ru=loc('language_code')=='ru'
-    count=(page==1 or page==2) and 4 or 5
-    for i=11,16 do set(i,'visible',i<=count*3+1 and 1 or 0) end
+    for i=14,16 do set(i,'visible',page==1 and 0 or 1) end
     for i=17,21 do set(i,'visible',page==0 and 1 or 0) end
     for i=22,26 do set(i,'visible',page==2 and 1 or 0) end
     set(27,'visible',0)
@@ -49,7 +47,7 @@ function update()
     set(12,'color',0xfffc)
     set(13,'color',0xfffe)
     if page==3 then
-        -- No temporary table of translated names on each profile change.
+        -- Avoid a table per refresh.
         active=read(settings,'power_profile')
         row(1,ru and 'Сбалансированный' or 'Balanced',nil,10,40)
         row(2,ru and 'Производительный' or 'Performance',nil,55,40)
@@ -61,13 +59,14 @@ function update()
         local v=utc<0 and -utc or utc
         local h,m=v//60,v%60
         row(1,'UTC  '..(utc<0 and '-' or '+')..(h<10 and '0' or '')..h..':'..(m<10 and '0' or '')..m,nil,10,42)
-        row(2,ru and 'Формат' or 'Clock',read(settings,formats[2])..(ru and ' ч' or ' h'),55,47)
+        row(2,ru and 'Формат' or 'Clock',read(settings,formats[2])..(ru and ' ч' or ' h'),55,36)
         local date=read(settings,formats[3])
         date=date=='ymd' and '2026-12-31' or date=='mdy' and '12/31/2026' or '31.12.2026'
-        row(3,ru and 'Дата' or 'Date',date,105,47,28,129)
+        row(3,ru and 'Дата' or 'Date',date,93,36,28,129)
         local mon=read(settings,formats[4])~='sunday'
         row(4,ru and (mon and 'Неделя с понедельника' or 'Неделя с воскресенья')
-            or (mon and 'Week starts Monday' or 'Week starts Sunday'),nil,155,47)
+            or (mon and 'Week starts Monday' or 'Week starts Sunday'),nil,131,36)
+        row(5,ru and 'Задать вручную' or 'Set manually','→',169,36,28,170)
         put('sync',ru and 'Синхр.' or 'Last sync')
     elseif page==1 then
         put('unit',ru and 'с' or 's')
@@ -104,11 +103,11 @@ function hit(x,y)
     if x<14 or x>=266 or y<8 or y>=232 then return 0 end
     if page==2 then
         if y<54 then
-            if x>=150 and x<204 and utc>-720 then return 5 end
-            return x>=204 and x<258 and utc<840 and 6 or 0
+            if x>=150 and x<204 and utc>-720 then return 6 end
+            return x>=204 and x<258 and utc<840 and 7 or 0
         end
-        if y>=205 or (y-55)%50>=47 then return 0 end
-        return 2+(y-55)//50
+        if y>=205 or (y-55)%38>=36 then return 0 end
+        return 2+(y-55)//38
     end
     if page==1 then
         if y<75 then return light and 1 or 0 end
@@ -149,8 +148,8 @@ function event(k,_,x,y,id,_,l,t,r,b,h,m,v,n)
                     action='power:'..power[i]
                 end
                 ignite.action('system',action)
-                -- Timeout is bound by Core. Other values need one post-action refresh.
-                if action~='screen_timeout' and action~='brightness' then ignite.schedule(1) end
+                -- Skip bound timeout and modal editors.
+                if action~='screen_timeout' and action~='brightness' and action~=formats[5] then ignite.schedule(1) end
             end
         end
     elseif k=='touch_cancel' or k=='focus_lost' or k=='suspend' then pointer,down=false,0
@@ -158,4 +157,5 @@ function event(k,_,x,y,id,_,l,t,r,b,h,m,v,n)
     else return end
     paint()
 end
+
 return {event=event,update=update}
