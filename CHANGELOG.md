@@ -78,6 +78,7 @@ The format follows Keep a Changelog.
 - Keep revocation denied in RAM if durable persistence fails, suppress pending readings after revoke, and distinguish saved output policy from failed hardware acknowledgement.
 
 ### Added
+- Add [session safe mode](docs/en/COMPANION.md#safe-mode-for-one-session) via `Platform::safe_mode`. Boot with the factory clock and Settings, skip custom roles and services, and keep Companion package removal available. `settings_get` reports the mode. Rebuild C++ consumers for the new Platform field.
 - Drag vertically anywhere in the Spark [flashlight](docs/en/UI-LAYOUT.md) to adjust brightness temporarily within the active profile. Tap to exit and restore the current brightness policy. Rebuild Core with factory `system.status` v8.
 - Foreground Lua apps can refresh power and language without polling. Declare `CapPreferenceEvents` (131072) when this behavior is required. Core coalesces changes to subscribed keys in one `preferences_changed` event per tick. An authorized language read also subscribes when the current locale lacks `language_code`.
 - Add [Device Info](docs/en/DEVICE-INFO.md) as an installable Spark app showing the device profile, canvas size, build ID and active power mode. Device Info identifies Ignite and Flare simulators and refreshes on language and power changes without polling. Back uses the updated Core touch bounds to cancel a press that leaves the button and returns within one tick.

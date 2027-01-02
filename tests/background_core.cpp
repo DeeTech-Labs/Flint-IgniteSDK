@@ -132,6 +132,41 @@ struct Harness {
         return request(Method::install_commit);
     }
 };
+static void safeModeServices(const fs::path &fixtures, const std::string &factory) {
+    Harness h(fixtures / "safe-services", factory);
+    fs::copy_file(fixtures / "busy-a.ignit", h.root / "busy-a.ignit");
+    const auto worker = h.install("busy-a");
+    CHECK(h.grant(worker, "app.background.execute") == Error::ok);
+    CHECK(h.grant(worker, "app.background.autostart") == Error::ok);
+    CHECK(h.control(4, worker) == Error::ok);
+    const auto store = h.root / "store";
+    const auto settings = fileBytes(store / "settings.bin");
+    const auto grants = fileBytes(store / "grants.bin");
+    CHECK(!settings.empty() && !grants.empty());
+    h.platform.safe_mode = true;
+    h.reboot();
+    h.tick(3, 1000);
+    CHECK(h.core->startService(worker, "worker") == Error::permission_denied);
+    CHECK(h.control(0, worker) == Error::permission_denied);
+    CHECK(h.control(3, worker) == Error::permission_denied);
+    h.tick(3, 1000);
+    const auto row = h.rows().at(worker);
+    CHECK(row.autostart && row.executeGranted && row.autostartGranted);
+    CHECK(row.state == ServiceState::stopped && !row.callbacks && !row.reserved);
+    CHECK(
+        fileBytes(store / "settings.bin") == settings && fileBytes(store / "grants.bin") == grants);
+    h.platform.safe_mode = false;
+    h.reboot();
+    h.tick();
+    CHECK(h.rows().at(worker).state == ServiceState::running);
+    h.platform.safe_mode = true;
+    h.reboot();
+    CHECK(h.remove(worker) == Error::ok && h.rows().empty());
+    h.platform.safe_mode = false;
+    h.reboot();
+    h.tick();
+    CHECK(h.rows().empty());
+}
 static void publicSettings(const fs::path &fixtures, const std::string &factory) {
     Harness h(fixtures / "settings-reply", factory);
     fs::copy_file(fixtures / "busy-a.ignit", h.root / "busy-a.ignit");
@@ -590,6 +625,7 @@ int main(int argc, char **argv) {
     const auto removalFactory = h.root / "removal-factory";
     fs::create_directory(removalFactory);
     fs::copy_file(fs::path(h.factory) / "clock.ignit", removalFactory / "clock.ignit");
+    safeModeServices(h.root, h.factory);
     publicSettings(h.root, removalFactory.string());
     powerProfiles(h.root, removalFactory.string());
     serviceRemoval(h.root, removalFactory.string());

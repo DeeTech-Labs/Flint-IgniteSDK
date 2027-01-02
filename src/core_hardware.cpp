@@ -350,6 +350,8 @@ Error Core::quickRender(FlintRender::Scene &scene) {
     values["quick.action"] = policy.watchOnly ? local("exit", ru ? "Выйти" : "Exit")
         : economy ? local("economy_off", ru ? "Выключить экономию" : "Turn economy off")
                   : local("economy_on", ru ? "Включить экономию" : "Use Economy");
+    if (platform_.safe_mode && policy.watchOnly)
+        values["quick.action"] = ru ? "Баланс" : "Balance";
     values["quick.economy"] =
         policy.watchOnly ? local("economy_short", ru ? "Экономия" : "Economy") : "";
     values["quick.level"] = valid ? std::to_string(level) + "%" : "—";

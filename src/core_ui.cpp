@@ -679,7 +679,8 @@ void Core::quickTick() {
         operationUntil_ = UINT64_MAX;
         quick_.automaticAvailable = platform_.brightness_apply && autoBrightnessAvailable();
         Installed settings;
-        quick_.settingsAvailable = !powerPolicy().watchOnly && (platform_.capabilities & CapLua) &&
+        quick_.settingsAvailable = (platform_.safe_mode || !powerPolicy().watchOnly) &&
+            (platform_.capabilities & CapLua) &&
             packages_.locate("system.settings", settings) == Error::ok && settings.factory &&
             (settings.manifest.capabilities & ~platform_.capabilities) == 0 &&
             fits(settings.manifest.budget, platform_.memory) &&

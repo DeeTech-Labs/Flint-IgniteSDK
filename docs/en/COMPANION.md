@@ -15,6 +15,29 @@ compatible `.ignit` packages.
 `settings.bin` and omits them from this reply. Read a service’s autostart state
 with `services` and change it with `service_control`.
 
+## Safe mode for one session
+
+The device adapter sets `Platform::safe_mode = true` before constructing Core.
+The default is `false`. The read-only `safe_mode` field in `settings_get` is
+`1` in safe mode and `0` during normal operation. The `role1` through `role5`
+entries still report the saved selections for a normal boot.
+
+The factory clock shows “Safe mode” in the date slot. Core uses a factory theme
+and locale. A saved factory Russian locale remains active, while a custom locale
+falls back to the factory default. On devices with Lua, swipe down from the top
+edge and open factory Settings. In Watch only, Balance changes the power profile.
+**Restart the device normally to leave safe mode.**
+
+The face picker, app launcher, custom roles and service execution are disabled.
+`services` still reports saved autostart choices. `service_control` returns
+`permission_denied`. In a compatible, authenticated Companion session, list
+packages and use `remove` to uninstall the affected package. Removal clears its
+data, grants, role selections and autostart. Other packages and preferences
+remain intact. Explicit settings changes persist as usual. The separate
+`recover` command resets role selections and exits Watch only. Safe mode
+does not require that command. Storage or factory startup failures propagate
+to the adapter through `Core::begin()`.
+
 ## Negotiation
 
 Negotiate capability `256` through the existing `hello`. FLCP v1, existing method
