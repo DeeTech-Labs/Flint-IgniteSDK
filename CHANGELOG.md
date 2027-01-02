@@ -66,6 +66,7 @@ The format follows Keep a Changelog.
 - Keep revocation denied in RAM if durable persistence fails, suppress pending readings after revoke, and distinguish saved output policy from failed hardware acknowledgement.
 
 ### Added
+- Check candidate SDK revisions in ESP32-S3 and Linux Flare builds, compare their factory packages and report proposed submodule updates in GitHub Actions.
 - Add five persistent Spark power profiles. Factory Settings and Flare select a profile directly, preserving the user's display, motion and sound preferences.
 - Browse months and manage up to 16 local events in [Events](docs/en/SYSTEM-CALENDAR.md). The optional [Calendar example](docs/en/CALENDAR.md) keeps its own launcher entry. Rebuild Core and factory packages together.
 - Run a [system countdown](docs/en/SYSTEM-TIMER.md) across apps with pause, resume, reset and a repeatable alert. Countdown and the optional [Timer example](docs/en/TIMER.md) have distinct launcher entries. Rebuild Core and factory packages together. Add `src/core_timer.cpp` to explicit source lists. `Core::alarmRinging()` now includes countdown alerts.

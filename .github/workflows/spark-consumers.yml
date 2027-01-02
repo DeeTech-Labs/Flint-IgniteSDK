@@ -1,0 +1,162 @@
+name: Spark consumer builds
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['spark-v*', 'v*']
+  pull_request:
+    paths:
+      - .github/workflows/spark-consumers.yml
+      - tools/compare_factory.py
+
+permissions:
+  contents: read
+
+# Each build generates its own factory. Never substitute a previously generated
+# SDK directory or repackage one product's output for the other.
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v6.1
+    outputs:
+      commit: ${{ steps.os.outputs.commit }}
+      pin: ${{ steps.build.outputs.pin }}
+      sdk: ${{ steps.sdk.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v5
+        id: sdk
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: sdk
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        id: os
+        with:
+          repository: DeeTech-Labs/FlinT-OS
+          ref: main
+          path: os
+          persist-credentials: false
+      - name: Build Spark with the candidate SDK
+        id: build
+        working-directory: os
+        shell: bash
+        run: |
+          pin=$(git rev-parse --verify HEAD:platform)
+          echo "pin=$pin" >> "$GITHUB_OUTPUT"
+          . /opt/esp/idf/export.sh
+          python -m pip install Pillow
+          idf.py -DSDKCONFIG=config/sdkconfig -DIDF_TARGET=esp32s3 \
+            -DFLINT_PLATFORM_DIR="$GITHUB_WORKSPACE/sdk" build
+          grep -Fx "FLINT_PLATFORM_DIR:PATH=$GITHUB_WORKSPACE/sdk" build/CMakeCache.txt
+          python3 -B tools/check_flash_headroom.py build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spark-factory
+          path: os/build/generated/sdk/factory/
+          if-no-files-found: error
+          retention-days: 1
+
+  desktop:
+    runs-on: ubuntu-24.04
+    outputs:
+      commit: ${{ steps.flare.outputs.commit }}
+      pin: ${{ steps.build.outputs.pin }}
+      sdk: ${{ steps.sdk.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v5
+        id: sdk
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: sdk
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        id: flare
+        with:
+          repository: DeeTech-Labs/Flint-Flare
+          ref: main
+          path: flare
+          persist-credentials: false
+      - uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125
+        with:
+          version: '6.10.2'
+          modules: 'qtserialport qtconnectivity qtshadertools'
+          cache: true
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - name: Build Flare with the candidate SDK
+        id: build
+        working-directory: flare
+        shell: bash
+        run: |
+          pin=$(git rev-parse --verify HEAD:platform)
+          echo "pin=$pin" >> "$GITHUB_OUTPUT"
+          python -m pip install Pillow
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+            -DFLINT_PLATFORM_DIR="$GITHUB_WORKSPACE/sdk" -DPython3_EXECUTABLE="$(command -v python)"
+          grep -Fx "FLINT_PLATFORM_DIR:PATH=$GITHUB_WORKSPACE/sdk" build/CMakeCache.txt
+          cmake --build build --parallel 2
+          for package in build/platform/generated/factory/*.ignit; do
+            build/platform/ignite-check "$package"
+          done
+          ctest --test-dir build --no-tests=error --output-on-failure
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flare-factory
+          path: flare/build/platform/generated/factory/
+          if-no-files-found: error
+          retention-days: 1
+
+  compare:
+    needs: [firmware, desktop]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        id: sdk
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: spark-factory
+          path: build/os
+      - uses: actions/download-artifact@v4
+        with:
+          name: flare-factory
+          path: build/flare
+      - name: Verify revisions, compare packages and report proposed pins
+        shell: bash
+        env:
+          SDK: ${{ steps.sdk.outputs.commit }}
+          OS_SDK: ${{ needs.firmware.outputs.sdk }}
+          FLARE_SDK: ${{ needs.desktop.outputs.sdk }}
+          OS: ${{ needs.firmware.outputs.commit }}
+          FLARE: ${{ needs.desktop.outputs.commit }}
+          OS_PIN: ${{ needs.firmware.outputs.pin }}
+          FLARE_PIN: ${{ needs.desktop.outputs.pin }}
+        run: |
+          for sha in "$SDK" "$OS" "$FLARE" "$OS_PIN" "$FLARE_PIN"; do
+            [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          done
+          test "$SDK" = "$OS_SDK"
+          test "$SDK" = "$FLARE_SDK"
+          python3 -B tools/compare_factory.py build/os build/flare | tee build/comparison.txt
+          {
+            echo "### Spark compatibility"
+            printf 'Both products built with SDK `%s`.\n' "$SDK"
+            echo
+            echo '| Product | Tested main | Current platform | Proposed platform |'
+            echo '| --- | --- | --- | --- |'
+            show_pin() {
+              local target=$SDK
+              if [[ "$3" == "$SDK" ]]; then target=unchanged; fi
+              printf '| %s | `%s` | `%s` | `%s` |\n' "$1" "$2" "$3" "$target"
+            }
+            show_pin OS "$OS" "$OS_PIN"
+            show_pin Flare "$FLARE" "$FLARE_PIN"
+            echo
+            echo 'Review and apply pin changes in separate product pull requests.'
+            echo '~~~'
+            cat build/comparison.txt
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
