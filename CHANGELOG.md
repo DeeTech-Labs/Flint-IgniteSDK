@@ -7,6 +7,7 @@ The format follows Keep a Changelog.
 
 ### Fixed
 - Correct the Watch only exit instructions in both UI guides. Tapping Exit in Quick settings immediately selects Balanced.
+- Keep Companion settings readable when many packages have saved service autostart preferences. Core omits those internal records from `settings_get`.
 - Refresh the open Settings page after a successful change from Flare, without restarting the page or polling for changes.
 - Restore the previous app or watch face when a Companion clock selection fails after launch. Both Companion and the on-watch chooser check the first frame before saving the choice.
 - Prevent taps on the Spark Apps scroll indicator from opening a row. Show the package ID when the built-in font can display only replacement glyphs or spaces for an app name.

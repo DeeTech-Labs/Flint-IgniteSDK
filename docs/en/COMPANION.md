@@ -8,6 +8,13 @@ the protocol and contract versions. Update Flare and the firmware together
 using the same SDK revision. The ID change alone does not require rebuilding
 compatible `.ignit` packages.
 
+## Reading settings
+
+`settings_get` returns public settings, including saved role selections such as
+`role1` for the clock. Core keeps per-package `bg.` autostart records in
+`settings.bin` and omits them from this reply. Read a service’s autostart state
+with `services` and change it with `service_control`.
+
 ## Negotiation
 
 Negotiate capability `256` through the existing `hello`. FLCP v1, existing method

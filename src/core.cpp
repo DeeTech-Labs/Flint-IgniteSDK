@@ -2568,7 +2568,11 @@ Frame Core::handle(const Frame &request, Session &session) {
             if (!in.done())
                 fail(Error::invalid_argument);
             else {
-                auto values = settings_;
+                Values values;
+                for (const auto &entry : settings_) {
+                    if (!entry.first.starts_with("bg."))
+                        values.insert(values.end(), entry);
+                }
                 for (const auto &preference : TimePreferences)
                     values.try_emplace(std::string(preference.key), preference.choices.front());
                 values["power_profile"] = powerPolicy().name;

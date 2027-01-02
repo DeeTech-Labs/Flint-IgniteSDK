@@ -132,6 +132,54 @@ struct Harness {
         return request(Method::install_commit);
     }
 };
+static void publicSettings(const fs::path &fixtures, const std::string &factory) {
+    Harness h(fixtures / "settings-reply", factory);
+    fs::copy_file(fixtures / "busy-a.ignit", h.root / "busy-a.ignit");
+    const auto worker = h.install("busy-a");
+    CHECK(h.grant(worker, "app.background.execute") == Error::ok);
+    CHECK(h.grant(worker, "app.background.autostart") == Error::ok);
+    CHECK(h.control(4, worker) == Error::ok);
+    const auto path = h.root / "store/settings.bin";
+    const auto full = fileBytes(path);
+    CHECK(full.size() > MaxPayload && full.size() <= 8192);
+    CHECK(u16(reinterpret_cast<const uint8_t *>(full.data())) == 128);
+    const auto check = [&] {
+        const auto frame = h.response(Method::settings_get);
+        Reader r{frame.payload};
+        CHECK(frame.payload.size() <= MaxPayload);
+        const auto error = Error(r.n(2));
+        if (error != Error::ok)
+            std::cerr << "settings_get error " << unsigned(error) << " with 128 stored settings ("
+                      << full.size() << " bytes)\n";
+        CHECK(error == Error::ok);
+        const auto count = r.n(2);
+        CHECK(count <= 128);
+        Values values;
+        for (size_t i = 0; i < count; ++i) {
+            const auto key = r.text(64);
+            CHECK(!key.starts_with("bg."));
+            CHECK(values.emplace(key, r.text(192)).second);
+        }
+        CHECK(r.done());
+        CHECK(values.at("role1") == "system.clock/main" && values.at("hour_format") == "12");
+        CHECK(values.at("date_format") == "dmy" && values.at("week_start") == "monday");
+        CHECK(values.at("power_profile") == "balanced");
+        CHECK(h.rows().at(worker).autostart);
+        CHECK(fileBytes(path) == full);
+    };
+    check();
+    h.reboot();
+    h.tick();
+    check();
+    CHECK(h.rows().at(worker).state == ServiceState::running);
+    CHECK(h.control(5, worker) == Error::ok);
+    h.reboot();
+    h.tick();
+    const auto disabled = h.rows().at(worker);
+    CHECK(!disabled.autostart && disabled.state == ServiceState::stopped);
+    CHECK(h.control(4, worker) == Error::ok);
+    CHECK(fileBytes(path) == full);
+}
 static void powerProfiles(const fs::path &fixtures, const std::string &factory) {
     Harness h(fixtures / "power", factory);
     const auto install = [&](const std::string &name) {
@@ -541,6 +589,7 @@ int main(int argc, char **argv) {
     const auto removalFactory = h.root / "removal-factory";
     fs::create_directory(removalFactory);
     fs::copy_file(fs::path(h.factory) / "clock.ignit", removalFactory / "clock.ignit");
+    publicSettings(h.root, removalFactory.string());
     powerProfiles(h.root, removalFactory.string());
     serviceRemoval(h.root, removalFactory.string());
     interruptedRemoval(h.root, removalFactory.string());
