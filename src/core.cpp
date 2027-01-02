@@ -431,6 +431,21 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
                     result = std::string_view(item.label) == "events" ? "События" : "Отсчёт";
             }
         }
+        // Body returns the '?' bitmap for missing glyphs. Preserve literal question
+        // marks and mixed names, but do not count spaces or an added ellipsis as ink.
+        const auto *missing = FlintRender::glyph(FlintRender::Body, '?').alpha;
+        const auto *bytes = reinterpret_cast<const uint8_t *>(result.data());
+        bool readable = false;
+        for (size_t cursor = 0; cursor < result.size();) {
+            const auto cp = FlintRender::nextCodepoint(bytes, result.size(), cursor);
+            const auto glyph = FlintRender::glyph(FlintRender::Body, cp);
+            if (cp == '?' || (glyph.height && glyph.alpha != missing)) {
+                readable = true;
+                break;
+            }
+        }
+        if (!readable)
+            result = item.target.substr(0, item.target.find('/'));
         result = uiText(std::move(result), 164);
         if (row) {
             const auto limit = MaxAppString - item.target.size() - 4;

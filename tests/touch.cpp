@@ -491,13 +491,15 @@ int main(int argc, char **argv) {
     }
     CHECK(core.runtime().manifest().id == "system.launcher");
     CHECK(image(core, output / "apps.ppm"));
-    // No hidden header/footer actions, including the old Back button.
-    for (const auto &[x, y] : {std::pair{7, 36}, {272, 36}, {140, 7}, {140, 232}, {140, 239}}) {
+    // Neither the margins nor the visible scroll indicator open an app.
+    CHECK(rows.size() > 4);
+    for (const auto &[x, y] :
+        {std::pair{7, 36}, {272, 36}, {140, 7}, {140, 232}, {140, 239}, {271, 63}}) {
         CHECK(touch(InputKind::touch_down, x, y));
         CHECK(touch(InputKind::touch_up, x, y));
         CHECK(inApps() && listOffset() == 0);
     }
-    for (const auto &[x, y] : {std::pair{8, 8}, {271, 63}, {8, 64}, {271, 231}}) {
+    for (const auto &[x, y] : {std::pair{8, 8}, {268, 63}, {8, 64}, {271, 231}}) {
         CHECK(touch(InputKind::touch_down, x, y));
         CHECK(inApps());
         CHECK(touch(InputKind::touch_up, x, y));
