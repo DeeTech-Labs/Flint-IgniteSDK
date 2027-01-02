@@ -195,6 +195,11 @@ with Image.open(frames / "en-settings.ppm") as settings:
                 assert frame.crop((0, 0, 58, 56)).tobytes() == back.tobytes(), (lang, screen)
 
 for lang in ("en", "ru"):
+    with Image.open(frames / f"{lang}-power-0.ppm") as balanced:
+        with Image.open(frames / f"{lang}-power-down.ppm") as down:
+            assert ImageChops.difference(balanced, down).getbbox() == (12, 196, 268, 228)
+        with Image.open(frames / f"{lang}-power-reopen.ppm") as reopened:
+            assert not ImageChops.difference(balanced, reopened).getbbox()
     with Image.open(frames / f"{lang}-settings.ppm") as enabled:
         for zone, x in (("west", 178), ("east", 228)):
             name = f"{lang}-settings-{zone}"
@@ -203,7 +208,11 @@ for lang in ("en", "ru"):
                 for phase in ("down", "up"):
                     with Image.open(frames / f"{name}-{phase}.ppm") as contact:
                         assert not ImageChops.difference(idle, contact).getbbox(), (name, phase)
-    check_ink(frames, lang + "-settings", (63, 10, 207, 46), "text", "background")
+    for row in range(5):
+        y = 56 + row * 35
+        check_ink(frames, f"{lang}-power-{row}", (24, y, 248, y + 32), "text", "surface")
+    check_ink(frames, lang + "-power-down", (24, 196, 248, 228), "text", "pressed")
+    check_ink(frames, lang + "-settings", (63, 10, 180, 46), "accent", "background")
     check_ink(frames, lang + "-settings-west", (157, 94, 199, 120), "muted", "background")
     check_ink(frames, lang + "-services", (14, 10, 52, 48), "accent", "surface")
 

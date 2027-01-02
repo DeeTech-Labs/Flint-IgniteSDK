@@ -1,3 +1,4 @@
+local set, publish = ignite.set, ignite.value
 -- Theme tokens are resolved by Core at paint time.
 local background, text, accent = 0xfffd, 0xfffc, 0xfffe
 local surface, pressed, muted = 0xfffb, 0xfffa, 0xfff9
@@ -14,53 +15,78 @@ end
 
 local on, off = label('on'), label('off')
 local russian = label('language_code') == 'ru'
-ignite.value('language', russian and 'RU' or 'EN')
-ignite.value('timeout_label', russian and 'Тайм-аут экрана' or 'Screen timeout')
-ignite.value('unit', russian and 'с' or 's')
-ignite.value('seconds_label', russian and 'Секунды' or 'Seconds')
+local power_page
+local profiles = {'balanced', 'performance', 'economy', 'watch_only', 'night'}
+-- Each row starts with a surface and its label. Reuse both on the profile page.
+local cards = {ui.radio_card, ui.utc_card, ui.timeout_card, ui.seconds_card, ui.motion_card}
+local names = russian and {'Сбалансированный', 'Производительный', 'Экономичный', 'Только часы', 'Ночной'}
+    or {'Balanced', 'Performance', 'Economy', 'Watch only', 'Night'}
 local pointer, selected, start_x, start_y
 local ble, offset
+publish('language', russian and 'RU' or 'EN')
+publish('unit', russian and 'с' or 's')
+publish('heading', russian and 'Питание →' or 'Power →')
+publish('row1', label('bluetooth'))
+publish('row3', russian and 'Тайм-аут экрана' or 'Screen timeout')
+publish('row4', russian and 'Секунды' or 'Seconds')
+publish('row5', label('motion'))
 
-local function toggle(track, thumb, value, key, enabled)
-    ignite.set(track, 'color', enabled and accent or background)
-    ignite.set(thumb, 'x', enabled and 226 or 174)
-    ignite.set(thumb, 'color', enabled and background or muted)
-    ignite.set(value, 'x', enabled and 172 or 192)
-    ignite.set(value, 'color', enabled and background or text)
-    ignite.value(key, enabled and on or off)
+local function toggle(track, key, enabled)
+    local thumb, value = track + 1, track + 2
+    set(track, 'color', enabled and accent or background)
+    set(thumb, 'x', enabled and 226 or 174)
+    set(thumb, 'color', enabled and background or muted)
+    set(value, 'x', enabled and 172 or 192)
+    set(value, 'color', enabled and background or text)
+    publish(key, enabled and on or off)
 end
 
+local function card(node, action)
+    set(node, 'color', selected == action and pressed or surface)
+end
 local function paint()
-    ignite.set(ui.back_button, 'color', selected == 'back' and pressed or surface)
-    ignite.set(ui.radio_card, 'color', selected == 'ble_toggle' and pressed or surface)
-    ignite.set(ui.language_card, 'color', selected == 'language' and pressed or surface)
-    ignite.set(ui.timeout_card, 'color', selected == 'screen_timeout' and pressed or surface)
-    ignite.set(ui.seconds_card, 'color', selected == 'seconds' and pressed or surface)
-    ignite.set(ui.motion_card, 'color', selected == 'motion' and pressed or surface)
+    card(ui.back_button, 'back')
+    card(ui.language_card, 'language')
+    if power_page then
+        for i = 1, 5 do card(cards[i], i) end
+        return
+    end
+    set(ui.title, 'color', selected == 'power' and text or accent)
+    card(ui.radio_card, 'ble_toggle')
+    card(ui.timeout_card, 'screen_timeout')
+    card(ui.seconds_card, 'seconds')
+    card(ui.motion_card, 'motion')
     local minus, plus = selected == 'offset_down', selected == 'offset_up'
-    ignite.set(ui.minus, 'color', minus and accent or background)
-    ignite.set(ui.plus, 'color', plus and accent or background)
-    ignite.set(ui.minus_mark, 'color', offset <= -720 and muted or minus and background or accent)
+    set(ui.minus, 'color', minus and accent or background)
+    set(ui.plus, 'color', plus and accent or background)
+    set(ui.minus_mark, 'color', offset <= -720 and muted or minus and background or accent)
     local plus_color = offset >= 840 and muted or plus and background or accent
-    ignite.set(ui.plus_mark, 'color', plus_color)
+    set(ui.plus_mark, 'color', plus_color)
 end
 
 local function refresh()
-    ble = read('ble_available', 0) == 1
-    ignite.set(ui.radio_label, 'color', ble and text or muted)
-    ignite.set(ui.radio_track, 'visible', ble and 1 or 0)
-    ignite.set(ui.radio_thumb, 'visible', ble and 1 or 0)
-    ignite.set(ui.radio_value, 'visible', ble and 1 or 0)
-    ignite.set(ui.unavailable, 'visible', ble and 0 or 1)
-    if ble then
-        toggle(ui.radio_track, ui.radio_thumb, ui.radio_value, 'radio', read('ble_enabled', '0') == '1')
+    if power_page then
+        local active = read('power_profile', 'balanced')
+        for i = 1, 5 do
+            publish('row' .. i, (profiles[i] == active and '→ ' or '') .. names[i])
+        end
+        paint()
+        ignite.schedule(0)
+        return
     end
-    toggle(ui.seconds_track, ui.seconds_thumb, ui.seconds_value, 'seconds', read('show_seconds', '0') == '1')
-    toggle(ui.motion_track, ui.motion_thumb, ui.motion_value, 'motion', read('reduce_motion', '0') == '1')
+    ble = read('ble_available', 0) == 1
+    set(ui.radio_label, 'color', ble and text or muted)
+    for node = ui.radio_track, ui.radio_track + 2 do set(node, 'visible', ble and 1 or 0) end
+    set(ui.unavailable, 'visible', ble and 0 or 1)
+    if ble then
+        toggle(ui.radio_track, 'radio', read('ble_enabled', '0') == '1')
+    end
+    toggle(ui.seconds_track, 'seconds', read('show_seconds', '0') == '1')
+    toggle(ui.motion_track, 'motion', read('reduce_motion', '0') == '1')
     offset = read('utc_offset_minutes', 0)
     local absolute = offset < 0 and -offset or offset
     local hours, minutes = absolute // 60, absolute % 60
-    ignite.value('offset', (offset < 0 and '-' or '+') .. (hours < 10 and '0' or '') .. hours
+    publish('row2', 'UTC   ' .. (offset < 0 and '-' or '+') .. (hours < 10 and '0' or '') .. hours
         .. ':' .. (minutes < 10 and '0' or '') .. minutes)
     paint()
     ignite.schedule(0)
@@ -70,10 +96,12 @@ local function hit(x, y)
     if x < 0 or y < 0 then return nil end
     if y < 56 then
         if x < 58 then return 'back' end
+        if x < 184 then return not power_page and 'power' or nil end
         if x >= 188 and x < 272 then return 'language' end
         return nil
     end
-    if x < 12 or x >= 268 then return nil end
+    if x < 12 or x >= 268 or y >= 231 then return nil end
+    if power_page then return 1 + (y - 56) // 35 end
     if y < 91 then return ble and 'ble_toggle' or nil end
     if y < 126 then
         if x >= 153 and x < 203 and offset > -720 then return 'offset_down' end
@@ -85,7 +113,20 @@ local function hit(x, y)
     if y < 231 then return 'motion' end
 end
 
+local function openPower()
+    power_page = true
+    for node = ui.radio_label, ui.motion_track + 2 do set(node, 'visible', 0) end
+    for i = 1, 5 do
+        set(cards[i], 'visible', 1)
+        set(cards[i] + 1, 'visible', 1)
+    end
+    publish('heading', russian and 'Питание' or 'Power')
+    set(ui.radio_label, 'color', text)
+    refresh()
+end
+
 local function event(kind, value, x, y, id)
+    if kind == 'focus_gained' and power_page then refresh() return end
     if kind == 'touch_cancel' or kind == 'focus_lost' or kind == 'suspend' then
         pointer, selected = nil, nil
         paint()
@@ -104,9 +145,12 @@ local function event(kind, value, x, y, id)
             pointer, selected = nil, nil
             if not action then return end
             paint()
-            if action == 'back' then
-                ignite.action('role', 'clock')
+            if action == 'power' then
+                openPower()
+            elseif action == 'back' then
+                ignite.action('role', power_page and 'settings' or 'clock')
             else
+                if profiles[action] then action = 'power:' .. profiles[action] end
                 ignite.action('system', action)
                 if action ~= 'screen_timeout' then ignite.schedule(1) end
             end

@@ -2,7 +2,7 @@
     "id": "system.settings",
     "name": "Settings",
     "publisher": "deetech",
-    "version": 6,
+    "version": 7,
     "components": [
         {
             "id": "main",
@@ -38,8 +38,8 @@
                     "id": "title",
                     "x": 63,
                     "y": 35,
-                    "text": "${locale:settings}",
-                    "color": "theme.text",
+                    "text": "${app.heading}",
+                    "color": "theme.accent",
                     "center": false
                 },
                 {
@@ -62,7 +62,6 @@
                 },
                 {
                     "kind": "text",
-                    "id": "language_value",
                     "x": 225,
                     "y": 17,
                     "w": 32,
@@ -87,10 +86,10 @@
                     "id": "radio_label",
                     "x": 26,
                     "y": 60,
-                    "w": 108,
+                    "w": 220,
                     "h": 21,
                     "overflow": "ellipsis",
-                    "text": "${locale:bluetooth}",
+                    "text": "${app.row1}",
                     "color": "theme.text",
                     "center": false
                 },
@@ -106,7 +105,6 @@
                 },
                 {
                     "kind": "rounded",
-                    "id": "radio_thumb",
                     "x": 174,
                     "y": 64,
                     "w": 16,
@@ -116,7 +114,6 @@
                 },
                 {
                     "kind": "text",
-                    "id": "radio_value",
                     "x": 192,
                     "y": 60,
                     "w": 52,
@@ -153,7 +150,7 @@
                     "id": "offset",
                     "x": 26,
                     "y": 113,
-                    "text": "UTC   ${app.offset}",
+                    "text": "${app.row2}",
                     "color": "theme.text",
                     "center": false
                 },
@@ -210,16 +207,15 @@
                     "id": "timeout_label",
                     "x": 26,
                     "y": 130,
-                    "w": 154,
+                    "w": 220,
                     "h": 21,
                     "overflow": "ellipsis",
-                    "text": "${app.timeout_label}",
+                    "text": "${app.row3}",
                     "color": "theme.text",
                     "center": false
                 },
                 {
                     "kind": "text",
-                    "id": "timeout_value",
                     "x": 182,
                     "y": 130,
                     "w": 72,
@@ -244,10 +240,10 @@
                     "id": "seconds_label",
                     "x": 26,
                     "y": 165,
-                    "w": 138,
+                    "w": 220,
                     "h": 21,
                     "overflow": "ellipsis",
-                    "text": "${app.seconds_label}",
+                    "text": "${app.row4}",
                     "color": "theme.text",
                     "center": false
                 },
@@ -263,7 +259,6 @@
                 },
                 {
                     "kind": "rounded",
-                    "id": "seconds_thumb",
                     "x": 174,
                     "y": 169,
                     "w": 16,
@@ -273,7 +268,6 @@
                 },
                 {
                     "kind": "text",
-                    "id": "seconds_value",
                     "x": 192,
                     "y": 165,
                     "w": 52,
@@ -298,10 +292,10 @@
                     "id": "motion_label",
                     "x": 26,
                     "y": 200,
-                    "w": 138,
+                    "w": 220,
                     "h": 21,
                     "overflow": "ellipsis",
-                    "text": "${locale:motion}",
+                    "text": "${app.row5}",
                     "color": "theme.text",
                     "center": false
                 },
@@ -317,7 +311,6 @@
                 },
                 {
                     "kind": "rounded",
-                    "id": "motion_thumb",
                     "x": 174,
                     "y": 204,
                     "w": 16,
@@ -327,7 +320,6 @@
                 },
                 {
                     "kind": "text",
-                    "id": "motion_value",
                     "x": 192,
                     "y": 200,
                     "w": 52,

@@ -92,6 +92,26 @@ a transparent background without trimming the canvas. Inspect the openings at
 100% scale. Ordinary SDK builds only need the prepared PNGs. See [FLIM](FLIM.md)
 for formats and selection rules.
 
+### Spark power profiles
+
+Open Settings and tap **Power →**. The arrow beside a name marks the active
+profile. Tap and release on a row to select it. To leave Watch only, open
+Settings from quick settings and select another profile. The top-left arrow
+returns to the other settings.
+
+![Settings and the selected Watch only profile](power-profiles.png)
+
+| Profile | What changes |
+| --- | --- |
+| Balanced | The default. Uses your brightness, sound and motion settings. |
+| Performance | System animations run more smoothly when you allow motion. |
+| Economy | Caps brightness at 40%, simplifies system animations and pauses background services. |
+| Watch only | Caps brightness at 20%, hides watchface seconds, restricts app launches and pauses background services. |
+| Night | Caps brightness at 10%, pauses background services and silences app sounds. Built-in alarms and the timer can still sound. |
+
+Profiles preserve personal settings. For example, if you set brightness to
+25%, Economy keeps it at 25% and Night limits it to 10%.
+
 ### Navigation
 
 - **Clock.** The [built-in watchface](../../system/clock.json) shows the date
