@@ -244,6 +244,9 @@ brightness. Leaving the slider cancels the change and keeps the panel open.
   be any client. This label confirms neither pairing nor a Flare session.
   **Off**, **Unavailable** and **Error** mean the radio is off, the state is
   unavailable or the adapter reported a failure, respectively.
+  If Bluetooth is enabled but the startup check fails and the radio stays off,
+  the panel shows **Error**. Retry enabling Bluetooth after the problem clears.
+  A rejected settings change leaves **Connected** or **Advertising** visible.
   Without a link snapshot, **On** and **Off** show the local setting.
   **Unavailable** then indicates missing policy support and **Error** a failed policy check.
 - **Flashlight** fills the display with white. Tap to return. The brightness

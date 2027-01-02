@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Show Error in quick settings when Bluetooth is enabled but a failed startup check leaves the radio off. A rejected setting change keeps an active BLE connection or advertising status visible.
 - Honor an active-screen PWR unlock when the display adapter reports focus loss before the next Core tick. Pairing and owner changes still take priority.
 - Preview Lua watch faces and apps with `ignite run` without simulated presses by default. Use `--press-every 24` to restore the previous input schedule. Unsupported presses now report the component requirements.
 - Report a Core-only time update on platforms with a read-only RTC. An earlier RTC boot reading no longer counts as confirmation of a subsequent write.

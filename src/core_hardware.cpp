@@ -239,13 +239,16 @@ Error Core::quickRender(FlintRender::Scene &scene) {
         return Error::ok;
     }
     if (quick_.page == QuickAction::tools) {
-        if (platform_.ble_link_state)
-            values["quick.ble"] = bleLabel(quick_.bleState, ru);
-        else {
+        const bool enabled =
+            settings_.contains("ble_enabled") && settings_.at("ble_enabled") == "1";
+        if (platform_.ble_link_state) {
+            // A failed startup check leaves the adapter off. Keep any live GAP state visible.
+            const bool failedStart = quick_.bleState == BleLinkState::off && enabled &&
+                lastBlePolicyError_ != Error::ok;
+            values["quick.ble"] = bleLabel(failedStart ? BleLinkState::error : quick_.bleState, ru);
+        } else {
             const bool available = (platform_.capabilities & CapBlePolicy) && platform_.ble_check &&
                 platform_.ble_apply;
-            const bool enabled =
-                settings_.contains("ble_enabled") && settings_.at("ble_enabled") == "1";
             values["quick.ble"] = !available       ? (ru ? "Недоступен" : "Unavailable")
                 : lastBlePolicyError_ != Error::ok ? (ru ? "Ошибка" : "Error")
                 : enabled                          ? (ru ? "Вкл." : "On")

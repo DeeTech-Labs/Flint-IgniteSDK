@@ -91,6 +91,53 @@ static void openPanel(Core &core) {
     CHECK(text(core).find("Use Economy") != std::string::npos);
 }
 
+static void bleStartupFailure(const fs::path &store, const char *factory) {
+    Platform p;
+    p.system_ui = true;
+    p.monotonic = [] { return 1000; };
+    p.capabilities |= CapBlePolicy;
+    auto state = BleLinkState::off;
+    auto check = Error::resource_exhausted;
+    unsigned applies = 0;
+    p.ble_link_state = [&] { return state; };
+    p.ble_check = [&](bool) { return check; };
+    p.ble_apply = [&](bool enabled) {
+        CHECK(enabled);
+        ++applies;
+        state = BleLinkState::starting;
+    };
+    Core core(store.string(), factory, p);
+    CHECK(core.begin() == Error::ok);
+    core.tick();
+    CHECK(settings(core).at("ble_enabled") == "1" && applies == 0);
+    openPanel(core);
+    swipe(core, 220, 190, 80, 190);
+    CHECK(text(core).find("BluetoothError") != std::string::npos);
+    CHECK(!core.tick());
+
+    const auto request = [&](const char *value) {
+        Session session{true, true, 7};
+        Writer write;
+        write.text("ble_enabled");
+        write.text(value);
+        const auto reply = core.handle({Method::settings_set, 1, false, write.data}, session);
+        CHECK(Reader{reply.payload}.n(2) == unsigned(check));
+        core.tick();
+    };
+    check = Error::ok;
+    request("1");
+    CHECK(applies == 1 && text(core).find("BluetoothStarting") != std::string::npos);
+    state = BleLinkState::connected;
+    CHECK(core.tick());
+    check = Error::io_error;
+    request("0");
+    CHECK(applies == 1 && settings(core).at("ble_enabled") == "1");
+    CHECK(text(core).find("BluetoothConnected") != std::string::npos);
+    state = BleLinkState::advertising;
+    CHECK(core.tick());
+    CHECK(text(core).find("BluetoothAdvertising") != std::string::npos);
+}
+
 static void bleSnapshots(const fs::path &store, const char *factory, const fs::path &output) {
     Platform p;
     p.system_ui = true;
@@ -345,6 +392,7 @@ int main(int argc, char **argv) {
     CHECK(argc == 4);
     const fs::path store = argv[1], output = argv[3];
     fs::create_directories(output);
+    bleStartupFailure(store / "ble-startup", argv[2]);
     bleSnapshots(store / "ble", argv[2], output);
     tools(store / "tools", argv[2], output);
     uint64_t now = 1000;
