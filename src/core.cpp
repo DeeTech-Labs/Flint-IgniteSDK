@@ -790,7 +790,8 @@ uint64_t Core::clockRedrawDeadline(uint64_t at, DisplayState display) const {
         return UINT64_MAX;
     if (display == DisplayState::off && !presentation_ && !chooser_ && !edge_ &&
         !navigationContact_ && !quick_.owner && runtime_.state() == State::active &&
-        !runtime_.scripted() && isSystemClock())
+        !runtime_.scripted() && runtime_.component().type == Component::watchface &&
+        runtime_.component().role == Role::clock)
         return UINT64_MAX;
     const auto elapsed = at - base_;
     const auto period = clockShowsSeconds() ? 1u : 60u;
