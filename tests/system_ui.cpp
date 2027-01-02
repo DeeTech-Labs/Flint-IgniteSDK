@@ -432,7 +432,11 @@ int main(int argc, char **argv) {
                 continue;
             if (fixture == "empty" && std::string_view(app) == "settings")
                 continue;
-            CHECK(core.launch(std::string("system.") + app, "main") == Error::ok);
+            const auto result = core.launch(std::string("system.") + app, "main");
+            if (result != Error::ok)
+                std::cerr << app << " launch " << int(result) << ": "
+                          << core.runtime().diagnostic().message.data() << '\n';
+            CHECK(result == Error::ok);
             if (std::string_view(app) == "services" || std::string_view(app) == "boot") {
                 now += 240;
                 core.tick();
@@ -497,6 +501,68 @@ int main(int argc, char **argv) {
             };
             CHECK(render(""));
             if (std::string_view(app) == "settings") {
+                if (spark) {
+                    const auto contact = [&](InputKind kind, int16_t x, int16_t y) {
+                        now += 24;
+                        if (core.postInput({kind, 0, core.runtime().generation(), x, y, 0, now}) !=
+                            Error::ok)
+                            return false;
+                        core.tick();
+                        now += 16;
+                        core.tick();
+                        return core.lastLogicError() == Error::ok;
+                    };
+                    const auto tap = [&](int16_t x, int16_t y) {
+                        return contact(InputKind::touch_down, x, y) &&
+                            contact(InputKind::touch_up, x, y);
+                    };
+                    CHECK(tap(112, 26));
+                    const bool ru = std::string_view(locale) == "ru";
+                    const std::string_view names[] = {ru ? "Сбалансированный" : "Balanced",
+                        ru ? "Производительный" : "Performance", ru ? "Экономичный" : "Economy",
+                        ru ? "Только часы" : "Watch only", ru ? "Ночной" : "Night"};
+                    // Jump directly to Night, then choose the remaining rows in non-sequential
+                    // order.
+                    for (int row : {0, 4, 1, 3, 2, 0}) {
+                        CHECK(tap(120, 72 + row * 35));
+                        FlintRender::Scene scene;
+                        CHECK(core.scene(scene) == Error::ok);
+                        unsigned labels = 0;
+                        for (unsigned i = 0; i < scene.count; ++i) {
+                            const auto &op = scene.ops[i];
+                            if (op.kind != FlintRender::Text || op.x != 26)
+                                continue;
+                            const std::string_view word(
+                                reinterpret_cast<const char *>(scene.data + op.offset), op.length);
+                            CHECK(labels < 5);
+                            const auto expected =
+                                (int(labels) == row ? "→ " : "") + std::string(names[labels]);
+                            CHECK(word == expected);
+                            ++labels;
+                            CHECK(FlintRender::textWidth(
+                                      op.font, scene.data + op.offset, op.length) <= 220);
+                        }
+                        CHECK(labels == 5);
+                        CHECK(preview(core, scene,
+                            output /
+                                (std::string(locale) + "-power-" + std::to_string(row) + ".ppm")));
+                        CHECK(core.runtime().logicPeak() + core.runtime().nativePeakEstimate() <=
+                            48 * 1024);
+                    }
+                    CHECK(contact(InputKind::touch_down, 120, 200));
+                    FlintRender::Scene held;
+                    CHECK(core.scene(held) == Error::ok);
+                    CHECK(preview(core, held, output / (std::string(locale) + "-power-down.ppm")));
+                    CHECK(contact(InputKind::touch_cancel, 120, 200));
+                    CHECK(contact(InputKind::touch_down, 140, 160) &&
+                        contact(InputKind::touch_up, 140, 162));
+                    CHECK(tap(32, 26) && render(""));
+                    CHECK(tap(112, 26));
+                    CHECK(core.scene(held) == Error::ok);
+                    CHECK(
+                        preview(core, held, output / (std::string(locale) + "-power-reopen.ppm")));
+                    CHECK(tap(32, 26) && render(""));
+                }
                 // A Companion write updates the open scene without reopening Settings.
                 Writer timeout;
                 timeout.text("screen_timeout_s");
