@@ -261,6 +261,7 @@ Error Runtime::stop() {
     lua_.stop();
     nativeHeap_ = nativePeak_ = 0;
     inputHead_ = inputSize_ = 0;
+    watchesTime_ = timeChanged_ = false;
     tickChanged_ = pendingVisual_ = false;
     loading_ = factoryLauncher_ = false;
     if (lifecycle_.state == State::empty) {
@@ -297,6 +298,7 @@ Error Runtime::suspend() {
         }
     }
     inputHead_ = inputSize_ = 0;
+    watchesTime_ = timeChanged_ = false;
     if (host_.cancelInstance)
         host_.cancelInstance(host_.context);
     lifecycle_.dispatch(Lifecycle::deactivate);
@@ -576,6 +578,17 @@ Error Runtime::tick(uint64_t now) {
             error = lua_.update(0, true);
         else
             continue;
+        if (error != Error::ok) {
+            stop();
+            return error;
+        }
+        changed |= lua_.visualChanged();
+    }
+    // A time change is not a focused input. Share this tick's budget and leave
+    // Lua timers and the periodic update deadline under the component's control.
+    if (timeChanged_) {
+        timeChanged_ = false;
+        const auto error = lua_.event("time_changed", 0);
         if (error != Error::ok) {
             stop();
             return error;
