@@ -20,6 +20,20 @@ sensors configured in the firmware.
 
 ignite.beep(hz,duration_ms) uses audio.play for a narrow real buzzer only; it does not implement audio playback or haptics. OS limits100..10000Hz,5s continuous even with repeated retunes,100ms command spacing,quiet at least previous burst. ignite.brightness(percent,duration_ms) uses current ui.brightness session grant,5..100%,1..5000ms override. Unsupported hardware returns not_supported. Authenticated settings_get/set exposes brightness_mode(manual/automatic),brightness_manual,brightness_fallback(5..100),audio_muted(0/1), and read-only brightness_supported/mute_supported. Automatic brightness requests ALS1Hz,filters new samples with EMA1/4,hysteresis3points,slew5points/s; unavailable ALS uses configurable fallback(default50). Override expires on timeout/consumer change/revoke and restores system policy. These are initial uncalibrated policies.
 
+Core saves `audio_muted` before calling `Platform::mute_apply`. If saving fails,
+Core keeps the previous mode and skips the adapter call. If the adapter returns
+an error, `settings_set` reports it while `settings_get` and the
+`${settings:audio_muted}` binding already show the saved mode. A value of `1`
+blocks new beeps. On failure, a tone already playing may continue.
+The `mute_apply_error` diagnostic reports the last result. Retry by writing
+the same value or tapping the bell marked **Error**. On the next startup with
+an available adapter, Core applies the saved mode again.
+Muting or restoring sound keeps the current temporary brightness request and the ambient light filter intact.
+
+A successful `settings_set` for `brightness_fallback` confirms that Core saved the preference. `settings_get` returns that value even if the driver rejects a later brightness change. A failed write to `settings.bin.tmp` leaves the previous preference intact. In automatic mode with unavailable ALS, check `brightness_apply_error` in `diagnostics` after the next policy tick. A nonzero value indicates an error. Core retries after one second. With no slider drag in progress, Quick settings shows the last acknowledged level or a dash on error. The profile cap and gradual adjustment can keep the level below the requested fallback.
+
+After confirmed display shutdown, Core releases its automatic brightness demand. On wake, it holds the last confirmed policy level within the current profile cap for up to one ALS period (1 s). If no new valid sample arrives, including when the cached sample stays unchanged, the normal hysteresis and slew apply to `brightness_fallback`. Switching to manual brightness and back keeps the original wake deadline. Core ignores the sample cached at wake until a new valid reading arrives.
+
 RTC boot uses validated UTC and monotonic extrapolation. time_set success acknowledges durable Core fallback, then asynchronous RTC write/readback begins. time_status29 returns epoch:u64,state:u8,error:u16:0 Core-only/no RTC,1 pending,2 RTC confirmed,3 Core accepted but RTC failed. Pending timeout5s; another time_set is rejected while pending. RTC failure does not roll back accepted Core time. Configured RTC disables periodic Flash epoch checkpoints; trusted time_set writes fallback once. Sensor deadlines and grant expiry always use monotonic time.
 
 Companion v1 framing/CRC32/little endian is unchanged. Every reply starts with Error:u16. sensor_catalog27(empty request):count:u8; each row source:u16,mask:u8,min/default/max/stale:u32,priority/simulation/temperature_kind/coordinates:u8,status:u8,reason:u16,generation/sample_id/at/age:u64. No values.

@@ -128,6 +128,23 @@ void Core::applyUiAction() {
     if (pendingUiGeneration_ != runtime_.generation())
         return;
     Error error = Error::invalid_argument;
+    if (action == "system" && value == "brightness") {
+        if (presentation_ || install_ || ringing_ || !runtime_.focused_ ||
+            runtime_.state() != State::active)
+            return;
+        if (!presentation("system.status", "brightness")) {
+            notice("action_error", "", "error_10");
+            return;
+        }
+        quick_.owner = runtime_.consumerGeneration();
+        quick_.page = QuickAction::brightness;
+        quick_.automaticAvailable = autoBrightnessAvailable();
+        notice_ = true;
+        noticeKey_ = "brightness";
+        operationUntil_ = UINT64_MAX;
+        operationDirty_ = true;
+        return;
+    }
     if (action == "role") {
         error = activateRole(value == "clock" ? Role::clock
                 : value == "launcher"         ? Role::launcher
@@ -161,8 +178,10 @@ void Core::applyUiAction() {
         } else if (value == "language") {
             method = Method::role_set;
             input.n(unsigned(Role::locale), 1);
-            input.text(settings_["role5"] == "system.locale-ru/ru" ? "system.locale/en"
-                                                                   : "system.locale-ru/ru");
+            const auto locale = settings_.find("role5");
+            const bool russian =
+                locale != settings_.end() && locale->second == "system.locale-ru/ru";
+            input.text(russian ? "system.locale/en" : "system.locale-ru/ru");
         } else {
             const auto offset = strtol(settings_["utc_offset"].c_str(), nullptr, 10);
             input.text("utc_offset");
@@ -423,6 +442,10 @@ bool Core::quickValid() const {
         runtime_.state() == State::active;
 }
 
+bool Core::brightnessEditorVisible() const {
+    return quick_.page == QuickAction::brightness && quickValid();
+}
+
 void Core::closeQuick() {
     if (!quick_.owner)
         return;
@@ -439,10 +462,31 @@ void Core::closeQuick() {
 }
 
 void Core::notifyDisplayOff() {
+    displayOff_ = true;
+    if (quick_.page == QuickAction::brightness)
+        cancelQuickContact();
+    awaitingLight_ = true;
     if (quick_.page == QuickAction::light)
         closeQuick();
     else if (quick_.pending == QuickAction::light || quick_.pressed == QuickAction::light)
         cancelQuickContact();
+    if (lightSource_ || (settings_.contains("brightness_mode") &&
+                            settings_.at("brightness_mode") == "automatic"))
+        brightnessTick(platform_.monotonic());
+}
+
+void Core::notifyDisplayWake() {
+    if (!displayOff_)
+        return;
+    displayOff_ = false;
+    const auto at = platform_.monotonic();
+    lightWakeAt_ = at;
+    // A diagnostic or app may have kept the sensor running while the panel slept.
+    const auto cached =
+        sensors_.inspect(0, sensors::bit(sensors::Channel::ambient_light), false, at);
+    lightSample_ = cached.sample.sampleId;
+    lightGeneration_ = cached.sample.generation;
+    brightnessTick(at);
 }
 
 bool Core::brightnessRestorePending() const {
@@ -454,6 +498,13 @@ bool Core::brightnessRestorePending() const {
 void Core::quickSettingChanged(QuickAction first, QuickAction second) {
     if (!quick_.owner)
         return;
+    if (quick_.page == QuickAction::brightness) {
+        if (first == QuickAction::level || first == QuickAction::economy) {
+            cancelQuickContact();
+            quick_.error = Error::ok;
+        }
+        return;
+    }
     for (auto *action : {&quick_.pressed, &quick_.pending})
         if (*action == first || *action == second)
             *action = QuickAction::none;
@@ -487,6 +538,20 @@ bool Core::consumePowerButton(DisplayState display) {
 }
 
 Core::QuickAction Core::quickHit(int x, int y) const {
+    if (quick_.page == QuickAction::brightness) {
+        if (x < 14 || x >= 266 || displayOff_)
+            return QuickAction::none;
+        const bool automatic = brightnessAutomatic();
+        if (y >= 67 && y < 126 && (automatic || quick_.automaticAvailable))
+            return QuickAction::automatic;
+        if (!automatic && y >= 166 && y < 226) {
+            if (x < 84 && manualBrightness() > 5)
+                return QuickAction::darker;
+            if (x >= 196 && manualBrightness() < 100)
+                return QuickAction::brighter;
+        }
+        return QuickAction::none;
+    }
     if (quick_.page == QuickAction::light)
         return x >= 0 && x < 280 && y >= 0 && y < 240 ? QuickAction::tools : QuickAction::none;
     if (quick_.page == QuickAction::lock)
@@ -555,7 +620,8 @@ Error Core::quickInput(InputEvent event) {
         return Error::ok;
     // A new down after a missing release must never inherit an old hold.
     const bool light = quick_.page == QuickAction::light;
-    if ((locked || light) && event.kind == InputKind::touch_down && navigationContact_) {
+    if ((locked || light || quick_.page == QuickAction::brightness) &&
+        event.kind == InputKind::touch_down && navigationContact_) {
         const bool same = navigationContact_->pointer == event.pointer;
         cancelQuickContact();
         if (!same)
@@ -620,6 +686,11 @@ Error Core::quickInput(InputEvent event) {
                     end - contact.at >= QuickHoldMs
                 ? QuickAction::tools
                 : QuickAction::none;
+        } else if (quick_.page == QuickAction::brightness) {
+            if (contact.y >= 212 && up >= 48 && up * 2 >= dx * 3)
+                action = QuickAction::home;
+            else if (event.x - contact.x >= 48 && dx * 2 >= std::abs(up) * 3)
+                action = QuickAction::close;
         } else if (!quick_.slider && quick_.page != QuickAction::light) {
             if (up >= 48 && up * 2 >= dx * 3)
                 action = QuickAction::close;
@@ -645,6 +716,11 @@ void Core::quickTick() {
         quick_.ready = true;
         quick_.releaseAt = UINT64_MAX;
         operationDirty_ = true;
+    }
+    if (quick_.page == QuickAction::brightness &&
+        quick_.automaticAvailable != autoBrightnessAvailable()) {
+        quick_.automaticAvailable = !quick_.automaticAvailable;
+        cancelQuickContact();
     }
     const auto action = quick_.pending == QuickAction::unlock ? QuickAction::tools : quick_.pending;
     quick_.pending = QuickAction::none;
@@ -688,6 +764,13 @@ void Core::quickTick() {
                 [](const ComponentInfo &component) {
                     return component.id == "main" && component.role == Role::settings;
                 });
+    } else if (action == QuickAction::home) {
+        closeQuick();
+        activateRole(Role::clock);
+    } else if (action == QuickAction::brighter || action == QuickAction::darker) {
+        const int level = int(manualBrightness()) + (action == QuickAction::brighter ? 5 : -5);
+        quick_.error =
+            systemSetting("brightness_manual", std::to_string(std::clamp(level, 5, 100)));
     } else if (action == QuickAction::close) {
         closeQuick();
     } else if (action == QuickAction::balanced || action == QuickAction::economy) {
@@ -702,9 +785,8 @@ void Core::quickTick() {
     } else if (action == QuickAction::level) {
         quick_.error = systemSetting("brightness_manual", std::to_string(quick_.level), true);
     } else if (action == QuickAction::automatic) {
-        const bool automatic =
-            settings_.contains("brightness_mode") && settings_.at("brightness_mode") == "automatic";
-        quick_.error = systemSetting("brightness_mode", automatic ? "manual" : "automatic");
+        quick_.error =
+            systemSetting("brightness_mode", brightnessAutomatic() ? "manual" : "automatic");
     } else if (action == QuickAction::sound) {
         const bool muted = settings_.contains("audio_muted") && settings_.at("audio_muted") == "1";
         // A failed acknowledgement leaves a durable policy. Retry it before toggling again.

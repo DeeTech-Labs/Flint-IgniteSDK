@@ -100,6 +100,18 @@ if(FLINT_PLATFORM_TESTS)
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_spark_interaction.py
         $<TARGET_FILE:spark_interaction_tests> ${CMAKE_CURRENT_BINARY_DIR}/spark-previews
         $<BOOL:${FLINT_ENABLE_LUA}>)
+    add_executable(settings_persistence_tests tests/settings_persistence.cpp)
+    target_link_libraries(settings_persistence_tests PRIVATE flint_platform)
+    set(_settings_cases count bytes interrupted)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_compile_definitions(settings_persistence_tests PRIVATE FLINT_WRAP_RENAME)
+        target_link_options(settings_persistence_tests PRIVATE "LINKER:--wrap=rename")
+        list(APPEND _settings_cases publish)
+    endif()
+    foreach(_case IN LISTS _settings_cases)
+        add_test(NAME settings_persistence_${_case} COMMAND settings_persistence_tests
+            "${FLINT_FACTORY_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/temp" ${_case})
+    endforeach()
     add_executable(sync_history_tests tests/sync_history.cpp)
     target_link_libraries(sync_history_tests PRIVATE flint_platform)
     add_test(NAME sync_history COMMAND sync_history_tests "${FLINT_FACTORY_DIR}"
@@ -119,6 +131,11 @@ if(FLINT_PLATFORM_TESTS)
     add_test(NAME watch_only COMMAND ${Python3_EXECUTABLE} -B
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_watch_only.py $<TARGET_FILE:watch_only_tests>
         $<BOOL:${FLINT_ENABLE_LUA}>)
+    foreach(_role IN ITEMS launcher settings)
+        add_test(NAME foreground_role_${_role} COMMAND ${Python3_EXECUTABLE} -B
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_watch_only.py $<TARGET_FILE:watch_only_tests>
+            $<BOOL:${FLINT_ENABLE_LUA}> --foreground-role ${_role})
+    endforeach()
     add_test(NAME safe_mode COMMAND ${Python3_EXECUTABLE} -B
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_watch_only.py $<TARGET_FILE:watch_only_tests>
         $<BOOL:${FLINT_ENABLE_LUA}> --safe-mode)

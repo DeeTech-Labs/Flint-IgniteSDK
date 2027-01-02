@@ -3,7 +3,8 @@
 using namespace clock_tests;
 
 int main(int argc, char **argv) {
-    CHECK(argc == 3 || (argc == 4 && std::string_view(argv[3]) == "--safe-mode"));
+    CHECK(argc == 3 || (argc == 4 && std::string_view(argv[3]) == "--safe-mode") ||
+        (argc == 5 && std::string_view(argv[3]) == "--foreground-role"));
     const fs::path root = argv[1];
     const auto store = root / "store";
     const auto blocked = store / "settings.bin.tmp";
@@ -65,6 +66,13 @@ int main(int argc, char **argv) {
         input(InputKind::touch_up, x, y);
         core->tick();
     };
+#ifdef FLINT_ENABLE_LUA
+    const auto back = [&] {
+        input(InputKind::touch_down, 30, 110);
+        input(InputKind::touch_up, 160, 110);
+        core->tick();
+    };
+#endif
     const auto panel = [&] {
         input(InputKind::touch_down, 130, 10);
         input(InputKind::touch_up, 130, 120);
@@ -87,6 +95,81 @@ int main(int argc, char **argv) {
     };
     boot();
     install("v1");
+    if (argc == 5) {
+        const std::string_view name(argv[4]);
+        CHECK(name == "launcher" || name == "settings");
+        const auto slot = name == "launcher" ? Role::launcher : Role::settings;
+        const auto key = "role" + std::to_string(unsigned(slot));
+        const auto target = name == "launcher" ? "test.roles/shell" : "test.roles/prefs";
+        const auto settingsFile = (store / "settings.bin").string();
+        CHECK(role(Role::clock, "test.roles/face") == Error::ok);
+        CHECK(core->launch("test.roles", "app") == Error::ok);
+        Writer grant;
+        grant.text("test.roles");
+        grant.text("ui.brightness");
+        grant.text("");
+        grant.n(1, 1);
+        CHECK(request(Method::permission_set, grant) == Error::ok);
+        now += 4000;
+        core->tick();
+        Writer package;
+        package.text("test.roles");
+        const auto permissions = [&] {
+            return core->handle({Method::permissions_get, 1, false, package.data}, session).payload;
+        };
+        const auto grants = permissions();
+        CHECK(Reader{grants}.n(2) == unsigned(Error::ok));
+        const auto before = settings();
+        const auto saved = readText(settingsFile, 8192);
+        const auto frame = screen();
+        CHECK(!saved.empty() && !before.contains(key) && frame.find("app") != std::string::npos);
+        const auto unchanged = [&] {
+            CHECK(readText(settingsFile, 8192) == saved && settings() == before);
+            CHECK(permissions() == grants);
+            CHECK(core->runtime().manifest().id == "test.roles");
+            CHECK(core->runtime().component().id == "app");
+            CHECK(screen() == frame);
+        };
+        const auto generation = core->runtime().consumerGeneration();
+        CHECK(role(slot, "test.missing/main") == Error::source_unavailable);
+        CHECK(core->runtime().consumerGeneration() == generation);
+        unchanged();
+        CHECK(fs::create_directory(blocked));
+        CHECK(role(slot, target) == Error::io_error);
+        unchanged();
+        CHECK(fs::remove(blocked));
+        CHECK(role(slot, "test.roles/broken") == Error::execution_limit);
+        unchanged();
+        CHECK(role(slot, target) == Error::ok);
+        CHECK(settings().at(key) == target && readText(settingsFile, 8192) != saved);
+        CHECK(core->runtime().manifest().id == "test.roles");
+        CHECK(core->runtime().component().id == (name == "launcher" ? "shell" : "prefs"));
+        const auto selected = screen();
+        CHECK(selected != frame);
+        boot();
+        CHECK(core->runtime().component().id == "face" && settings().at(key) == target);
+        CHECK(role(slot, "") == Error::ok && screen() == selected);
+        const auto assigned = readText(settingsFile, 8192);
+        CHECK(role(slot, "test.roles/broken") == Error::execution_limit);
+        CHECK(settings().at(key) == target && readText(settingsFile, 8192) == assigned);
+        CHECK(screen() == selected);
+
+        CHECK(profile("watch_only") == Error::ok);
+        for (bool safe : {false, true}) {
+            if (safe) {
+                CHECK(profile("balanced") == Error::ok);
+                platform.safe_mode = true;
+                boot();
+            }
+            const auto current = core->runtime().consumerGeneration();
+            const auto policy = settings();
+            const auto file = readText(settingsFile, 8192);
+            CHECK(role(slot, target) == Error::permission_denied);
+            CHECK(core->runtime().consumerGeneration() == current && settings() == policy);
+            CHECK(readText(settingsFile, 8192) == file);
+        }
+        return 0;
+    }
     CHECK(role(Role::launcher, "test.roles/shell") == Error::ok);
     CHECK(role(Role::settings, "test.roles/prefs") == Error::ok);
     CHECK(role(Role::clock, "test.roles/face") == Error::ok);
@@ -187,9 +270,31 @@ int main(int argc, char **argv) {
         core->tick();
         CHECK(screen().find("Balance") != std::string::npos);
 #ifdef FLINT_ENABLE_LUA
-        tap(205, 195);
-        CHECK(core->runtime().manifest().id == "system.settings");
-        tap(30, 25);
+        const auto safeSettings = [&](bool ru) {
+            const auto before = stored();
+            tap(205, 195);
+            CHECK(core->runtime().manifest().id == "system.settings");
+            CHECK(screen().find(ru ? "Экран" : "Display") != std::string::npos);
+            tap(120, ru ? 75 : 24);
+            CHECK(screen().find(ru ? "Формат" : "Screen timeout") != std::string::npos);
+            if (!ru) {
+                const auto display = screen();
+                CHECK(display.find("Unavailable") != std::string::npos);
+                tap(120, 40);
+                CHECK(screen() == display);
+                input(InputKind::touch_down, 120, 99);
+                input(InputKind::touch_move, 120, 71);
+                input(InputKind::touch_up, 120, 99);
+                core->tick();
+                CHECK(screen() == display);
+                CHECK(stored() == before);
+            }
+            back();
+            CHECK(screen().find(ru ? "Экран" : "Display") != std::string::npos);
+            back();
+            CHECK(stored() == before);
+        };
+        safeSettings(false);
 #else
         tap(30, 25);
 #endif
@@ -231,6 +336,13 @@ int main(int argc, char **argv) {
         input(InputKind::touch_up, 130, 120);
         core->tick();
         CHECK(screen().find("Баланс") != std::string::npos);
+#ifdef FLINT_ENABLE_LUA
+        safeSettings(true);
+        clock(true);
+        input(InputKind::touch_down, 130, 10);
+        input(InputKind::touch_up, 130, 120);
+        core->tick();
+#endif
         tap(74, 78);
         CHECK(settings().at("power_profile") == "balanced");
         tap(30, 25);
@@ -379,13 +491,13 @@ int main(int argc, char **argv) {
     CHECK(core->launch("system.settings", "main") == Error::ok);
     CHECK(profile("watch_only") == Error::ok);
     CHECK(core->runtime().manifest().id == "system.settings");
-    tap(28, 30);
+    back();
     CHECK(core->runtime().manifest().id == "system.clock");
     CHECK(role(Role::settings, "") == Error::ok);
     CHECK(core->runtime().manifest().id == "system.settings");
     CHECK(profile("night") == Error::ok);
     CHECK(core->runtime().manifest().id == "system.settings");
-    tap(28, 30);
+    back();
     CHECK(core->runtime().manifest().id == "test.roles");
 #endif
     CHECK(role(Role::locale, "system.locale-ru/ru") == Error::ok);

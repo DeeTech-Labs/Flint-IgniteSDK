@@ -47,6 +47,17 @@ with tempfile.TemporaryDirectory(dir=ROOT / "temp") as store, \
     shutil.copytree(FACTORY_DIR, factory)
     (root / "face.lua").write_text(FACE, encoding="utf-8")
     (factory / "face.ignit").write_bytes(compile_project(project, root))
+    mute = {
+        "id": "test.mute", "name": "Mute", "publisher": "tests", "version": 1,
+        "components": [{
+            "id": "main", "type": "watchface", "capabilities": 1,
+            "ui": [{"kind": "rect", "w": 280, "h": 240},
+                   {"kind": "text", "text": "${settings:audio_muted}"}],
+            "budget": {"internal": 16384, "external": 0, "instructions": 4096},
+            "permissions": ["ui.render", "system.settings.read"],
+        }],
+    }
+    (factory / "mute.ignit").write_bytes(compile_project(mute, root))
     subprocess.run([sys.argv[1], store, factory, output], check=True, timeout=25)
 
     with alternate(factory, output) as (other, copy, frames):
@@ -106,3 +117,22 @@ check_ink(output, "light-pressed", (12, 56, 136, 216), "text", "pressed")
 check_ink(output, "lock-pressed", (144, 56, 268, 216), "text", "pressed")
 check_ink(output, "holding", (24, 148, 256, 216), "text", "pressed")
 check_ink(output, "release", (24, 148, 256, 216), "background", "accent")
+
+if sys.argv[3] == "1":
+    for language in ("ru", "en"):
+        prefix = f"brightness-{language}-"
+        with Image.open(ROOT / "docs" / language / "brightness.png") as expected, \
+                Image.open(output / (prefix + "limit.ppm")) as actual:
+            assert actual.size == expected.size == (280, 240)
+            assert actual.tobytes() == expected.convert("RGB").tobytes()
+        for folder in (output, output / "probe"):
+            with Image.open(folder / (prefix + "limit.ppm")) as idle, \
+                    Image.open(folder / (prefix + "pressed.ppm")) as pressed:
+                assert ImageChops.difference(idle, pressed).getbbox() == (201, 172, 261, 220)
+        check_ink(output, prefix + "limit", (24, 13, 256, 34), "text", "background")
+        for hint in ("limit", "waiting", "fallback"):
+            check_ink(output, prefix + hint, (24, 37, 256, 58), "muted", "background")
+        check_ink(output, prefix + "limit", (84, 184, 196, 205), "accent", "surface")
+        check_ink(output, prefix + "pressed", (201, 172, 261, 220), "accent", "pressed")
+        check_ink(output, prefix + "automatic", (19, 172, 79, 220), "muted", "background")
+        check_ink(output, prefix + "no-als", (28, 85, 190, 106), "muted", "surface")

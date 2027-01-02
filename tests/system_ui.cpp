@@ -226,9 +226,9 @@ static int checkMenu(Core &core, uint64_t &now, const std::filesystem::path &exa
     return 0;
 }
 
-// Exercise the package text compiler and event handlers with 1 KiB less VM
-// memory than the normal Spark ceiling. Core renders the same package below.
-static int settingsBudget(Core &core, std::string_view language, bool formats) {
+// Check both reduced heaps: the compiler and GC can reach different high-water
+// marks at different limits. Use the packaged source, including the UI prelude.
+static int settingsBudget(Core &core, std::string_view language, bool formats, unsigned kib) {
     Installed installed;
     File file;
     Package package;
@@ -261,8 +261,10 @@ static int settingsBudget(Core &core, std::string_view language, bool formats) {
                 return out.assign(state.language == "ru" ? "Вкл" : "On");
             if (key == "off")
                 return out.assign(state.language == "ru" ? "Выкл" : "Off");
-            if (key == "motion")
-                return out.assign(state.language == "ru" ? "Без анимаций" : "Reduce motion");
+            if (key == "language")
+                return out.assign(state.language == "ru" ? "Язык" : "Language");
+            if (key == "locale_label")
+                return out.assign(state.language == "ru" ? "Русский" : "English");
             if (key == "bluetooth")
                 return out.assign("Bluetooth");
             return Error::source_unavailable;
@@ -281,7 +283,8 @@ static int settingsBudget(Core &core, std::string_view language, bool formats) {
                 out.number = key == "ble_available" ? 1 : 180;
                 return Error::ok;
             }
-            if (key == "ble_enabled" || key == "reduce_motion" || key == "show_seconds")
+            if (key == "ble_enabled" || key == "reduce_motion" || key == "show_seconds" ||
+                key == "brightness_supported")
                 return out.assign("1");
             return Error::source_unavailable;
         }
@@ -299,44 +302,87 @@ static int settingsBudget(Core &core, std::string_view language, bool formats) {
     CHECK(FlintRender::decode(ui.data(), ui.size(), scene));
     LuaApp app;
     const auto error = app.load({reinterpret_cast<const char *>(source.data()), source.size()},
-        31 * 1024, component.budget.instructions, scene, host);
+        kib * 1024, component.budget.instructions, scene, host);
     if (error != Error::ok)
-        std::cerr << "Settings " << language << " load: " << app.diagnostic().message.data()
-                  << " peak " << app.diagnostic().peak << '\n';
+        std::cerr << "Settings " << language << " " << kib
+                  << " KiB load: " << app.diagnostic().message.data() << " peak "
+                  << app.diagnostic().peak << '\n';
     CHECK(error == Error::ok);
+    const auto cold = app.peak();
     uint64_t now = 1000;
-    const auto tap = [&](int16_t x, int16_t y) {
+    const auto tap = [&](int16_t x, int16_t y, int16_t dx = 0) {
         InputEvent touch{};
         touch.x = x;
         touch.y = y;
-        return app.event("touch_down", 0, &touch) == Error::ok &&
-            app.event("touch_up", 0, &touch) == Error::ok && app.tick(++now) == Error::ok;
+        if (app.event("touch_down", 0, &touch) != Error::ok)
+            return false;
+        touch.x += dx;
+        return app.event("touch_up", 0, &touch) == Error::ok && app.tick(++now) == Error::ok;
     };
     if (formats) {
-        CHECK(tap(220, 26));
+        CHECK(tap(120, 75));
         const std::string_view keys[]{"hour_format", "date_format", "week_start"};
         for (int step = 0; step < 300; ++step) {
             const int row = step % 3;
             state.action.clear();
             CHECK(tap(120, 78 + 49 * row) && state.action == keys[row]);
         }
-        std::cout << "Settings formats " << language << " peak " << app.peak() << '\n';
+        // Exercise all sections in one VM, including navigation after a language change.
+        for (int step = 0; step < 100; ++step) {
+            CHECK(tap(60, 90, 100));
+            state.language = step % 2 ? "ru" : "en";
+            CHECK(app.event("preferences_changed", 0) == Error::ok);
+            CHECK(tap(120, 30));
+            CHECK(tap(120, 45) && state.action == "brightness");
+            CHECK(tap(120, 99) && state.action == "screen_timeout");
+            CHECK(tap(120, 148) && state.action == "seconds");
+            CHECK(tap(120, 190) && state.action == "motion");
+            CHECK(tap(60, 90, 100) && tap(120, 120));
+            CHECK(tap(120, 120) && state.profile == "economy");
+            CHECK(tap(60, 90, 100) && tap(120, 75));
+            CHECK(tap(230, 31) && state.action == "offset_up");
+        }
+        std::cout << "Settings formats " << language << " " << kib << " KiB cold " << cold
+                  << " peak " << app.peak() << '\n';
         return 0;
     }
-    CHECK(tap(112, 26));
+    CHECK(tap(112, 120));
+    // A live translation and selection change during a drag must repaint the
+    // active row without rearming a contact that has left its original target.
+    InputEvent finger{};
+    finger.x = 14;
+    finger.y = 120;
+    CHECK(app.event("touch_down", 0, &finger) == Error::ok);
+    finger.x = 13;
+    CHECK(app.event("touch_move", 0, &finger) == Error::ok);
+    state.language = language == "ru" ? "en" : "ru";
+    state.profile = "night";
+    CHECK(app.event("preferences_changed", 0) == Error::ok);
+    finger.x = 14;
+    CHECK(app.event("touch_up", 0, &finger) == Error::ok && app.tick(++now) == Error::ok);
+    CHECK(state.profile == "night" && app.nextWake() == UINT64_MAX);
+    const auto translated = app.values();
+    CHECK(std::any_of(translated.begin(), translated.end(), [&](const auto &entry) {
+        return std::string_view(entry.key) == "r5" &&
+            std::string_view(entry.text.data(), entry.length) ==
+            (state.language == "ru" ? "→ Ночной" : "→ Night");
+    }));
+    state.language = language;
+    CHECK(app.event("preferences_changed", 0) == Error::ok);
     constexpr std::string_view profiles[]{
         "balanced", "performance", "economy", "watch_only", "night"};
     for (int step = 0; step < 500; ++step) {
         const int row = (step * 3 + 4) % 5;
-        CHECK(tap(120, 72 + 35 * row) && state.profile == profiles[row]);
+        CHECK(tap(120, 30 + 45 * row) && state.profile == profiles[row]);
         const auto values = app.values();
-        const auto key = "row" + std::to_string(row + 1);
+        const auto key = "r" + std::to_string(row + 1);
         CHECK(std::any_of(values.begin(), values.end(), [&](const auto &entry) {
             return entry.key == key &&
                 std::string_view(entry.text.data(), entry.length).starts_with("→ ");
         }));
     }
-    std::cout << "Settings " << language << " peak " << app.peak() << '\n';
+    std::cout << "Settings " << language << " " << kib << " KiB cold " << cold << " peak "
+              << app.peak() << '\n';
     return 0;
 }
 
@@ -396,8 +442,9 @@ int main(int argc, char **argv) {
         return checkMenu(core, now, fixtures, output.parent_path(), 120, 120);
     for (const auto locale : {"en", "ru"}) {
         if (fixture == "system-ui-previews")
-            for (const bool formats : {false, true})
-                CHECK(settingsBudget(core, locale, formats) == 0);
+            for (const unsigned kib : {30u, 31u})
+                for (const bool formats : {false, true})
+                    CHECK(settingsBudget(core, locale, formats, kib) == 0);
         Writer selection;
         selection.n(unsigned(Role::locale), 1);
         selection.text(std::string(locale) == "ru" ? "system.locale-ru/ru" : "system.locale/en");
@@ -406,7 +453,7 @@ int main(int argc, char **argv) {
             CHECK(core.launch("system.settings", "main") == Error::ok);
             core.tick();
             for (auto kind : {InputKind::touch_down, InputKind::touch_up}) {
-                CHECK(core.postInput({kind, 0, core.runtime().generation(), 220, 26}) == Error::ok);
+                CHECK(core.postInput({kind, 0, core.runtime().generation(), 120, 75}) == Error::ok);
                 core.tick();
             }
             FlintRender::Scene empty;
@@ -485,7 +532,8 @@ int main(int argc, char **argv) {
             for (int first : {0, lastStock}) {
                 if (first)
                     CHECK(shiftRow(-first * pitch) == 0);
-                CHECK(menuFrame(core, totalRows, first, path(first ? "sections-last" : "sections")) == 0);
+                CHECK(menuFrame(
+                          core, totalRows, first, path(first ? "sections-last" : "sections")) == 0);
                 if (found)
                     continue;
                 FlintRender::Scene list;
@@ -588,7 +636,20 @@ int main(int argc, char **argv) {
                     const auto &op = scene.ops[i];
                     if (op.kind != FlintRender::Text || !op.length)
                         continue;
-                    const auto bounds = FlintRender::bounds(scene, op);
+                    auto bounds = FlintRender::bounds(scene, op);
+                    // Shared Settings columns move between views. Check their actual
+                    // aligned text extent and reject any ellipsis on stock labels.
+                    if (std::string_view(app) == "settings" && (op.extra & FlintRender::TextBox)) {
+                        const int width =
+                            FlintRender::textWidth(op.font, scene.data + op.offset, op.length);
+                        if (width > op.w)
+                            return false;
+                        if (op.extra & FlintRender::TextCentered)
+                            bounds.x += (op.w - width) / 2;
+                        bounds.w = width;
+                        if (bounds.x < 20 || bounds.x + width > 260)
+                            return false;
+                    }
                     const bool scroller = std::string_view(app) == "launcher";
                     if (bounds.x < 8 || bounds.x + bounds.w > 272 ||
                         (!scroller && (bounds.y < 8 || bounds.y + bounds.h > 238))) {
@@ -605,8 +666,10 @@ int main(int argc, char **argv) {
                     const std::string_view content(
                         reinterpret_cast<const char *>(scene.data), scene.used);
                     const bool russian = std::string_view(locale) == "ru";
-                    const auto expected =
-                        suffix.empty() ? (russian ? "15 с" : "15 s") : (russian ? "60 с" : "60 s");
+                    const auto expected = suffix.empty() ? (russian ? "Экран" : "Display")
+                        : suffix == "-timeout"           ? (russian ? "60 с" : "60 s")
+                        : suffix.starts_with("-display") ? (russian ? "15 с" : "15 s")
+                                                         : "UTC";
                     if ((suffix.starts_with("-west") &&
                             content.find("-12:00") == std::string_view::npos) ||
                         (suffix.starts_with("-east") &&
@@ -631,21 +694,25 @@ int main(int argc, char **argv) {
             };
             CHECK(render(""));
             if (std::string_view(app) == "settings") {
+                const auto contact = [&](InputKind kind, int16_t x, int16_t y) {
+                    now += 24;
+                    if (core.postInput({kind, 0, core.runtime().generation(), x, y, 0, now}) !=
+                        Error::ok)
+                        return false;
+                    core.tick();
+                    now += 16;
+                    core.tick();
+                    return core.lastLogicError() == Error::ok;
+                };
+                const auto tap = [&](int16_t x, int16_t y) {
+                    return contact(InputKind::touch_down, x, y) &&
+                        contact(InputKind::touch_up, x, y);
+                };
+                const auto back = [&] {
+                    return contact(InputKind::touch_down, 40, 120) &&
+                        contact(InputKind::touch_up, 168, 120);
+                };
                 if (spark) {
-                    const auto contact = [&](InputKind kind, int16_t x, int16_t y) {
-                        now += 24;
-                        if (core.postInput({kind, 0, core.runtime().generation(), x, y, 0, now}) !=
-                            Error::ok)
-                            return false;
-                        core.tick();
-                        now += 16;
-                        core.tick();
-                        return core.lastLogicError() == Error::ok;
-                    };
-                    const auto tap = [&](int16_t x, int16_t y) {
-                        return contact(InputKind::touch_down, x, y) &&
-                            contact(InputKind::touch_up, x, y);
-                    };
                     // The same factory Settings page remains available in Watch only.
                     Writer power;
                     power.text("power_profile");
@@ -656,7 +723,8 @@ int main(int argc, char **argv) {
                     offset.text("utc_offset");
                     offset.text("180");
                     CHECK(request(Method::settings_set, offset) == Error::ok);
-                    CHECK(tap(220, 26));
+                    CHECK(tap(120, 30) && render("-display-limited") && back());
+                    CHECK(tap(120, 75));
                     const bool ru = std::string_view(locale) == "ru";
                     const auto checkFormats = [&](const char *hour, const char *date, bool monday,
                                                   const char *name) {
@@ -670,8 +738,8 @@ int main(int argc, char **argv) {
                                                                  : "2026-11-04";
                         CHECK(content.find(std::string(ru ? "Синхр.  " : "Last sync  ") + sync) !=
                             content.npos);
-                        CHECK(content.find(std::string(hour) +
-                                  (ru ? "-часовой формат" : "-hour clock")) != content.npos &&
+                        CHECK(
+                            content.find(std::string(hour) + (ru ? " ч" : " h")) != content.npos &&
                             content.find(date) != content.npos);
                         CHECK(content.find(ru ? (monday ? "понедельника" : "воскресенья")
                                               : (monday ? "Monday" : "Sunday")) != content.npos);
@@ -686,7 +754,7 @@ int main(int argc, char **argv) {
                                  : std::filesystem::path{}));
                         return 0;
                     };
-                    CHECK(tap(135, 214) && tap(135, 100) && tap(135, 198));
+                    CHECK(tap(135, 214) && tap(135, 103) && tap(135, 153));
                     CHECK(checkFormats("24", "31.12.2026", true, "default") == 0);
                     CHECK(contact(InputKind::touch_down, 100, 132));
                     CHECK(checkFormats("24", "31.12.2026", true, "pressed") == 0);
@@ -696,7 +764,7 @@ int main(int argc, char **argv) {
                     CHECK(checkFormats("24", "31.12.2026", true, nullptr) == 0);
                     CHECK(tap(100, 80) && tap(100, 134) && tap(100, 188));
                     CHECK(checkFormats("12", "12/31/2026", false, "us") == 0);
-                    CHECK(tap(32, 26) && render("") && tap(220, 26));
+                    CHECK(back() && render("") && tap(120, 75));
                     CHECK(checkFormats("12", "12/31/2026", false, nullptr) == 0);
                     CHECK(tap(100, 134));
                     CHECK(checkFormats("12", "2026-12-31", false, "iso") == 0);
@@ -714,8 +782,8 @@ int main(int argc, char **argv) {
                     }
                     CHECK(tap(100, 80) && tap(100, 134) && tap(100, 188));
                     CHECK(checkFormats("24", "31.12.2026", true, nullptr) == 0);
-                    CHECK(tap(32, 26) && render(""));
-                    CHECK(tap(112, 26));
+                    CHECK(back() && render(""));
+                    CHECK(tap(112, 120));
                     const std::string_view names[] = {ru ? "Сбалансированный" : "Balanced",
                         ru ? "Производительный" : "Performance", ru ? "Экономичный" : "Economy",
                         ru ? "Только часы" : "Watch only", ru ? "Ночной" : "Night"};
@@ -732,7 +800,7 @@ int main(int argc, char **argv) {
                             CHECK(core.tick());
                             CHECK(core.runtime().nextWake() == UINT64_MAX);
                         } else {
-                            CHECK(tap(120, 72 + row * 35));
+                            CHECK(tap(120, 30 + row * 45));
                         }
                         CHECK(core.runtime().generation() == page);
                         FlintRender::Scene scene;
@@ -740,7 +808,7 @@ int main(int argc, char **argv) {
                         unsigned labels = 0;
                         for (unsigned i = 0; i < scene.count; ++i) {
                             const auto &op = scene.ops[i];
-                            if (op.kind != FlintRender::Text || op.x != 26)
+                            if (op.kind != FlintRender::Text || op.x != 28)
                                 continue;
                             const std::string_view word(
                                 reinterpret_cast<const char *>(scene.data + op.offset), op.length);
@@ -764,15 +832,16 @@ int main(int argc, char **argv) {
                     CHECK(core.scene(held) == Error::ok);
                     CHECK(preview(core, held, output / (std::string(locale) + "-power-down.ppm")));
                     CHECK(contact(InputKind::touch_cancel, 120, 200));
-                    CHECK(contact(InputKind::touch_down, 140, 160) &&
-                        contact(InputKind::touch_up, 140, 162));
-                    CHECK(tap(32, 26) && render(""));
-                    CHECK(tap(112, 26));
+                    CHECK(contact(InputKind::touch_down, 140, 186) &&
+                        contact(InputKind::touch_up, 140, 189));
+                    CHECK(back() && render(""));
+                    CHECK(tap(112, 120));
                     CHECK(core.scene(held) == Error::ok);
                     CHECK(
                         preview(core, held, output / (std::string(locale) + "-power-reopen.ppm")));
-                    CHECK(tap(32, 26) && render(""));
+                    CHECK(back() && render(""));
                 }
+                CHECK(tap(120, 30) && render("-display"));
                 // A Companion write updates the open scene without reopening Settings.
                 Writer timeout;
                 timeout.text("screen_timeout_s");
@@ -790,12 +859,13 @@ int main(int argc, char **argv) {
                     if (offset == 180)
                         break;
                     CHECK(core.launch("system.settings", "main") == Error::ok);
+                    CHECK(tap(120, 75));
                     const std::string suffix = offset < 0 ? "-west" : "-east";
                     CHECK(render(suffix));
                     const int16_t x = offset < 0 ? 178 : 228;
                     for (auto kind : {InputKind::touch_down, InputKind::touch_up}) {
                         now += 24;
-                        CHECK(core.postInput({kind, 0, core.runtime().generation(), x, 107, 0,
+                        CHECK(core.postInput({kind, 0, core.runtime().generation(), x, 31, 0,
                                   now}) == Error::ok);
                         core.tick();
                         CHECK(core.lastLogicError() == Error::ok);

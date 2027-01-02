@@ -360,6 +360,18 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
             return Error::permission_denied;
         return calendarCall(read, request.substr(9), reply);
     }
+    if ((read && key == "brightness_supported") ||
+        (service == AppService::system_action && value == "brightness")) {
+        if (&host != &foregroundBinding_ || manifest.id != "system.settings" ||
+            runtime_.component().id != "main" || runtime_.component().role != Role::settings ||
+            !caller(host).system)
+            return Error::permission_denied;
+        const bool available = platform_.system_ui && platform_.brightness_apply;
+        if (read)
+            return reply.assign(available ? "1" : "0");
+        if (!available || !caller(host).active || presentation_ || install_ || ringing_)
+            return Error::invalid_state;
+    }
     const bool timer = request.starts_with("timer.");
     if ((read || service == AppService::system_action) &&
         (timer || request.starts_with("alarm."))) {
@@ -498,7 +510,7 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
                     return Error::invalid_argument;
             } else if (value != "ble_toggle" && value != "offset_up" && value != "offset_down" &&
                 value != "language" && value != "motion" && value != "seconds" &&
-                value != "screen_timeout" && !timePreference(value))
+                value != "screen_timeout" && value != "brightness" && !timePreference(value))
                 return Error::invalid_argument;
         } else if (key == "role") {
             if (value != "clock" && value != "launcher" && value != "settings")
@@ -756,7 +768,7 @@ bool Core::clockShowsSeconds() const {
     return it != settings_.end() && it->second == "1";
 }
 uint64_t Core::clockRedrawDeadline(uint64_t at, DisplayState display) const {
-    if (!epoch_ || at < base_)
+    if (!epoch_ || at < base_ || brightnessEditorVisible())
         return UINT64_MAX;
     if (display == DisplayState::off && !presentation_ && !chooser_ && !edge_ &&
         !navigationContact_ && !quick_.owner && runtime_.state() == State::active &&
@@ -775,8 +787,8 @@ uint64_t Core::nextWake(DisplayState display) const {
         return at;
     auto next = std::min({clockRedrawDeadline(at, display), clockHoldDeadline(),
         runtime_.nextWake(), sensors_.nextWake(foregroundBinding_.key), backgroundNextWake(),
-        systemNext_, alarmNext_, timer_.deadline, nextEpochSave_, startupUntil_, operationUntil_,
-        quick_.releaseAt});
+        systemNext_, brightnessNext_, alarmNext_, timer_.deadline, nextEpochSave_, startupUntil_,
+        operationUntil_, quick_.releaseAt});
     // While the OS needs a visible frame, keep a rate-limited restore deadline.
     // A sleeping panel gets one scheduled retry, then waits for an independent wake.
     if (display == DisplayState::active && lightState_ == LightState::waiting &&
@@ -797,6 +809,8 @@ uint64_t Core::nextWake(DisplayState display) const {
     return next;
 }
 void Core::publishProvider(Values &target, Values &&candidate) {
+    if (quick_.page == QuickAction::brightness)
+        cancelQuickContact();
     if (&target == &locale_) {
         const auto language = [](const Values &values) -> std::optional<std::string_view> {
             const auto it = values.find("language_code");
@@ -1212,7 +1226,7 @@ Error Core::begin() {
 uint64_t Core::now() const {
     return epoch_ ? epoch_ + (platform_.monotonic() - base_) / 1000 : 0;
 }
-Error Core::checkClockFrame() {
+Error Core::checkForegroundFrame() {
     std::unique_ptr<FlintRender::Scene> frame(new (std::nothrow) FlintRender::Scene);
     return frame ? runtime_.render(bindings(), *frame) : Error::resource_exhausted;
 }
@@ -1248,7 +1262,7 @@ Error Core::recoverRoles() {
             break;
     }
     if (result == Error::ok)
-        result = checkClockFrame();
+        result = checkForegroundFrame();
     if (result == Error::ok)
         result = write.publish();
     if (result != Error::ok) {
@@ -1267,14 +1281,14 @@ Error Core::recoverRoles() {
     }
     return result;
 }
-Error Core::selectClock(std::string_view selection) {
-    // The caller can be an app or a different face from the saved clock. Keep only
-    // its identity and reuse the foreground runtime for both launch and recovery.
+Error Core::selectForegroundRole(Role role, std::string_view selection) {
+    // The caller can differ from the saved role. Keep only its identity and
+    // reuse the foreground runtime for both launch and recovery.
     const auto owner = runtime_.consumerGeneration();
     const bool splash = startupGeneration_ && startupGeneration_ == runtime_.generation();
     const auto previous = runtime_.manifest().id;
     const auto component = runtime_.component().id;
-    const auto result = activateRole(Role::clock, selection);
+    const auto result = activateRole(role, selection);
     if (result == Error::ok || runtime_.consumerGeneration() == owner)
         return result;
     restoreForeground(previous, component, splash);
@@ -1377,8 +1391,8 @@ Error Core::activateRole(Role role, std::string_view selection) {
                     result = runtime_.launchInstalled(installed, component.id, platform_.memory,
                         platform_.capabilities, launcherStart(installed));
                 }
-                if (result == Error::ok && role == Role::clock && !selection.empty())
-                    result = checkClockFrame();
+                if (result == Error::ok && !providerValues && !selection.empty())
+                    result = checkForegroundFrame();
                 if (result == Error::ok) {
                     if (!selection.empty()) {
                         const auto previous = settings_;
@@ -1766,7 +1780,9 @@ bool Core::tick() {
     const auto time = now() / (clockShowsSeconds() ? 1 : 60);
     if (time != renderedTime_) {
         renderedTime_ = time;
-        events_.post({1, time, runtime_.generation()});
+        // The editor has no clock binding. Closing it already requests a fresh frame.
+        if (!brightnessEditorVisible())
+            events_.post({1, time, runtime_.generation()});
     }
     if (companion_.valid &&
         (companion_.consumerGeneration != runtime_.consumerGeneration() ||
@@ -1888,6 +1904,17 @@ void Core::fillBindings(Values &values, const Runtime &source, uint64_t epoch, b
     if (declares("system.settings.read")) {
         if (source.component().role == Role::settings)
             values.emplace("settings:last_sync_date", lastSyncDate());
+        if (source.manifest().id == "system.settings" && source.component().id == "main" &&
+            source.component().role == Role::settings) {
+            const bool ru =
+                locale_.contains("language_code") && locale_.at("language_code") == "ru";
+            const bool enabled = platform_.system_ui && platform_.brightness_apply;
+            values.emplace("settings:brightness_now", enabled ? brightnessNow() + "  →" : "—");
+            values.emplace("settings:brightness_hint",
+                enabled  ? brightnessHint(ru)
+                    : ru ? "Недоступно"
+                         : "Unavailable");
+        }
         for (const auto &preference : TimePreferences)
             if (!settings_.contains(preference.key))
                 values.emplace(
@@ -2756,8 +2783,10 @@ Frame Core::handle(const Frame &request, Session &session) {
                 fail(Error::invalid_argument);
                 break;
             }
-            error = role == Role::clock && !selection.empty() ? selectClock(selection)
-                                                              : activateRole(role, selection);
+            const bool foreground =
+                role == Role::clock || role == Role::launcher || role == Role::settings;
+            error = foreground && !selection.empty() ? selectForegroundRole(role, selection)
+                                                     : activateRole(role, selection);
             break;
         }
         case Method::settings_get: {

@@ -4,6 +4,7 @@
 #include <flint/sensor_simulation.h>
 #include <fstream>
 #include <iostream>
+#include <memory>
 
 using namespace flint;
 namespace fs = std::filesystem;
@@ -27,6 +28,340 @@ static std::string bytes(const fs::path &path) {
     std::ifstream input(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
 }
+static void panelSleep(const fs::path &root, const char *factory) {
+    uint64_t now = 1000;
+    sensors::Simulation backend;
+    sensors::Source light;
+    light.id = 2;
+    light.channels = sensors::bit(sensors::Channel::ambient_light);
+    CHECK(backend.add(light) == Error::ok);
+    Platform platform;
+    platform.monotonic = [&] { return now; };
+    struct Gate final : sensors::Backend {
+        sensors::Simulation &source;
+        bool frozen{};
+        explicit Gate(sensors::Simulation &backend) : source(backend) {}
+        size_t catalog(std::span<sensors::Source> out) override {
+            return source.catalog(out);
+        }
+        void demand(std::span<const sensors::Demand> requests) override {
+            source.demand(requests);
+        }
+        size_t poll(uint64_t at, std::span<sensors::Sample> out) override {
+            return frozen ? 0 : source.poll(at, out);
+        }
+        uint64_t nextWake() const override {
+            return frozen ? UINT64_MAX : source.nextWake();
+        }
+    } gate(backend);
+    platform.sensors = &gate;
+    platform.rtc_read = [](uint64_t &) { return Error::source_unavailable; };
+    platform.rtc_set = [](uint64_t, uint64_t &token) {
+        token = 1;
+        return Error::ok;
+    };
+    platform.rtc_result = [](uint64_t, bool &complete) {
+        complete = false;
+        return Error::ok;
+    };
+    unsigned level = 0, writes = 0;
+    platform.brightness_apply = [&](unsigned value) {
+        level = value;
+        ++writes;
+        return Error::ok;
+    };
+    Core core((root / "panel").string(), factory, platform);
+    CHECK(core.begin() == Error::ok);
+    Session owner{true, true, 1};
+    const auto request = [&](Method method, Writer &data) {
+        const auto reply = core.handle({method, 1, false, data.data}, owner);
+        CHECK(Reader{reply.payload}.n(2) == unsigned(Error::ok));
+    };
+    const auto set = [&](const char *key, const char *value) {
+        Writer data;
+        data.text(key);
+        data.text(value);
+        request(Method::settings_set, data);
+        core.tick();
+    };
+    set("brightness_mode", "automatic");
+    for (unsigned i = 0; i < 22; ++i) {
+        now += 1000;
+        core.tick();
+    }
+    CHECK(level == 10 && backend.nextWake() == now + 1000);
+    const auto samples = backend.sampleCount();
+    const auto applied = writes;
+    core.notifyDisplayOff();
+    const auto end = now + 3600000;
+    unsigned wakes = 0;
+    while (core.nextWake(DisplayState::off) <= end) {
+        const auto next = core.nextWake(DisplayState::off);
+        CHECK(next > now && ++wakes <= 3600);
+        now = next;
+        core.tick();
+    }
+    std::cout << "ALS off for one hour: " << wakes << " wakes, "
+              << backend.sampleCount() - samples << " samples\n";
+    CHECK(wakes == 0 && backend.sampleCount() == samples && writes == applied);
+    CHECK(backend.nextWake() == UINT64_MAX);
+    now = end;
+    core.tick();
+    CHECK(level == 10 && backend.nextWake() == UINT64_MAX);
+    // A separate diagnostic lease still owns ALS. Its bright cached sample must
+    // not raise the first post-wake frame, even at the same monotonic timestamp.
+    CHECK(backend.setValue(2, sensors::Channel::ambient_light, {1000, 0, 0}) == Error::ok);
+    Writer start;
+    start.n(1, 1);
+    start.n(2, 2);
+    start.n(light.channels, 1);
+    start.n(200);
+    start.n(5000);
+    request(Method::sensor_diagnostic, start);
+    core.tick();
+    CHECK(backend.sampleCount() == samples + 1 && backend.nextWake() == now + 200);
+    core.notifyDisplayOff();
+    now += 200;
+    core.tick();
+    CHECK(level == 10 && backend.sampleCount() == samples + 2);
+    core.notifyDisplayWake();
+    core.notifyDisplayWake();
+    CHECK(level == 10 && writes == applied);
+    core.tick();
+    CHECK(level == 10 && backend.nextWake() == now + 200);
+    now += 200;
+    core.tick();
+    core.tick();
+    CHECK(level == 15);
+    Writer stop;
+    stop.n(0, 1);
+    request(Method::sensor_diagnostic, stop);
+    core.tick();
+    CHECK(backend.nextWake() != UINT64_MAX);
+    Writer utc;
+    utc.n(1800000000, 8);
+    request(Method::time_set, utc);
+    core.tick();
+    core.notifyDisplayOff();
+    CHECK(backend.nextWake() == UINT64_MAX);
+    CHECK(core.nextWake(DisplayState::off) == now + 50);
+    set("power_profile", "night");
+    CHECK(level == 10 && backend.nextWake() == UINT64_MAX);
+    set("brightness_mode", "manual");
+    set("brightness_manual", "70");
+    set("power_profile", "balanced");
+    now += 1000;
+    core.tick();
+    CHECK(level == 70 && backend.nextWake() == UINT64_MAX);
+    core.notifyDisplayWake();
+    CHECK(level == 70 && backend.nextWake() == UINT64_MAX);
+
+    now += light.staleAfterMs;
+    set("brightness_fallback", "35");
+    CHECK(backend.setValue(2, sensors::Channel::ambient_light, {}) == Error::ok);
+    set("brightness_mode", "automatic");
+    const auto advance = [&](unsigned ms) {
+        now += ms;
+        core.tick();
+        core.tick();
+    };
+    for (bool frozen : {false, true}) {
+        for (unsigned i = 0; i < 14; ++i)
+            advance(1000);
+        CHECK(level == 10);
+        core.notifyDisplayOff();
+        gate.frozen = frozen;
+        backend.available(2, frozen);
+        for (unsigned i = 0; i < 3; ++i) {
+            core.notifyDisplayWake();
+            advance(10);
+            CHECK(level == 10);
+            core.notifyDisplayOff();
+            CHECK(core.nextWake(DisplayState::off) == UINT64_MAX);
+        }
+        core.notifyDisplayWake();
+        const auto wake = now;
+        CHECK(core.nextWake() <= wake + 1000);
+        advance(999);
+        CHECK(level == 10 && core.nextWake() == wake + 1000);
+        core.notifyDisplayWake(); // A duplicate notification cannot extend the grace period.
+        advance(1);
+        std::cout << (frozen ? "Frozen" : "Failed") << " ALS after one second: " << level << "%\n";
+        CHECK(level == 15);
+        for (unsigned expected : {20, 25, 30, 35, 35}) {
+            advance(1000);
+            CHECK(level == expected);
+        }
+        gate.frozen = false;
+        backend.available(2, true);
+        advance(1000);
+        CHECK(level == 30);
+    }
+
+    // The cached dark sample is still within its 5 s lifetime. Switching modes
+    // must neither accept it after wake nor restart the 1 s grace period.
+    set("brightness_manual", "30");
+    core.notifyDisplayOff();
+    gate.frozen = true;
+    const auto count = backend.sampleCount();
+    const auto wake = now;
+    core.notifyDisplayWake();
+    advance(250);
+    set("brightness_mode", "manual");
+    CHECK(level == 30 && backend.nextWake() == UINT64_MAX);
+    advance(500);
+    set("brightness_mode", "automatic");
+    advance(249);
+    CHECK(level == 30);
+    const auto deadline = core.nextWake();
+    advance(1);
+    std::cout << "Frozen ALS after mode switch at +1 s: " << level << "%\n";
+    CHECK(level == 35); // Fallback, not a step toward the cached 10%.
+    CHECK(deadline == wake + 1000);
+
+    // Manual output still works after the deadline. Back in automatic mode
+    // only a fresh reading can move the level toward the dark target.
+    set("brightness_manual", "20");
+    set("brightness_mode", "manual");
+    advance(1000);
+    CHECK(level == 20 && backend.nextWake() == UINT64_MAX);
+    set("brightness_mode", "automatic");
+    advance(1000);
+    CHECK(level == 25 && backend.sampleCount() == count);
+    gate.frozen = false;
+    advance(100);
+    advance(900);
+    CHECK(level == 20 && backend.sampleCount() > count);
+}
+
+static void fallbackRestart(const fs::path &root, const char *factory) {
+    const auto store = root / "fallback";
+    const auto settings = store / "settings.bin";
+    const auto temporary = store / "settings.bin.tmp";
+    sensors::Simulation backend;
+    sensors::Source light;
+    light.id = 1;
+    light.channels = sensors::bit(sensors::Channel::ambient_light);
+    CHECK(backend.add(light) == Error::ok);
+    backend.available(light.id, false);
+    uint64_t now = 1000;
+    unsigned acknowledged = 0, attempted = 0, calls = 0;
+    bool reject = false;
+    Platform platform;
+    platform.monotonic = [&] { return now; };
+    platform.sensors = &backend;
+    platform.system_ui = true;
+    platform.brightness_apply = [&](unsigned level) {
+        ++calls;
+        attempted = level;
+        if (reject)
+            return Error::io_error;
+        acknowledged = level;
+        return Error::ok;
+    };
+    std::unique_ptr<Core> core;
+    Session session{true, true, 1};
+    const auto boot = [&] {
+        core.reset();
+        core = std::make_unique<Core>(store.string(), factory, platform);
+        CHECK(core->begin() == Error::ok);
+        core->tick();
+    };
+    const auto set = [&](const char *key, const char *value, Error expected = Error::ok) {
+        Writer data;
+        data.text(key);
+        data.text(value);
+        const auto frame = core->handle({Method::settings_set, 1, false, data.data}, session);
+        Reader in{frame.payload};
+        CHECK(in.n(2) == unsigned(expected) && in.done());
+    };
+    const auto read = [&](Method method, std::string_view wanted) {
+        const auto frame = core->handle({method, 2, false, {}}, session);
+        Reader in{frame.payload};
+        CHECK(in.n(2) == unsigned(Error::ok));
+        std::string result;
+        for (auto count = in.n(2); count; --count) {
+            const auto key = in.text(80);
+            const auto value = in.text(192);
+            if (key == wanted)
+                result = value;
+        }
+        CHECK(in.done() && !result.empty());
+        return result;
+    };
+    const auto check = [&](const char *fallback, const char *profile, Error error) {
+        CHECK(read(Method::settings_get, "brightness_mode") == "automatic");
+        CHECK(read(Method::settings_get, "brightness_fallback") == fallback);
+        CHECK(read(Method::settings_get, "power_profile") == profile);
+        CHECK(read(Method::diagnostics, "brightness_apply_error") == std::to_string(unsigned(error)));
+    };
+    const auto panel = [&](std::string_view text) {
+        FlintRender::Scene scene;
+        CHECK(core->scene(scene) == Error::ok);
+        const std::string_view labels(reinterpret_cast<const char *>(scene.data), scene.used);
+        CHECK(labels.find(text) != std::string_view::npos);
+    };
+    const auto advance = [&](unsigned ms) {
+        now += ms;
+        core->tick();
+    };
+
+    boot();
+    set("brightness_fallback", "35");
+    set("brightness_mode", "automatic");
+    boot();
+    check("35", "balanced", Error::ok);
+    CHECK(acknowledged == 35);
+    const auto generation = core->runtime().generation();
+    CHECK(core->postInput({InputKind::touch_down, 0, generation, 140, 10}) == Error::ok);
+    CHECK(core->postInput({InputKind::touch_up, 0, generation, 140, 90}) == Error::ok);
+    core->tick();
+    panel("35%");
+    const auto original = bytes(settings);
+    CHECK(!original.empty() && fs::create_directory(temporary));
+    const auto before = calls;
+    set("brightness_fallback", "65", Error::io_error);
+    advance(1000);
+    check("35", "balanced", Error::ok);
+    CHECK(bytes(settings) == original && acknowledged == 35 && calls == before);
+    CHECK(fs::remove(temporary));
+
+    // The acknowledgement covers persistence. The next policy tick can still fail.
+    reject = true;
+    set("brightness_fallback", "65");
+    check("65", "balanced", Error::ok);
+    const auto saved = bytes(settings);
+    CHECK(saved != original && calls == before);
+    advance(1000);
+    check("65", "balanced", Error::io_error);
+    CHECK(attempted == 40 && acknowledged == 35 && bytes(settings) == saved);
+    panel("—");
+    reject = false;
+    advance(999);
+    CHECK(calls == before + 1 && acknowledged == 35);
+    advance(1);
+    check("65", "balanced", Error::ok);
+    CHECK(calls == before + 2 && acknowledged == 40);
+    panel("40%");
+
+    // The same saved target is capped on boot and on a retry after another refusal.
+    set("power_profile", "economy");
+    reject = true;
+    boot();
+    check("65", "economy", Error::io_error);
+    CHECK(attempted == 40 && acknowledged == 40);
+    reject = false;
+    advance(1000);
+    check("65", "economy", Error::ok);
+    CHECK(acknowledged == 40);
+    set("power_profile", "balanced");
+    const auto balanced = bytes(settings);
+    boot();
+    check("65", "balanced", Error::ok);
+    CHECK(acknowledged == 65);
+    CHECK(bytes(settings) == balanced);
+}
+
 static void hardwareTests(const fs::path &root, const char *factory) {
     uint64_t at = 1000;
     sensors::Simulation backend;
@@ -173,6 +508,14 @@ static void hardwareTests(const fs::path &root, const char *factory) {
     CHECK(overrideBrightness() == "0");
     step();
     CHECK(brightness.back() == 90);
+    // A sound setting must not cancel an unrelated five-second brightness request.
+    const auto beforeMute = brightness.size();
+    setting("audio_muted", "1");
+    step();
+    CHECK(muted && brightness.size() == beforeMute && brightness.back() == 90);
+    setting("audio_muted", "0");
+    step();
+    CHECK(!muted && brightness.size() == beforeMute && brightness.back() == 90);
     setting("power_profile", "economy");
     step(0);
     CHECK(brightness.back() == 40);
@@ -445,6 +788,8 @@ int main(int argc, char **argv) {
     CHECK(fs::exists(preserved / backupObject));
     CHECK(bytes(preserved / "app-test.sensors.kv") == "private-data");
     CHECK(bytes(preserved / "grants.bin") == "durable-grants");
+    panelSleep(root, argv[2]);
+    fallbackRestart(root, argv[2]);
     hardwareTests(root, argv[2]);
     std::cout << "Sensor Core/Lua permissions, lifecycle, diagnostics and budgets passed\n";
 }

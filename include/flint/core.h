@@ -146,13 +146,15 @@ class Core {
     bool autoBrightnessAvailable() const;
     sensors::SourceId lightSource_{};
     double filteredLux_{};
-    uint64_t lightSample_{}, lightGeneration_{};
-    bool luxValid_{};
+    static constexpr uint32_t LightPeriodMs = 1000;
+    uint64_t lightSample_{}, lightGeneration_{}, lightWakeAt_{};
+    // A stale sample stays excluded after the wake grace period expires.
+    bool luxValid_{}, displayOff_{}, awaitingLight_{}, lightGrace_{};
     enum class LightState : uint8_t { idle, active, restoring, waiting };
     LightState lightState_{};
-    unsigned brightness_{101}, brightnessOverride_{};
+    unsigned brightness_{101}, policyBrightness_{101}, brightnessOverride_{};
     uint64_t brightnessAt_{}, brightnessUntil_{}, brightnessOwner_{};
-    uint64_t systemNext_{UINT64_MAX};
+    uint64_t systemNext_{UINT64_MAX}, brightnessNext_{UINT64_MAX};
     Error brightnessError_{Error::ok};
     Error muteError_{Error::ok};
 
@@ -375,7 +377,11 @@ class Core {
         tools,
         light,
         lock,
-        unlock
+        unlock,
+        brightness,
+        darker,
+        brighter,
+        home
     };
     struct QuickPanel {
         uint64_t owner{};
@@ -392,6 +398,12 @@ class Core {
     Error clockInput(InputEvent event);
     Error quickInput(InputEvent event);
     bool quickValid() const;
+    bool brightnessEditorVisible() const;
+    bool brightnessAutomatic() const;
+    unsigned manualBrightness() const;
+    std::string brightnessHint(bool ru) const;
+    std::string brightnessNow() const;
+    Error brightnessRender(FlintRender::Scene &scene);
     void cancelQuickContact();
     void closeQuick();
     void quickTick();
@@ -436,9 +448,9 @@ class Core {
     Error operationRender(FlintRender::Scene &scene);
     Error appCall(HostBinding &, AppService service, std::string_view key, std::string_view value,
         AppReply &reply);
-    Error checkClockFrame();
+    Error checkForegroundFrame();
     Error recoverRoles();
-    Error selectClock(std::string_view selection);
+    Error selectForegroundRole(Role role, std::string_view selection);
     Error activateRole(Role role, std::string_view selection = {});
     unsigned nextScreenTimeout() const;
     Error persistSettings();
@@ -532,6 +544,8 @@ public:
     bool consumePowerButton(DisplayState display);
     // Owner thread, after successful display shutdown only. Does not change app focus or lock.
     void notifyDisplayOff();
+    // Owner thread, once on exit from off, before checking brightness restoration.
+    void notifyDisplayWake();
     // Do not expose the next ordinary frame until the HAL acknowledges restoration.
     bool brightnessRestorePending() const;
     // Owner thread. Effective motion policy, including the active power profile.

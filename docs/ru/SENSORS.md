@@ -48,9 +48,23 @@ Mask bits0..5 соответствуют порядку каналов выше.
 
 ## Системные функции
 
-`ignite.beep(frequency_hz,duration_ms)` требует audio.play; это только bounded buzzer, не audio playback/haptics. `ignite.brightness(percent,duration_ms)` требует текущего session ui.brightness grant и даёт override5..100% на1..5000ms. Неподдерживаемый output — not_supported. В inactive loading outputs запрещены. OS ограничивает beep100..10000Hz, до5s непрерывно даже при retune,100ms между командами, quiet не короче предыдущего burst; mute останавливает звук.
+`ignite.beep(frequency_hz,duration_ms)` требует audio.play; это только bounded buzzer, не audio playback/haptics. `ignite.brightness(percent,duration_ms)` требует текущего session ui.brightness grant и даёт override5..100% на1..5000ms. Неподдерживаемый output — not_supported. В inactive loading outputs запрещены. OS ограничивает beep100..10000Hz, до5s непрерывно даже при retune,100ms между командами, quiet не короче предыдущего burst.
 
 Authenticated settings_get/set: brightness_mode=manual/automatic, brightness_manual5..100, brightness_fallback5..100, audio_muted0/1. Read-only brightness_supported/mute_supported отражают backend. Автояркость создаёт system demand ALS1Hz, EMA1/4 на новом sample, hysteresis3п.п., максимум5п.п./s. Ошибка ALS ведёт к fallback50% по умолчанию. Override прекращается при expiry, смене consumer, suspend или revoke, затем возвращается системная политика. Это начальная policy без измеренной фотометрической калибровки.
+
+Core сохраняет `audio_muted` перед вызовом `Platform::mute_apply`. Если запись
+не удалась, Core оставляет прежний режим и не вызывает адаптер. Если адаптер
+возвращает ошибку, `settings_set` сообщает её, а `settings_get` и привязка
+`${settings:audio_muted}` уже показывают сохранённый режим. При значении `1`
+Core блокирует новые сигналы. Остановка текущего звука при ошибке не подтверждена.
+Код последней попытки доступен в диагностике `mute_apply_error`. Повторите
+запись того же значения или коснитесь колокольчика с надписью «Ошибка».
+При следующем запуске с доступным адаптером Core снова применяет сохранённый режим.
+При переключении звука Core сохраняет временный запрос яркости приложения и состояние фильтра освещённости.
+
+Успешный ответ `settings_set` для `brightness_fallback` подтверждает сохранение настройки. `settings_get` возвращает это значение, даже если драйвер позже отклонил изменение яркости. При сбое записи `settings.bin.tmp` сохраняется прежняя настройка. Если включена автояркость и датчик недоступен, после следующего такта Core проверьте поле `brightness_apply_error` в `diagnostics`. Ненулевое значение означает ошибку. Core повторяет попытку через секунду. Когда ползунок отпущен, шторка показывает последний подтверждённый уровень или прочерк при ошибке. Из-за ограничения профиля и плавного перехода уровень может быть ниже заданного резервного значения.
+
+После подтверждённого выключения экрана Core снимает системный запрос автояркости. При пробуждении он удерживает последний подтверждённый уровень с учётом ограничения профиля до одного периода ALS (1 с). Если нового корректного образца нет, в том числе при неизменном кэше, действуют обычный гистерезис и ограничение скорости перехода к `brightness_fallback`. При переходе в ручной режим и обратно срок ожидания по-прежнему отсчитывается от пробуждения. Core игнорирует сохранённое при пробуждении показание до получения нового корректного значения.
 
 RTC использует валидный UTC cache и monotonic extrapolation. time_set сначала durably обновляет Core epoch fallback, затем запрашивает RTC write/readback. Success time_set — Core принял время, не подтверждение RTC. time_status(epoch:u64,state:u8,error:u16) сообщает0 no RTC/Core-only,1 pending,2 RTC confirmed,3 partial RTC failure. Пока pending следующий time_set запрещён. Deadline5s; частичный отказ не откатывает уже принятое Core время. При настроенном RTC периодические epoch Flash checkpoints отключены; trusted time_set пишет fallback один раз. Sensor deadlines/grant expiry всегда monotonic.
 

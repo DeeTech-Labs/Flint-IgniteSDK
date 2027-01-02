@@ -54,9 +54,9 @@ static void capture(Core &core, const fs::path &path) {
     CHECK(out);
 }
 
-static Values settings(Core &core) {
+static Values settings(Core &core, Method method = Method::settings_get) {
     Session owner{true, true, 7};
-    const auto reply = core.handle({Method::settings_get, 1, false, {}}, owner);
+    const auto reply = core.handle({method, 1, false, {}}, owner);
     Reader reader{reply.payload};
     CHECK(reader.n(2) == 0);
     const auto count = reader.n(2);
@@ -89,6 +89,58 @@ static void openPanel(Core &core) {
     input(core, InputKind::touch_up, 150, 90);
     CHECK(core.tick());
     CHECK(text(core).find("Use Economy") != std::string::npos);
+}
+
+static void muteBinding(const fs::path &store, const char *factory) {
+    Platform p;
+    p.monotonic = [] { return 1000; }; // No clock change to invalidate the binding.
+    bool fail = false;
+    unsigned attempts = 0;
+    bool requested = false;
+    p.mute_apply = [&](bool muted) {
+        ++attempts;
+        requested = muted;
+        return fail ? Error::io_error : Error::ok;
+    };
+    {
+        Core core(store.string(), factory, p);
+        CHECK(core.begin() == Error::ok && attempts == 1 && !requested);
+        CHECK(core.launch("test.mute", "main") == Error::ok);
+        Session owner{true, true, 7};
+        const auto set = [&](const char *value) {
+            Writer write;
+            write.text("audio_muted");
+            write.text(value);
+            const auto reply = core.handle({Method::settings_set, 1, false, write.data}, owner);
+            return Error(Reader{reply.payload}.n(2));
+        };
+        CHECK(set("0") == Error::ok);
+        core.tick();
+        CHECK(text(core) == "0" && !core.tick());
+        const auto blocked = store / "settings.bin.tmp";
+        CHECK(fs::create_directory(blocked));
+        const auto saved = attempts;
+        CHECK(set("1") == Error::io_error && attempts == saved);
+        CHECK(!core.tick() && text(core) == "0" && settings(core).at("audio_muted") == "0");
+        CHECK(fs::remove(blocked));
+        fail = true;
+        CHECK(set("1") == Error::io_error && requested);
+        CHECK(settings(core).at("audio_muted") == "1");
+        CHECK(settings(core, Method::diagnostics).at("mute_apply_error") ==
+            std::to_string(unsigned(Error::io_error)));
+        CHECK(text(core) == "1");
+        CHECK(core.tick() && !core.tick());
+        const auto before = attempts;
+        CHECK(set("1") == Error::io_error && attempts == before + 1);
+        CHECK(!core.tick() && text(core) == "1");
+    }
+    fail = false;
+    requested = false;
+    const auto before = attempts;
+    Core restarted(store.string(), factory, p);
+    CHECK(restarted.begin() == Error::ok && requested && attempts == before + 1);
+    CHECK(settings(restarted, Method::diagnostics).at("mute_apply_error") == "0");
+    CHECK(restarted.launch("test.mute", "main") == Error::ok && text(restarted) == "1");
 }
 
 static void bleStartupFailure(const fs::path &store, const char *factory) {
@@ -538,6 +590,7 @@ static void flashlight(const fs::path &store, const char *factory, const fs::pat
     c.notifyDisplayOff();
     c.tick();
     CHECK(text(c).find("Bluetooth") != std::string::npos);
+    c.notifyDisplayWake();
     tap(c, 74, 120);
     input(c, InputKind::touch_down, 120, 200);
     input(c, InputKind::touch_move, 120, 48);
@@ -566,6 +619,7 @@ static void flashlight(const fs::path &store, const char *factory, const fs::pat
     fail = false;
     now += 1000;
     CHECK(c.tick() && !c.brightnessRestorePending() && level == 40);
+    c.notifyDisplayWake();
     CHECK(settings(c).at("brightness_manual") == "62");
     set("power_profile", "balanced");
     now += 1000;
@@ -610,10 +664,356 @@ static void flashlight(const fs::path &store, const char *factory, const fs::pat
     CHECK(text(unsupported).find("Bluetooth") != std::string::npos);
 }
 
+#ifdef FLINT_ENABLE_LUA
+static void brightnessEditor(
+    const fs::path &store, const char *factory, const fs::path &output, bool ru) {
+    uint64_t now = 2000;
+    unsigned applied = 0, writes = 0;
+    bool reject = false;
+    Platform p;
+    p.system_ui = true;
+    p.monotonic = [&] { return now; };
+    p.mute_apply = [](bool) { return Error::ok; };
+    p.brightness_apply = [&](unsigned percent) {
+        ++writes;
+        if (reject)
+            return Error::io_error;
+        applied = percent;
+        return Error::ok;
+    };
+    Platform::PairingPrompt prompt;
+    p.pairing_prompt = [&] { return prompt; };
+    sensors::Simulation light;
+    sensors::Source source;
+    source.id = 1;
+    source.channels = sensors::bit(sensors::Channel::ambient_light);
+    CHECK(light.add(source) == Error::ok);
+    struct Gate final : sensors::Backend {
+        sensors::Simulation &source;
+        bool frozen{};
+        explicit Gate(sensors::Simulation &backend) : source(backend) {}
+        size_t catalog(std::span<sensors::Source> out) override {
+            return source.catalog(out);
+        }
+        void demand(std::span<const sensors::Demand> requests) override {
+            source.demand(requests);
+        }
+        size_t poll(uint64_t at, std::span<sensors::Sample> out) override {
+            return frozen ? 0 : source.poll(at, out);
+        }
+        uint64_t nextWake() const override {
+            return frozen ? UINT64_MAX : source.nextWake();
+        }
+    } gate(light);
+    p.sensors = &gate;
+    Session owner{true, true, 7};
+    const auto change = [&](Core &c, std::string_view key, std::string_view value) {
+        Writer w;
+        w.text(key);
+        w.text(value);
+        const auto reply = c.handle({Method::settings_set, 1, false, w.data}, owner);
+        CHECK(Reader{reply.payload}.n(2) == 0);
+    };
+    const auto open = [](Core &c) {
+        CHECK(c.launch("system.settings", "main") == Error::ok);
+        tap(c, 100, 30);
+        tap(c, 100, 40);
+        CHECK(c.lastLogicError() == Error::ok);
+    };
+    {
+        Platform timed = p;
+        timed.rtc_read = [](uint64_t &utc) {
+            utc = 1735689659; // 00:00:59 UTC, 03:00:59 local.
+            return Error::ok;
+        };
+        Core c(store.string() + "-timed", factory, timed);
+        CHECK(c.begin() == Error::ok);
+        c.tick();
+        CHECK(text(c).find("03:00") != std::string::npos);
+        open(c);
+        CHECK(!c.tick());
+        CHECK(c.nextWake() > now + 1000);
+        now += 1000;
+        CHECK(!c.tick());
+        input(c, InputKind::touch_down, 220, 212);
+        input(c, InputKind::touch_up, 220, 164);
+        CHECK(c.tick() && c.runtime().manifest().id == "system.clock");
+        CHECK(text(c).find("03:01") != std::string::npos);
+        CHECK(!c.tick() && c.nextWake() == now + 60000);
+        now += 60000;
+        CHECK(c.tick() && text(c).find("03:02") != std::string::npos);
+    }
+    const auto save = [&](Core &c, const std::string &name) {
+        capture(c, output / ((ru ? "brightness-ru-" : "brightness-en-") + name + ".ppm"));
+    };
+    {
+        Core c(store.string(), factory, p);
+        CHECK(c.begin() == Error::ok);
+        if (ru) {
+            Writer w;
+            w.n(unsigned(Role::locale), 1);
+            w.text("system.locale-ru/ru");
+            const auto reply = c.handle({Method::role_set, 1, false, w.data}, owner);
+            CHECK(Reader{reply.payload}.n(2) == 0);
+        }
+        c.tick();
+        open(c);
+        const auto gen = c.runtime().generation();
+        const auto contains = [&](std::string_view v) {
+            return text(c).find(v) != std::string::npos;
+        };
+        CHECK(contains(ru ? "Сейчас 100%" : "Current 100%"));
+        save(c, "maximum");
+        CHECK(c.runtime().nextWake() == UINT64_MAX);
+        const auto before = settings(c);
+        const auto wake = c.nextWake();
+        const auto initial = writes;
+        for (int i = 0; i < 10; i++)
+            CHECK(!c.tick() && c.nextWake() == wake && writes == initial);
+        tap(c, 220, 195);
+        for (const auto x : {14, 83}) {
+            input(c, InputKind::touch_down, x, 185);
+            input(c, InputKind::touch_move, x == 14 ? 13 : 84, 185);
+            input(c, InputKind::touch_up, x, 185);
+            c.tick();
+        }
+        swipe(c, 30, 195, 39, 195);
+        tap(c, 84, 195);
+        tap(c, 195, 195);
+        CHECK(settings(c) == before);
+        tap(c, 14, 166);
+        CHECK(settings(c).at("brightness_manual") == "95");
+        CHECK(contains(ru ? "Сейчас 100%" : "Current 100%") && contains("95%"));
+        now += 1000;
+        c.tick();
+        CHECK(applied == 95);
+        change(c, "brightness_manual", "80");
+        change(c, "power_profile", "economy");
+        now += 1000;
+        c.tick();
+        CHECK(applied == 40 && contains("80%") &&
+            contains(ru ? "Профиль до 40%" : "Profile max 40%"));
+        save(c, "limit");
+        input(c, InputKind::touch_down, 196, 166);
+        save(c, "pressed");
+        input(c, InputKind::touch_up, 196, 166);
+        c.tick();
+        CHECK(settings(c).at("brightness_manual") == "85" && applied == 40);
+        // Remote updates outrank held and released button actions.
+        const auto plusColor = [&] {
+            FlintRender::Scene scene;
+            CHECK(c.scene(scene) == Error::ok && scene.count == 13);
+            return scene.ops[11].color;
+        };
+        const auto idle = plusColor();
+        input(c, InputKind::touch_down, 210, 190);
+        CHECK(plusColor() != idle);
+        change(c, "brightness_manual", "75");
+        CHECK(c.tick() && plusColor() == idle && contains("75%"));
+        input(c, InputKind::touch_up, 210, 190);
+        c.tick();
+        CHECK(settings(c).at("brightness_manual") == "75");
+        input(c, InputKind::touch_down, 210, 190);
+        input(c, InputKind::touch_up, 210, 190);
+        change(c, "brightness_manual", "7");
+        c.tick();
+        CHECK(settings(c).at("brightness_manual") == "7");
+        tap(c, 83, 225);
+        CHECK(settings(c).at("brightness_manual") == "5");
+        tap(c, 83, 225);
+        CHECK(settings(c).at("brightness_manual") == "5");
+        const auto blocked = store / "settings.bin.tmp";
+        CHECK(fs::create_directory(blocked));
+        tap(c, 265, 225);
+        CHECK(settings(c).at("brightness_manual") == "5" &&
+            contains(ru ? "Ошибка записи" : "Save failed"));
+        save(c, "storage");
+        CHECK(fs::remove(blocked));
+        change(c, "audio_muted", "1");
+        c.tick();
+        CHECK(settings(c).at("audio_muted") == "1");
+        CHECK(contains(ru ? "Ошибка записи" : "Save failed"));
+        tap(c, 265, 225);
+        CHECK(settings(c).at("brightness_manual") == "10");
+        reject = true;
+        now += 1000;
+        CHECK(c.tick());
+        CHECK(contains(ru ? "Сейчас —" : "Current —") && contains("10%"));
+        save(c, "error");
+        const auto failed = text(c);
+        for (int i = 0; i < 2; ++i) {
+            const auto attempts = writes;
+            CHECK(c.nextWake() == now + 1000);
+            now += 999;
+            CHECK(!c.tick() && writes == attempts);
+            ++now;
+            CHECK(!c.tick());
+            CHECK(writes == attempts + 1 && text(c) == failed);
+        }
+        reject = false;
+        now += 1000;
+        CHECK(c.tick());
+        CHECK(applied == 10 && contains(ru ? "Сейчас 10%" : "Current 10%"));
+        swipe(c, 60, 120, 108, 120);
+        CHECK(c.runtime().generation() == gen && contains(ru ? "Тайм-аут" : "Screen timeout"));
+        save(c, "display");
+        tap(c, 100, 40);
+        tap(c, 14, 67);
+        CHECK(settings(c).at("brightness_mode") == "automatic");
+        now += 1000;
+        c.tick();
+        save(c, "automatic");
+        // Keep the last sample frozen across wake. The profile can make the
+        // fallback and the fresh level identical, so ink must refresh without PWM.
+        change(c, "power_profile", "night");
+        now += 1000;
+        c.tick();
+        CHECK(applied == 10);
+        for (const bool editor : {true, false}) {
+            if (!editor)
+                swipe(c, 60, 120, 130, 120);
+            c.notifyDisplayOff();
+            gate.frozen = true;
+            c.notifyDisplayWake();
+            const auto ack = writes;
+            now += 999;
+            c.tick();
+            CHECK(contains(ru ? "Ждём датчик" : "Waiting") && c.nextWake() == now + 1);
+            save(c, editor ? "waiting" : "waiting-list");
+            ++now;
+            CHECK(c.tick());
+            CHECK(contains(ru ? "Резерв" : "Fallback") && writes == ack);
+            save(c, editor ? "fallback" : "fallback-list");
+            gate.frozen = false;
+            now += 1000;
+            c.tick();
+            c.tick();
+            CHECK(contains(ru ? "Профиль до 10%" : "Profile max 10%") && writes == ack);
+            if (!editor)
+                tap(c, 100, 40);
+        }
+        // With headroom the same deadline also advances PWM by one step.
+        change(c, "power_profile", "economy");
+        c.tick();
+        c.notifyDisplayOff();
+        gate.frozen = true;
+        c.notifyDisplayWake();
+        now += 999;
+        c.tick();
+        CHECK(applied == 10 && contains(ru ? "Ждём датчик" : "Waiting"));
+        ++now;
+        CHECK(c.tick());
+        CHECK(applied == 15 && contains(ru ? "Резерв" : "Fallback"));
+        gate.frozen = false;
+        ++now;
+        c.tick();
+        c.tick();
+        CHECK(contains(ru ? "Профиль до 40%" : "Profile max 40%"));
+        CHECK(applied == 15); // Fresh hint before the next permitted PWM write.
+        now += 999;
+        c.tick();
+        CHECK(applied == 10);
+        tap(c, 210, 195);
+        CHECK(settings(c).at("brightness_manual") == "10");
+        tap(c, 265, 125);
+        CHECK(settings(c).at("brightness_mode") == "manual");
+        input(c, InputKind::touch_down, 210, 195);
+        input(c, InputKind::focus_lost, 0, 0);
+        input(c, InputKind::focus_gained, 0, 0);
+        input(c, InputKind::touch_up, 210, 195);
+        c.tick();
+        CHECK(contains(ru ? "Тайм-аут" : "Screen timeout"));
+        CHECK(settings(c).at("brightness_manual") == "10");
+        tap(c, 100, 40);
+        input(c, InputKind::touch_down, 210, 195);
+        input(c, InputKind::touch_up, 210, 195);
+        prompt.code = 123456;
+        c.tick();
+        CHECK(settings(c).at("brightness_manual") == "10" && contains("123456"));
+        prompt.code = -1;
+        c.tick();
+        CHECK(contains(ru ? "Тайм-аут" : "Screen timeout"));
+        tap(c, 100, 40);
+        swipe(c, 220, 212, 220, 164);
+        CHECK(c.runtime().manifest().id == "system.clock");
+        open(c);
+        tap(c, 100, 95);
+        CHECK(settings(c).at("brightness_mode") == "automatic");
+    }
+    // Reboot without an ALS. An existing automatic mode still has a way out.
+    p.sensors = nullptr;
+    p.safe_mode = true;
+    Core safe(store.string(), factory, p);
+    CHECK(safe.begin() == Error::ok);
+    safe.tick();
+    open(safe);
+    CHECK(settings(safe).at("brightness_mode") == "automatic");
+    tap(safe, 100, 95);
+    CHECK(settings(safe).at("brightness_mode") == "manual");
+    tap(safe, 100, 95);
+    CHECK(settings(safe).at("brightness_mode") == "manual");
+    CHECK(text(safe).find("10%") != std::string::npos);
+    save(safe, "no-als");
+    swipe(safe, 50, 120, 180, 120);
+    swipe(safe, 50, 120, 180, 120);
+    CHECK(text(safe).find("Bluetooth") != std::string::npos);
+}
+
+static void localeRollback(const fs::path &store, const char *factory) {
+    Platform p;
+    p.system_ui = true;
+    p.monotonic = [] { return 1000; };
+    {
+        Core core(store.string(), factory, p);
+        CHECK(core.begin() == Error::ok);
+        core.tick();
+        openPanel(core);
+        tap(core, 205, 180);
+        CHECK(core.runtime().manifest().id == "system.settings");
+        const auto before = settings(core);
+        CHECK(!before.contains("role5"));
+        const auto blocked = store / "settings.bin.tmp";
+        CHECK(fs::create_directory(blocked));
+        tap(core, 100, 210);
+        CHECK(text(core).find("Storage error") != std::string::npos);
+        CHECK(fs::remove(blocked));
+        tap(core, 140, 198);
+        CHECK(text(core).find("Language") != std::string::npos);
+        CHECK(settings(core) == before);
+        // Persist an unrelated change before retrying the first language selection.
+        tap(core, 100, 30);
+        tap(core, 100, 45);
+        CHECK(text(core).find("Unavailable") != std::string::npos);
+        tap(core, 100, 99);
+        CHECK(core.screenTimeoutSeconds() == 30);
+    }
+    {
+        Core core(store.string(), factory, p);
+        CHECK(core.begin() == Error::ok);
+        CHECK(core.screenTimeoutSeconds() == 30);
+        CHECK(!settings(core).contains("role5"));
+        CHECK(core.launch("system.settings", "main") == Error::ok);
+        tap(core, 100, 210);
+        CHECK(settings(core).at("role5") == "system.locale-ru/ru");
+        CHECK(text(core).find("Язык") != std::string::npos);
+    }
+    Core restarted(store.string(), factory, p);
+    CHECK(restarted.begin() == Error::ok);
+    CHECK(restarted.launch("system.settings", "main") == Error::ok);
+    CHECK(text(restarted).find("Язык") != std::string::npos);
+}
+#endif
+
 int main(int argc, char **argv) {
     CHECK(argc == 4);
     const fs::path store = argv[1], output = argv[3];
     fs::create_directories(output);
+#ifdef FLINT_ENABLE_LUA
+    for (bool ru : {false, true})
+        brightnessEditor(store / (ru ? "editor-ru" : "editor-en"), argv[2], output, ru);
+    localeRollback(store / "locale", argv[2]);
+#endif
+    muteBinding(store / "mute", argv[2]);
     bleStartupFailure(store / "ble-startup", argv[2]);
     bleSnapshots(store / "ble", argv[2], output);
     tools(store / "tools", argv[2], output);
@@ -742,7 +1142,31 @@ int main(int argc, char **argv) {
     core.tick();
     // The simulated sensor publishes 0 lux. Restore its target without a 5% slew.
     CHECK(brightness == 10 && settings(core).at("brightness_mode") == "automatic");
-    swipe(core, 80, 190, 220, 190);
+    tap(core, 74, 120);
+    swipe(core, 130, 192, 130, 40);
+    CHECK(brightness == 100);
+    failLevel = true;
+    core.notifyDisplayOff();
+    CHECK(core.brightnessRestorePending() && light.nextWake() == UINT64_MAX);
+    core.tick();
+    now += 1000;
+    core.tick();
+    CHECK(core.brightnessRestorePending() && core.nextWake(DisplayState::off) > now + 1000);
+    light.available(1, false);
+    core.notifyDisplayWake();
+    CHECK(core.brightnessRestorePending() && light.nextWake() != UINT64_MAX);
+    failLevel = false;
+    core.tick();
+    now += 1000;
+    CHECK(core.tick() && !core.brightnessRestorePending() && brightness == 15);
+    light.available(1, true);
+    now += source.minIntervalMs;
+    core.tick();
+    CHECK(brightness == 15);
+    now += 1000 - source.minIntervalMs;
+    core.tick();
+    CHECK(brightness == 10);
+    openPanel(core);
     tap(core, 224, 133);
     CHECK(settings(core).at("brightness_mode") == "manual");
     now += 1000;
@@ -949,7 +1373,7 @@ int main(int argc, char **argv) {
     tap(core, 205, 180);
 #ifdef FLINT_ENABLE_LUA
     CHECK(core.runtime().manifest().id == "system.settings");
-    tap(core, 28, 30);
+    swipe(core, 30, 110, 160, 110);
     CHECK(core.runtime().manifest().id == "system.clock");
     swipe(core, 160, 12, 30, 13);
     now += 1100;

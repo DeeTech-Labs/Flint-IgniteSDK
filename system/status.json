@@ -2,7 +2,7 @@
     "id": "system.status",
     "name": "System status",
     "publisher": "deetech",
-    "version": 8,
+    "version": 9,
     "components": [
         {
             "id": "main",
@@ -378,6 +378,28 @@
                 {"kind": "text", "x": 12, "y": 104, "w": 256, "h": 21, "center": true, "overflow": "ellipsis", "text": "${quick.hint}", "color": "theme.muted"},
                 {"kind": "rounded", "x": 24, "y": 148, "w": 232, "h": 68, "extra": 22, "color": "theme.surface"},
                 {"kind": "text", "x": 30, "y": 171, "w": 220, "h": 21, "center": true, "overflow": "ellipsis", "text": "${quick.hold}", "color": "theme.text"}
+            ],
+            "permissions": ["ui.render", "system.locale.read"],
+            "budget": {"internal": 24576, "external": 0, "instructions": 4096},
+            "capabilities": 1
+        },
+        {
+            "id": "brightness",
+            "type": "app",
+            "ui": [
+                {"kind": "rect", "w": 280, "h": 240, "color": "theme.background"},
+                {"kind": "text", "x": 24, "y": 13, "w": 232, "h": 21, "center": true, "overflow": "ellipsis", "text": "${display.now}", "color": "theme.text"},
+                {"kind": "text", "x": 24, "y": 37, "w": 232, "h": 21, "center": true, "overflow": "ellipsis", "text": "${display.hint}", "color": "theme.muted"},
+                {"kind": "rounded", "x": 14, "y": 67, "w": 252, "h": 59, "extra": 18, "color": "theme.surface"},
+                {"kind": "text", "x": 28, "y": 85, "w": 162, "h": 21, "center": false, "overflow": "ellipsis", "text": "${display.auto}", "color": "theme.text"},
+                {"kind": "text", "x": 188, "y": 85, "w": 68, "h": 21, "center": true, "overflow": "ellipsis", "text": "${display.state}", "color": "theme.accent"},
+                {"kind": "rounded", "x": 14, "y": 132, "w": 252, "h": 98, "extra": 18, "color": "theme.surface"},
+                {"kind": "text", "x": 24, "y": 142, "w": 232, "h": 21, "center": true, "overflow": "ellipsis", "text": "${display.manual}", "color": "theme.text"},
+                {"kind": "text", "x": 84, "y": 184, "w": 112, "h": 21, "center": true, "overflow": "ellipsis", "text": "${display.level}", "color": "theme.accent"},
+                {"kind": "rounded", "x": 19, "y": 172, "w": 60, "h": 48, "extra": 18, "color": "theme.background"},
+                {"kind": "bitmap", "x": 41, "y": 188, "bits": "00000000000000000000000000007ffe7ffe0000000000000000000000000000", "scale": 1, "color": "theme.accent"},
+                {"kind": "rounded", "x": 201, "y": 172, "w": 60, "h": 48, "extra": 18, "color": "theme.background"},
+                {"kind": "bitmap", "x": 223, "y": 188, "bits": "00000180018001800180018001807ffe7ffe0180018001800180018001800000", "scale": 1, "color": "theme.accent"}
             ],
             "permissions": ["ui.render", "system.locale.read"],
             "budget": {"internal": 24576, "external": 0, "instructions": 4096},

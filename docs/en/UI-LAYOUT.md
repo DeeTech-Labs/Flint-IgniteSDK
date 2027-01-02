@@ -22,7 +22,8 @@ and bottom endpoints.
 
 | Control | Artwork | Touch |
 | --- | --- | --- |
-| Back in [Settings](../../system/settings.json), [Services](../../system/services.json), [Alarms](../../system/alarms.json), [Countdown](SYSTEM-TIMER.md), [Events](SYSTEM-CALENDAR.md) and the watchface chooser | 38×38 circle at (14, 10), 16×16 chevron at (25, 21) | x ∈ [0, 58), y ∈ [0, 56) |
+| Back in [Services](../../system/services.json), [Alarms](../../system/alarms.json), [Countdown](SYSTEM-TIMER.md), [Events](SYSTEM-CALENDAR.md) and the watchface chooser | 38×38 circle at (14, 10), 16×16 chevron at (25, 21) | x ∈ [0, 58), y ∈ [0, 56) |
+| [Settings](../../system/settings.json) and Power | Five 252×40 cards at x = 14, y = 10 + 45 × zero-based row index | x ∈ [14, 266), y ∈ [8, 232). Rows are 45 px apart. The last target is 44 px tall. |
 | Close quick settings | Same circle with an upward chevron | x ∈ [0, 58), y ∈ [0, 56) |
 | [Apps](../../system/launcher.json) | Four 56 px rows. Icons are 48×48 at x = 24. Labels start at x = 84 and fit in 164 px | x ∈ [8, 272), y ∈ [8, 232). Exclude the visible indicator at x ∈ [269, 272), y ∈ [43, 197) |
 | Equal action pair, e.g. Stopwatch | Two 124 px buttons at x = 12 and 144 | The gap [136, 144) triggers neither action |
@@ -92,10 +93,45 @@ a transparent background without trimming the canvas. Inspect the openings at
 100% scale. Ordinary SDK builds only need the prepared PNGs. See [FLIM](FLIM.md)
 for formats and selection rules.
 
+### Spark Settings
+
+The first screen has five rows. Display, Date & time and Power open sections.
+Bluetooth and Language switch directly. Swipe right at least 48 px to return
+to the same five rows. Swipe right again to return to the watch face.
+Swipe up from the bottom edge to go straight to the watch face.
+Leaving a button cancels the tap even if your finger returns.
+
+Display has four cards for brightness, screen timeout, seconds and animations.
+“Animations · On” means you allow animations. If your current power profile
+temporarily disables them, “Paused by profile” appears below the setting.
+You can still change your preference.
+
+![Display with animations paused by the power profile](display.png)
+
+### Brightness
+
+Open Settings → Display → Brightness. Current shows the level confirmed by
+the driver. Manual brightness shows the saved value. For example, with 80%
+saved, Economy caps the display at 40%. Switching profiles applies the saved
+level within the new limit.
+
+![Brightness limited by the power profile](brightness.png)
+
+- Tap − or + to adjust by five percentage points within 5–100%.
+  The watch saves once on release. Holding a button does not repeat the action.
+- Turn on Auto brightness to use the ambient light sensor. Manual controls
+  become inactive. Without a sensor you can still turn automatic mode off.
+  After wake, the watch waits up to one second for a fresh reading.
+  If none arrives, it shows Fallback until the next valid sample.
+- If saving fails, the previous value stays in effect. A dash replaces the
+  current level if the driver fails to confirm brightness.
+- Swipe right to return to Display. Swipe up from the bottom edge for the
+  watch face.
+
 ### Spark power profiles
 
 Open Settings and tap **Power**. The arrow beside a name marks the active
-profile. Tap and release on a row to select it. The top-left arrow returns
+profile. Tap and release on a row to select it. Swipe right to return
 to the other settings.
 
 To leave **Watch only**, swipe down from the top of the watch face to open
@@ -119,8 +155,8 @@ Profiles preserve personal settings. For example, if you set brightness to
 
 ### Time and date formats
 
-In Settings, tap **Formats**. Tap and release a row to cycle to its next value.
-Settings saves the selection immediately. The top-left arrow returns to the
+In Settings, tap **Date & time**. Tap and release a row to cycle to its next value.
+Settings saves the selection immediately. Swipe right to return to the
 other settings.
 
 | Row | Choices in order |
@@ -132,7 +168,7 @@ other settings.
 The Date row shows an example of the selected format. Below the three buttons,
 Last sync shows the date of the last successful time sync using that format
 and the current UTC offset. A dash means the date is unknown. Adjust the UTC
-offset and seconds display on the main Settings screen.
+offset in the first row. To show seconds, open Display.
 
 ![The Formats screen with a 12-hour clock and a Sunday week start](formats.png)
 
@@ -171,16 +207,18 @@ the watch prompts you to set it in Flare.
   app catalog returns the list to the top. Open Watch faces to browse
   installed faces. A package containing both a face and an app keeps an
   independent row for its app.
-- **Settings.** Open Formats and tap the language code at the top right to switch between English and Russian. Seconds enables a seconds display on the built-in clock. Bluetooth
-  can be toggled when available. The − and + buttons adjust the UTC offset
+- **Settings.** Tap Language to switch between English and Russian.
+  If saving fails, the previous language stays active. Dismiss the error and tap Language to retry.
+  Seconds enables a seconds display on the built-in clock. Bluetooth
+  can be toggled when available. In Date & time, the − and + buttons adjust the UTC offset
   in 15-minute steps from −12:00 to +14:00. Each button becomes inactive at
   its limit. Lifting your finger over the other button cancels the change.
-- **Screen timeout.** In Settings, tap this row to choose how long the screen
+- **Screen timeout.** In Display, tap this row to choose how long the screen
   can stay on without input. Each tap cycles through 5, 10, 15, 30 and 60 seconds,
   then back to 5. The default is 15 seconds. Settings saves the change immediately.
   If saving fails, the previous interval stays in effect. The OS controls display
   shutdown.
-- **Reduce motion.** The clock stays still until you release your finger,
+- **Animations off.** The clock stays still until you release your finger,
   then Apps opens immediately. Lists scroll without inertia or overscroll.
   The power-on screen shows the complete mark from the start.
 - **[Events](SYSTEM-CALENDAR.md).** Swipe left or right across the grid to
@@ -281,6 +319,14 @@ touch guard and app focus intact. Pairing, alarms and foreground changes also
 end the flashlight. On exit Core immediately restores the current policy
 with the latest profile ceiling, automatic reading or manual setting.
 
+After confirmed shutdown Core releases only the system ambient-light demand.
+On leaving off, call `Core::notifyDisplayWake()` once on the owner thread before
+checking brightness restoration. This includes button, gesture and alert wakes.
+Core resumes automatic brightness and holds the last confirmed policy level,
+subject to the current profile cap, for up to one second. If no fresh sample
+arrives, it moves toward the configured fallback by at most five percentage
+points per second. Other sensor consumers and timers continue during sleep.
+
 Check `Core::brightnessRestorePending()` after `scene()` and before revealing
 the screen. While it returns `true`, withhold ordinary frames. Core also
 skips synchronous `Platform::present` during recovery. After acknowledgement,
@@ -291,7 +337,7 @@ wake. Use `DisplayState::active` when waiting to show a requested frame,
 even if the backlight is still hidden.
 
 **OS adapter.** Rebuild C++ consumers with the updated `Platform` and factory
-`system.status` v8. The optional `Platform::ble_link_state` callback returns a
+`system.status` v9. The optional `Platform::ble_link_state` callback returns a
 cached `flint::BleLinkState` GAP snapshot without I/O or side effects. While the
 tools page is visible, Core reads it on the next existing tick. A change updates
 the label without interrupting a touch or scheduling periodic wakeups.

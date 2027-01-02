@@ -53,20 +53,27 @@ Error Core::systemSetting(std::string_view key, std::string_view value, bool man
     if (error != Error::ok)
         settings_ = previous;
     else {
+        if (key == "audio_muted") {
+            quickSettingChanged(QuickAction::sound, QuickAction::none);
+            if (ringing_)
+                operationDirty_ = true;
+            muteError_ = platform_.mute_apply(value == "1");
+            const auto old = previous.find(key);
+            if (old == previous.end() || old->second != value) {
+                // The binding reflects the durable policy even if the adapter failed.
+                bindingsDirty_ = true;
+                // Successful requests and active overlays already schedule a redraw.
+                if (muteError_ != Error::ok && !operationDirty_)
+                    events_.post({4, 0, runtime_.generation()});
+            }
+            return muteError_;
+        }
+        bindingsDirty_ = true;
         brightnessUntil_ = 0;
         luxValid_ = false;
         systemNext_ = 0;
-        if (key == "audio_muted")
-            quickSettingChanged(QuickAction::sound, QuickAction::none);
-        else if (key == "brightness_manual" || key == "brightness_mode")
+        if (key == "brightness_manual" || key == "brightness_mode")
             quickSettingChanged(QuickAction::level, QuickAction::automatic);
-        if (key == "audio_muted" && ringing_)
-            operationDirty_ = true;
-        if (key == "audio_muted" && platform_.mute_apply)
-            muteError_ = platform_.mute_apply(
-                settings_.contains("audio_muted") && settings_.at("audio_muted") == "1");
-        if (key == "audio_muted" && muteError_ != Error::ok)
-            return muteError_; // Policy is durable, but hardware acknowledgement failed.
     }
     return error;
 }
@@ -114,14 +121,18 @@ void Core::systemTick(uint64_t at) {
         brightnessTick(at);
 }
 void Core::brightnessTick(uint64_t at) {
+    brightnessNext_ = UINT64_MAX;
     if (!platform_.brightness_apply)
         return;
-    const auto mode = settings_.find("brightness_mode");
-    const bool automatic = mode != settings_.end() && mode->second == "automatic";
+    const bool automatic = brightnessAutomatic();
+    const bool hadLux = luxValid_, wasWaiting = lightGrace_;
+    const auto oldError = brightnessError_;
+    const auto oldLevel = brightness_;
     const auto mask = sensors::bit(sensors::Channel::ambient_light);
+    const auto retryAt = at > UINT64_MAX - 1000 ? UINT64_MAX : at + 1000;
     sensors::SourceId wanted{};
     uint8_t priority = UINT8_MAX;
-    if (automatic)
+    if (automatic && !displayOff_)
         for (const auto &source : sensors_.catalog())
             if ((source.channels & mask) &&
                 (!wanted || source.priority < priority ||
@@ -134,39 +145,66 @@ void Core::brightnessTick(uint64_t at) {
             sensors_.systemDemand(lightSource_, mask, 0);
         lightSource_ = wanted;
         luxValid_ = false;
-        if (wanted)
-            brightnessError_ = sensors_.systemDemand(wanted, mask, 1000);
+        if (wanted) {
+            const auto demand = sensors_.systemDemand(wanted, mask, LightPeriodMs);
+            if (demand != Error::ok)
+                brightnessError_ = demand;
+        }
     }
     if (brightnessUntil_ &&
         (at >= brightnessUntil_ || runtime_.consumerGeneration() != brightnessOwner_ ||
             authorizeApp("ui.brightness") != Error::ok))
         brightnessUntil_ = 0;
     unsigned target = settingNumber(settings_, "brightness_manual", 100);
-    if (automatic) {
-        const auto reading = sensors_.inspect(lightSource_, mask, false, at);
+    if (automatic)
         target = settingNumber(settings_, "brightness_fallback", 50);
-        if (reading.error == Error::ok) {
+    // Manual mode pauses demand without making the pre-wake sample fresh.
+    if (automatic && !displayOff_) {
+        const auto reading = sensors_.inspect(lightSource_, mask, false, at);
+        const bool fresh = reading.sample.sampleId != lightSample_ ||
+            reading.sample.generation != lightGeneration_;
+        if (reading.error == Error::ok && (!awaitingLight_ || fresh)) {
             // Update the filter once per sample identity, never on cache reads.
             const auto lux = reading.sample.values[unsigned(sensors::Channel::ambient_light)].x;
             if (lux >= 0 && std::isfinite(lux)) {
                 if (!luxValid_)
                     filteredLux_ = lux;
-                else if (reading.sample.sampleId != lightSample_ ||
-                    reading.sample.generation != lightGeneration_)
+                else if (fresh)
                     filteredLux_ += (lux - filteredLux_) * 0.25;
                 lightSample_ = reading.sample.sampleId;
                 lightGeneration_ = reading.sample.generation;
                 luxValid_ = true;
+                awaitingLight_ = false;
                 target =
                     unsigned(std::clamp(10.0 + 22.5 * std::log10(1.0 + filteredLux_), 10.0, 100.0));
             }
         } else
             luxValid_ = false;
-        systemNext_ = std::min(systemNext_, at > UINT64_MAX - 1000 ? UINT64_MAX : at + 1000);
+        brightnessNext_ = std::min(brightnessNext_, retryAt);
+    }
+    // Keep the pre-wake sample excluded even after the grace period. A sensor
+    // may leave a valid but frozen cache behind. Only a new identity ends it.
+    lightGrace_ = false;
+    if (automatic && awaitingLight_) {
+        const auto deadline = lightWakeAt_ > UINT64_MAX - LightPeriodMs
+            ? UINT64_MAX
+            : lightWakeAt_ + LightPeriodMs;
+        lightGrace_ = !displayOff_ && at < deadline;
+        if (displayOff_ || lightGrace_) {
+            if (policyBrightness_ <= 100)
+                target = policyBrightness_;
+            if (!displayOff_)
+                brightnessNext_ = std::min(brightnessNext_, deadline);
+        } else if (lightState_ != LightState::idle && policyBrightness_ <= 100) {
+            // A delayed flashlight restore starts from the last ordinary
+            // brightness, not the temporary PWM level still in the driver.
+            target = unsigned(std::clamp(int(target), int(policyBrightness_) - 5,
+                int(policyBrightness_) + 5));
+        }
     }
     if (brightnessUntil_) {
         target = brightnessOverride_;
-        systemNext_ = std::min(systemNext_, brightnessUntil_);
+        brightnessNext_ = std::min(brightnessNext_, brightnessUntil_);
     }
     const unsigned cap = powerPolicy().brightnessCap;
     const unsigned light = quick_.lightDrag ? quick_.lightDrag : quick_.lightLevel;
@@ -186,7 +224,7 @@ void Core::brightnessTick(uint64_t at) {
         at < brightnessAt_ || at - brightnessAt_ >= 1000;
     if (!due && lightState_ != LightState::waiting && (retry || target != brightness_) &&
         brightnessAt_ <= UINT64_MAX - 1000)
-        systemNext_ = std::min(systemNext_, brightnessAt_ + 1000);
+        brightnessNext_ = std::min(brightnessNext_, brightnessAt_ + 1000);
     const bool filtered =
         !light && !restoring && automatic && !brightnessUntil_ && brightness_ <= 100 && !overCap;
     const auto delta = std::abs(int(target) - int(brightness_));
@@ -196,13 +234,15 @@ void Core::brightnessTick(uint64_t at) {
             : target;
         brightnessError_ = platform_.brightness_apply(value);
         // The first ordinary frame may have been suppressed after losing the panel.
-        if (quick_.owner || (restoring && brightnessError_ == Error::ok))
+        // The editor follows the settings state changes below, including PWM recovery.
+        if ((quick_.owner && !brightnessEditorVisible()) ||
+            (restoring && brightnessError_ == Error::ok))
             operationDirty_ = true;
         brightnessAt_ = at;
         if (brightnessError_ == Error::ok)
             brightness_ = value;
         else if (!restoring || firstRestore)
-            systemNext_ = std::min(systemNext_, at > UINT64_MAX - 1000 ? UINT64_MAX : at + 1000);
+            brightnessNext_ = std::min(brightnessNext_, retryAt);
         // After the first retry nextWake() only schedules further retries
         // for an active display. Always recompute the current policy.
         if (restoring)
@@ -213,6 +253,14 @@ void Core::brightnessTick(uint64_t at) {
         lightState_ = LightState::idle;
     if (light)
         lightState_ = LightState::active;
+    if (runtime_.manifest().id == "system.settings" &&
+        (hadLux != luxValid_ || wasWaiting != lightGrace_ || oldError != brightnessError_ ||
+            oldLevel != brightness_)) {
+        bindingsDirty_ = true;
+        operationDirty_ = true;
+    }
+    if (lightState_ == LightState::idle && !brightnessUntil_ && brightnessError_ == Error::ok)
+        policyBrightness_ = brightness_;
 }
 static const char *bleLabel(BleLinkState state, bool ru) {
     switch (state) {
@@ -234,7 +282,80 @@ static const char *bleLabel(BleLinkState state, bool ru) {
     return ru ? "Недоступен" : "Unavailable";
 }
 
+bool Core::brightnessAutomatic() const {
+    const auto mode = settings_.find("brightness_mode");
+    return mode != settings_.end() && mode->second == "automatic";
+}
+
+unsigned Core::manualBrightness() const {
+    return settingNumber(settings_, "brightness_manual", 100);
+}
+
+std::string Core::brightnessNow() const {
+    return brightnessError_ == Error::ok && brightness_ <= 100 ? std::to_string(brightness_) + "%"
+                                                               : "—";
+}
+
+std::string Core::brightnessHint(bool ru) const {
+    if (brightnessError_ != Error::ok)
+        return ru ? "Не удалось применить" : "Apply failed";
+    const unsigned cap = powerPolicy().brightnessCap;
+    const bool automatic = brightnessAutomatic();
+    if (automatic && !luxValid_) {
+        std::string hint = lightGrace_ && lightSource_ ? (ru ? "Ждём датчик" : "Waiting")
+                                                          : (ru ? "Резерв" : "Fallback");
+        if (cap < 100)
+            hint += (ru ? " · до " : " · max ") + std::to_string(cap) + "%";
+        return hint;
+    }
+    if (cap < 100)
+        return (ru ? "Профиль до " : "Profile max ") + std::to_string(cap) + "%";
+    if (automatic)
+        return ru ? "Автоматически" : "Automatic";
+    return ru ? "Вручную" : "Manual";
+}
+
+Error Core::brightnessRender(FlintRender::Scene &scene) {
+    const bool ru = locale_.contains("language_code") && locale_.at("language_code") == "ru";
+    const bool automatic = brightnessAutomatic();
+    const bool available = automatic || quick_.automaticAvailable;
+    const auto level = manualBrightness();
+    Values values;
+    values["display.now"] = (ru ? "Сейчас " : "Current ") + brightnessNow();
+    values["display.hint"] =
+        quick_.error != Error::ok ? (ru ? "Ошибка записи" : "Save failed") : brightnessHint(ru);
+    values["display.auto"] = ru ? "Автояркость" : "Auto brightness";
+    values["display.state"] = !available ? (ru ? "Нет" : "N/A")
+        : automatic                      ? (ru ? "Вкл" : "On")
+                                         : (ru ? "Выкл" : "Off");
+    values["display.manual"] = ru ? "Ручная яркость" : "Manual brightness";
+    values["display.level"] = std::to_string(level) + "%";
+    const auto error = presentation_->render(values, scene);
+    if (error != Error::ok)
+        return error;
+    if (scene.count != 13)
+        return Error::invalid_package;
+    constexpr uint16_t pressed = 0xfffa, muted = 0xfff9;
+    if (!available)
+        scene.ops[4].color = scene.ops[5].color = muted;
+    if (automatic)
+        scene.ops[7].color = scene.ops[8].color = muted;
+    if (automatic || level <= 5)
+        scene.ops[10].color = muted;
+    if (automatic || level >= 100)
+        scene.ops[12].color = muted;
+    if (quick_.pressed == QuickAction::automatic)
+        scene.ops[3].color = pressed;
+    if (quick_.pressed == QuickAction::darker)
+        scene.ops[9].color = pressed;
+    if (quick_.pressed == QuickAction::brighter)
+        scene.ops[11].color = pressed;
+    return Error::ok;
+}
+
 Error Core::quickRender(FlintRender::Scene &scene) {
+    if (quick_.page == QuickAction::brightness)
+        return brightnessRender(scene);
     const auto local = [&](const char *key, const char *fallback) {
         const auto it = locale_.find(key);
         return it == locale_.end() ? std::string(fallback) : uiText(it->second, 192);
