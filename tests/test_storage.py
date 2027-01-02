@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,7 +15,7 @@ CHECK = Path(sys.argv.pop(1)).resolve()
 sys.path.insert(0, str(ROOT / "tools"))
 from build_package import HEADER
 from compile_ignite import compile_project
-from ignite_storage import Inventory, snapshot as scan_entries
+from ignite_storage import AccountingError, Inventory, directory, read_file, snapshot as scan_entries
 
 
 class StorageTests(unittest.TestCase):
@@ -53,6 +54,41 @@ class StorageTests(unittest.TestCase):
         for totals in report["roots"].values():
             self.assertEqual(totals["total"], sum(v for k, v in totals.items() if k != "total"))
         return report
+
+    def test_windows_creation_and_change_times(self):
+        # Windows CPython 3.12 exposes creation time as path ctime, while
+        # fstat can expose ChangeTime. Both supply the same birthtime.
+        data = b"\x00\r\n\x1a\xff"
+        name = "binary.ignit"
+        (self.factory / name).write_bytes(data)
+        fields = dict(st_dev=5, st_ino=7, st_size=len(data), st_nlink=1,
+                      st_mtime_ns=30, st_birthtime_ns=10)
+        initial = SimpleNamespace(**fields, st_ctime_ns=10)
+        opened = SimpleNamespace(**fields, st_ctime_ns=40)
+        changed = SimpleNamespace(**fields, st_ctime_ns=41)
+        with directory(self.factory) as (root, fd), patch("ignite_storage.os.name", "nt"):
+            with patch("ignite_storage.os.fstat", side_effect=[opened, opened]):
+                self.assertEqual(read_file(root, fd, name, initial, len(data)), data)
+            with patch("ignite_storage.os.fstat", side_effect=[opened, changed]):
+                with self.assertRaisesRegex(AccountingError, "changed"):
+                    read_file(root, fd, name, initial, len(data))
+            for key in ("st_dev", "st_ino", "st_size", "st_nlink", "st_mtime_ns", "st_birthtime_ns"):
+                replaced = SimpleNamespace(**(fields | {key: 99}), st_ctime_ns=40)
+                with self.subTest(key=key), patch("ignite_storage.os.fstat", return_value=replaced):
+                    with self.assertRaisesRegex(AccountingError, "changed"):
+                        read_file(root, fd, name, initial, len(data))
+
+    def test_replaced_file_with_same_size_and_mtime(self):
+        target = self.factory / "app.ignit"
+        target.write_bytes(b"first")
+        replacement = self.root / "replacement"
+        replacement.write_bytes(b"other")
+        with directory(self.factory) as (root, fd):
+            initial = scan_entries(root, fd)[target.name]
+            os.utime(replacement, ns=(initial.st_atime_ns, initial.st_mtime_ns))
+            replacement.replace(target)
+            with self.assertRaisesRegex(AccountingError, "changed"):
+                read_file(root, fd, target.name, initial, 5)
 
     def test_factory_and_shadowed_user(self):
         data = self.package(1)

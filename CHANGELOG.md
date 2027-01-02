@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Prevent `ignite storage` from reporting unchanged Windows files as modified when Python returns different creation and metadata change times for the path and open handle.
 - Keep taps and holds next to the Apps scroll indicator consistent when moves arrive together. Entering the visible track still cancels selection. Update Core and Launcher v9 together.
 - Show the complete package ID before removal, even when two IDs differ only in the middle. Keep both ends of long IDs visible in Apps details and results. Repeating a tap anywhere on the original removal button now cancels.
 - Consume the entire PWR click when dismissing a launcher card, confirmation or result so the selected app stays closed.

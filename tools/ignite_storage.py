@@ -50,8 +50,18 @@ def linked(info):
     return stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
 
 
+def file_identity(info):
+    # Windows CPython 3.12 can report creation time for stat().st_ctime_ns
+    # and metadata change time for fstat(). Compare creation times across APIs.
+    timestamp = info.st_ctime_ns
+    if os.name == "nt":
+        timestamp = getattr(info, "st_birthtime_ns", timestamp)
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, timestamp, info.st_nlink
+
+
 def fingerprint(info):
-    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_nlink
+    # Within the same API, also detect metadata changes during a read or scan.
+    return file_identity(info), info.st_ctime_ns
 
 
 @contextmanager
@@ -118,10 +128,11 @@ def read_file(path, fd, name, info, limit):
         raise AccountingError("oversized")
     handle = open_regular(path, fd, name)
     with os.fdopen(handle, "rb") as stream:
-        if fingerprint(os.fstat(handle)) != fingerprint(info):
+        opened = os.fstat(handle)
+        if file_identity(opened) != file_identity(info):
             raise AccountingError("changed")
         data = stream.read(limit + 1)
-        if len(data) != info.st_size or fingerprint(os.fstat(handle)) != fingerprint(info):
+        if len(data) != opened.st_size or fingerprint(os.fstat(handle)) != fingerprint(opened):
             raise AccountingError("changed")
         return data
 
