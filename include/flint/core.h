@@ -276,7 +276,8 @@ class Core {
     uint64_t pendingUiGeneration_{}, notifiedCatalog_{UINT64_MAX};
     void applyUiAction();
     struct PreviewTap {
-        InputEvent down, move, up;
+        InputEvent down, up;
+        MoveBounds bounds;
     };
     struct LauncherPreview {
         FlintRender::Scene scene;
@@ -426,6 +427,24 @@ class Core {
         failed,
         interrupted
     };
+    struct LauncherRow {
+        std::string name, target;
+        const char *label{};
+    };
+    static LauncherRow launcherRow(const Installed &app, const ComponentInfo &component);
+    std::string launcherLabel(const LauncherRow &item, int width) const;
+    struct LauncherDetails {
+        uint64_t generation{}, revision{};
+        LauncherRow row;
+        std::string publisher;
+        uint32_t version{};
+        bool factory{};
+    };
+    LauncherDetails details_;
+    bool showingDetails() const;
+    void checkDetails();
+    Error detailsInput(InputEvent event);
+    Error showDetails(std::string_view target);
     std::unique_ptr<Runtime> presentation_;
     OperationPhase operationPhase_{OperationPhase::complete};
     uint64_t operationOwner_{}, operationUntil_{UINT64_MAX}, operationPaintAt_{};
@@ -463,10 +482,6 @@ class Core {
     Principal metricPrincipal_{};
     uint64_t metricRuntime_{~uint64_t(0)}, metricCatalog_{~uint64_t(0)};
     bool metricIdentityValid_{}, metricFactory_{};
-    struct LauncherRow {
-        std::string name, target;
-        const char *label{};
-    };
     Runtime::LauncherPosition launcherPosition_;
     const Runtime::LauncherPosition *launcherStart(const Installed &app);
     void rememberLauncher();

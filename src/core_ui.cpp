@@ -18,7 +18,8 @@ Error Core::postInput(InputEvent event) {
     // Only synchronous modal actions need this check. Quick actions already wait for tick().
     if (event.kind == InputKind::touch_up && event.generation == runtime_.generation() &&
         platform_.system_ui && platform_.pairing_prompt &&
-        ((chooser_ && navigationContact_ && navigationContact_->pointer == event.pointer) ||
+        (((chooser_ || showingDetails()) && navigationContact_ &&
+             navigationContact_->pointer == event.pointer) ||
             (presentation_ && notice_ && presentationPointer_ == event.pointer))) {
         const auto code = platform_.pairing_prompt().code;
         const bool pairing = presentation_ && notice_ && noticeKey_ == "pairing";
@@ -48,6 +49,8 @@ Error Core::postInput(InputEvent event) {
     if (inputName(event.kind).empty() || event.pointer > 15 || event.x < -320 || event.x > 640 ||
         event.y < -320 || event.y > 640)
         return Error::invalid_argument;
+    if (showingDetails())
+        return detailsInput(event);
     if (quick_.owner)
         return quickInput(event);
     if (event.kind == InputKind::touch_cancel || event.kind == InputKind::focus_lost) {
@@ -149,6 +152,10 @@ void Core::applyUiAction() {
         error = activateRole(value == "clock" ? Role::clock
                 : value == "launcher"         ? Role::launcher
                                               : Role::settings);
+    } else if (action == "about") {
+        if (presentation_ || ringing_ || install_ || details_.revision != packages_.revision())
+            return;
+        error = showDetails(value);
     } else if (action == "launch") {
         const auto slash = value.find('/');
         error = launch(
@@ -215,6 +222,74 @@ std::string Core::uiText(std::string text, int width) {
     }
     text += "…";
     return text;
+}
+bool Core::showingDetails() const {
+    return presentation_ && presentation_->manifest().id == "system.launcher" &&
+        presentation_->component().id == "details";
+}
+void Core::checkDetails() {
+    if (showingDetails() &&
+        (details_.generation != runtime_.generation() ||
+            details_.revision != packages_.revision() || runtime_.state() != State::active)) {
+        presentation_.reset();
+        navigationContact_.reset();
+        operationDirty_ = true;
+    }
+}
+Error Core::showDetails(std::string_view target) {
+    const auto slash = target.find('/');
+    Installed app;
+    const auto error = packages_.locate(target.substr(0, slash), app);
+    if (error != Error::ok)
+        return error;
+    const auto component = target.substr(slash + 1);
+    const auto &items = app.manifest.components;
+    const auto selected = std::find_if(items.begin(), items.end(),
+        [&](const auto &item) { return item.id == component && launcherApp(app, item); });
+    if (!runtime_.factoryLauncher_ || selected == items.end())
+        return Error::permission_denied;
+    if (!presentation("system.launcher", "details"))
+        return Error::source_unavailable;
+    details_ = {runtime_.generation(), packages_.revision(), launcherRow(app, *selected),
+        std::move(app.manifest.publisher), app.manifest.version, app.factory};
+    notice_ = true;
+    noticeKey_ = "details";
+    operationUntil_ = UINT64_MAX;
+    operationDirty_ = true;
+    return Error::ok;
+}
+Error Core::detailsInput(InputEvent event) {
+    checkDetails();
+    if (!showingDetails())
+        return Error::ok;
+    if (event.kind == InputKind::focus_lost || event.kind == InputKind::touch_cancel) {
+        navigationContact_.reset();
+        return Error::ok;
+    }
+    if (event.kind == InputKind::touch_down && !navigationContact_)
+        navigationContact_ = NavigationContact{
+            runtime_.consumerGeneration(), event.at, event.value, event.x, event.y, event.pointer};
+    if (!navigationContact_ || navigationContact_->pointer != event.pointer)
+        return Error::ok;
+    auto &press = *navigationContact_;
+    const int dx = event.x - press.x, up = press.y - event.y;
+    const bool insideBack = event.x >= 0 && event.x < 58 && event.y >= 0 && event.y < 56;
+    press.moved |= !insideBack || std::abs(dx) + std::abs(up) > 8;
+    if (event.kind != InputKind::touch_up)
+        return Error::ok;
+    const bool home = press.y >= 212 && up >= 48 && up * 2 >= std::abs(dx) * 3;
+    const bool back = !press.moved || (dx >= 56 && dx * 2 >= std::abs(up) * 3);
+    navigationContact_.reset();
+    if (home || back) {
+        presentation_.reset();
+        operationDirty_ = true;
+        if (home) {
+            pendingUiAction_ = "role";
+            pendingUiValue_ = "clock";
+            pendingUiGeneration_ = event.generation;
+        }
+    }
+    return Error::ok;
 }
 bool Core::presentation(std::string_view id, std::string_view component) {
     if (!platform_.system_ui)
@@ -292,6 +367,7 @@ void Core::operationUpdate(OperationPhase phase, uint32_t done, uint32_t total, 
         operationDirty_ = true;
 }
 bool Core::operationTick(bool deferredBrightness) {
+    checkDetails();
     if (platform_.system_ui && platform_.pairing_prompt) {
         const auto prompt = platform_.pairing_prompt();
         if (prompt.code >= 0 && prompt.code <= 999999) {
@@ -348,6 +424,22 @@ bool Core::operationTick(bool deferredBrightness) {
 Error Core::operationRender(FlintRender::Scene &scene) {
     if (quick_.owner)
         return quickRender(scene);
+    if (showingDetails()) {
+        const bool ru = locale_.contains("language_code") && locale_.at("language_code") == "ru";
+        const auto &d = details_;
+        const auto slash = d.row.target.find('/');
+        return presentation_->render(
+            {{"details.name", launcherLabel(d.row, 194)},
+                {"details.origin",
+                    d.factory ? (ru ? "Системное" : "System")
+                              : (ru ? "Пользовательское" : "User installed")},
+                {"details.id", d.row.target.substr(0, slash)},
+                {"details.component", d.row.target.substr(slash)},
+                {"details.publisherLabel", ru ? "Издатель" : "Publisher"},
+                {"details.publisher", d.publisher},
+                {"details.version", (ru ? "Версия " : "Version ") + std::to_string(d.version)}},
+            scene);
+    }
     Values values;
     for (const auto &[key, value] : locale_)
         values["locale:" + key] = value;

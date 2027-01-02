@@ -140,6 +140,55 @@ void Core::rememberLauncher() {
     if (previewAttempt_ != UINT64_MAX)
         invalidateLauncherPreview();
 }
+Core::LauncherRow Core::launcherRow(const Installed &installed, const ComponentInfo &component) {
+    const auto &manifest = installed.manifest;
+    LauncherRow item{manifest.name, manifest.id + "/" + component.id};
+    if (installed.factory) {
+        if (manifest.id == "system.watchfaces")
+            item.label = "watchfaces";
+        else if (component.role == Role::settings)
+            item.label = "settings";
+        else if (manifest.id == "system.calendar")
+            item.label = "events";
+        else if (manifest.id == "system.timer")
+            item.label = "countdown";
+        else if (manifest.id == "system.alarms")
+            item.label = "alarms";
+        else if (manifest.id == "system.services")
+            item.label = "services";
+    }
+    return item;
+}
+std::string Core::launcherLabel(const LauncherRow &item, int width) const {
+    std::string result = item.name;
+    if (item.label) {
+        const auto label = locale_.find(item.label);
+        if (label != locale_.end())
+            result = label->second;
+        else if (std::string_view(item.label) == "countdown" ||
+            std::string_view(item.label) == "events") {
+            const auto code = locale_.find("language_code");
+            if (code != locale_.end() && code->second == "ru")
+                result = std::string_view(item.label) == "events" ? "События" : "Отсчёт";
+        }
+    }
+    // Body returns the '?' bitmap for missing glyphs. Preserve literal question
+    // marks and mixed names, but do not count spaces or an added ellipsis as ink.
+    const auto *missing = FlintRender::glyph(FlintRender::Body, '?').alpha;
+    const auto *bytes = reinterpret_cast<const uint8_t *>(result.data());
+    bool readable = false;
+    for (size_t cursor = 0; cursor < result.size();) {
+        const auto cp = FlintRender::nextCodepoint(bytes, result.size(), cursor);
+        const auto glyph = FlintRender::glyph(FlintRender::Body, cp);
+        if (cp == '?' || (glyph.height && glyph.alpha != missing)) {
+            readable = true;
+            break;
+        }
+    }
+    if (!readable)
+        result = item.target.substr(0, item.target.find('/'));
+    return uiText(std::move(result), width);
+}
 void Core::prepareLauncher(
     uint32_t first, const std::function<void(const Installed &)> &onPackage) {
     const auto revision = packages_.revision();
@@ -168,24 +217,7 @@ void Core::prepareLauncher(
                     launcher_ += manifest.name + "  ";
             }
             if (index >= first && index - first < launcherRows_.size()) {
-                auto &item = launcherRows_[index - first];
-                item.name = manifest.name;
-                item.target = manifest.id + "/" + component.id;
-                item.label = nullptr;
-                if (installed.factory) {
-                    if (manifest.id == "system.watchfaces")
-                        item.label = "watchfaces";
-                    else if (component.role == Role::settings)
-                        item.label = "settings";
-                    else if (manifest.id == "system.calendar")
-                        item.label = "events";
-                    else if (manifest.id == "system.timer")
-                        item.label = "countdown";
-                    else if (manifest.id == "system.alarms")
-                        item.label = "alarms";
-                    else if (manifest.id == "system.services")
-                        item.label = "services";
-                }
+                launcherRows_[index - first] = launcherRow(installed, component);
                 icons_.remember(revision, index, installed);
             }
             ++index;
@@ -456,34 +488,7 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
             return Error::source_unavailable;
         if (target)
             return reply.assign(item.target);
-        std::string result = item.name;
-        if (item.label) {
-            const auto label = locale_.find(item.label);
-            if (label != locale_.end())
-                result = label->second;
-            else if (std::string_view(item.label) == "countdown" ||
-                std::string_view(item.label) == "events") {
-                const auto code = locale_.find("language_code");
-                if (code != locale_.end() && code->second == "ru")
-                    result = std::string_view(item.label) == "events" ? "События" : "Отсчёт";
-            }
-        }
-        // Body returns the '?' bitmap for missing glyphs. Preserve literal question
-        // marks and mixed names, but do not count spaces or an added ellipsis as ink.
-        const auto *missing = FlintRender::glyph(FlintRender::Body, '?').alpha;
-        const auto *bytes = reinterpret_cast<const uint8_t *>(result.data());
-        bool readable = false;
-        for (size_t cursor = 0; cursor < result.size();) {
-            const auto cp = FlintRender::nextCodepoint(bytes, result.size(), cursor);
-            const auto glyph = FlintRender::glyph(FlintRender::Body, cp);
-            if (cp == '?' || (glyph.height && glyph.alpha != missing)) {
-                readable = true;
-                break;
-            }
-        }
-        if (!readable)
-            result = item.target.substr(0, item.target.find('/'));
-        result = uiText(std::move(result), 164);
+        auto result = launcherLabel(item, 164);
         if (row) {
             const auto limit = MaxAppString - item.target.size() - 4;
             if (result.size() > limit) {
@@ -515,7 +520,12 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
         } else if (key == "role") {
             if (value != "clock" && value != "launcher" && value != "settings")
                 return Error::invalid_argument;
-        } else if (key == "launch") {
+        } else if (key == "launch" || key == "about") {
+            if (key == "about") {
+                if (&host != &foregroundBinding_ || !runtime_.factoryLauncher_)
+                    return Error::permission_denied;
+                details_.revision = packages_.revision();
+            }
             const auto slash = value.find('/');
             if (slash == std::string_view::npos || !identifier(value.substr(0, slash)) ||
                 !identifier(value.substr(slash + 1)))
@@ -1378,7 +1388,8 @@ Error Core::activateRole(Role role, std::string_view selection) {
                 const auto full = installed.manifest.id + "/" + component.id;
                 const bool choose = pass == 0 ? !selected.empty() && full == selected
                                               : installed.factory && component.role == role;
-                if (!choose || (platform_.safe_mode && !installed.factory) ||
+                if (!choose || full == "system.launcher/details" ||
+                    (platform_.safe_mode && !installed.factory) ||
                     (role == Role::clock &&
                         (component.role != role || component.type != Component::watchface)) ||
                     (installed.path == triedPath && component.id == triedComponent)) {
@@ -1418,6 +1429,9 @@ Error Core::activateRole(Role role, std::string_view selection) {
 }
 
 Error Core::launch(std::string_view id, std::string_view component) {
+    // Only the factory presentation supplies the selected component and its revision.
+    if (id == "system.launcher" && component == "details")
+        return Error::permission_denied;
     if (platform_.safe_mode || powerPolicy().watchOnly) {
         if (id == "system.clock" && component == "main")
             return showWatchOnlyClock();
@@ -2020,6 +2034,7 @@ bool Core::prewarmLauncherPreview(bool (*inputPending)()) {
 }
 Error Core::scene(FlintRender::Scene &scene) {
     TimingScope timing(platform_.microseconds, sceneTiming_);
+    checkDetails();
     if (chooser_ && !chooserValid())
         closeChooser();
     if (quick_.owner && !quickValid())

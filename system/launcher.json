@@ -2,7 +2,7 @@
     "id": "system.launcher",
     "name": "Launcher",
     "publisher": "deetech",
-    "version": 7,
+    "version": 8,
     "components": [
         {
             "id": "main",
@@ -19,7 +19,6 @@
                 },
                 {
                     "kind": "rounded",
-                    "id": "highlight",
                     "x": 16,
                     "y": 10,
                     "w": 246,
@@ -38,7 +37,6 @@
                 },
                 {
                     "kind": "text",
-                    "id": "name",
                     "x": 84,
                     "y": 25,
                     "text": "${app.row0}",
@@ -51,7 +49,6 @@
                 },
                 {
                     "kind": "rect",
-                    "id": "divider",
                     "x": 84,
                     "y": 63,
                     "w": 168,
@@ -188,7 +185,6 @@
                 },
                 {
                     "kind": "rounded",
-                    "id": "track",
                     "x": 269,
                     "y": 43,
                     "w": 3,
@@ -208,7 +204,6 @@
                 },
                 {
                     "kind": "text",
-                    "id": "empty",
                     "x": 20,
                     "y": 109,
                     "text": "${locale:empty_apps}",
@@ -221,7 +216,6 @@
                 },
                 {
                     "kind": "text",
-                    "id": "empty_hint",
                     "x": 20,
                     "y": 138,
                     "text": "${locale:install_flare}",
@@ -244,7 +238,7 @@
                 "system.settings.read"
             ],
             "app_api": 1,
-            "capabilities": 6209,
+            "capabilities": 71745,
             "budget": {
                 "internal": 49152,
                 "external": 0,
@@ -257,6 +251,131 @@
                     "scripts/touch.lua"
                 ]
             }
+        },
+        {
+            "id": "details",
+            "type": "widget",
+            "ui": [
+                {
+                    "kind": "rect",
+                    "x": 0,
+                    "y": 0,
+                    "w": 280,
+                    "h": 240,
+                    "color": "theme.background"
+                },
+                {
+                    "kind": "rounded",
+                    "x": 14,
+                    "y": 10,
+                    "w": 38,
+                    "h": 38,
+                    "extra": 19,
+                    "color": "theme.surface"
+                },
+                {
+                    "kind": "bitmap",
+                    "x": 25,
+                    "y": 21,
+                    "bits": "00000038007000e001c0038007000e000e000700038001c000e0007000380000",
+                    "scale": 1,
+                    "color": "theme.accent"
+                },
+                {
+                    "kind": "text",
+                    "x": 62,
+                    "y": 18,
+                    "w": 194,
+                    "h": 22,
+                    "center": false,
+                    "overflow": "ellipsis",
+                    "text": "${details.name}",
+                    "color": "theme.text"
+                },
+                {
+                    "kind": "text",
+                    "x": 23,
+                    "y": 58,
+                    "w": 234,
+                    "h": 22,
+                    "center": false,
+                    "overflow": "ellipsis",
+                    "text": "${details.origin}",
+                    "color": "theme.accent"
+                },
+                {
+                    "kind": "text",
+                    "x": 23,
+                    "y": 86,
+                    "w": 234,
+                    "h": 22,
+                    "center": false,
+                    "overflow": "ellipsis",
+                    "text": "${details.id}",
+                    "color": "theme.text"
+                },
+                {
+                    "kind": "text",
+                    "x": 23,
+                    "y": 111,
+                    "w": 234,
+                    "h": 22,
+                    "center": false,
+                    "overflow": "ellipsis",
+                    "text": "${details.component}",
+                    "color": "theme.muted"
+                },
+                {
+                    "kind": "rect",
+                    "x": 23,
+                    "y": 140,
+                    "w": 234,
+                    "h": 1,
+                    "color": "theme.surface"
+                },
+                {
+                    "kind": "text",
+                    "x": 23,
+                    "y": 150,
+                    "w": 234,
+                    "h": 22,
+                    "center": false,
+                    "overflow": "ellipsis",
+                    "text": "${details.publisherLabel}",
+                    "color": "theme.muted"
+                },
+                {
+                    "kind": "text",
+                    "x": 23,
+                    "y": 173,
+                    "w": 234,
+                    "h": 22,
+                    "center": false,
+                    "overflow": "ellipsis",
+                    "text": "${details.publisher}",
+                    "color": "theme.text"
+                },
+                {
+                    "kind": "text",
+                    "x": 29,
+                    "y": 205,
+                    "w": 222,
+                    "h": 22,
+                    "center": false,
+                    "overflow": "ellipsis",
+                    "text": "${details.version}",
+                    "color": "theme.accent"
+                }
+            ],
+            "permissions": [
+                "ui.render"
+            ],
+            "budget": {
+                "internal": 24576,
+                "external": 0,
+                "instructions": 4096
+            },
+            "capabilities": 1
         }
     ]
 }
