@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Keep an app's temporary brightness request and ambient light filter intact when muting or restoring sound.
 - Refresh the `${settings:audio_muted}` binding when saving succeeds but the audio adapter reports an error. The saved mode is [applied again at startup](docs/en/SENSORS.md).
 - Keep the default language selection unset if the first language change fails. Saving another setting no longer stores an empty locale role.
 - Preserve saved roles and the Watch only profile if Companion `recover` cannot load the factory providers, render the first clock frame or save settings. Relaunching the previous screen loses unsaved Lua state.

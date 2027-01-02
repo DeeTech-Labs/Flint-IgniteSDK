@@ -28,6 +28,7 @@ blocks new beeps. On failure, a tone already playing may continue.
 The `mute_apply_error` diagnostic reports the last result. Retry by writing
 the same value or tapping the bell marked **Error**. On the next startup with
 an available adapter, Core applies the saved mode again.
+Muting or restoring sound keeps the current temporary brightness request and the ambient light filter intact.
 
 A successful `settings_set` for `brightness_fallback` confirms that Core saved the preference. `settings_get` returns that value even if the driver rejects a later brightness change. A failed write to `settings.bin.tmp` leaves the previous preference intact. In automatic mode with unavailable ALS, check `brightness_apply_error` in `diagnostics` after the next policy tick. A nonzero value indicates an error. Core retries after one second. With no slider drag in progress, Quick settings shows the last acknowledged level or a dash on error. The profile cap and gradual adjustment can keep the level below the requested fallback.
 

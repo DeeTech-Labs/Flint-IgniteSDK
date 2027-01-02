@@ -53,9 +53,6 @@ Error Core::systemSetting(std::string_view key, std::string_view value, bool man
     if (error != Error::ok)
         settings_ = previous;
     else {
-        brightnessUntil_ = 0;
-        luxValid_ = false;
-        systemNext_ = 0;
         if (key == "audio_muted") {
             quickSettingChanged(QuickAction::sound, QuickAction::none);
             if (ringing_)
@@ -71,6 +68,9 @@ Error Core::systemSetting(std::string_view key, std::string_view value, bool man
             }
             return muteError_;
         }
+        brightnessUntil_ = 0;
+        luxValid_ = false;
+        systemNext_ = 0;
         if (key == "brightness_manual" || key == "brightness_mode")
             quickSettingChanged(QuickAction::level, QuickAction::automatic);
     }

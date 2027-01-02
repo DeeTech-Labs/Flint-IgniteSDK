@@ -473,6 +473,14 @@ static void hardwareTests(const fs::path &root, const char *factory) {
     CHECK(overrideBrightness() == "0");
     step();
     CHECK(brightness.back() == 90);
+    // A sound setting must not cancel an unrelated five-second brightness request.
+    const auto beforeMute = brightness.size();
+    setting("audio_muted", "1");
+    step();
+    CHECK(muted && brightness.size() == beforeMute && brightness.back() == 90);
+    setting("audio_muted", "0");
+    step();
+    CHECK(!muted && brightness.size() == beforeMute && brightness.back() == 90);
     setting("power_profile", "economy");
     step(0);
     CHECK(brightness.back() == 40);
