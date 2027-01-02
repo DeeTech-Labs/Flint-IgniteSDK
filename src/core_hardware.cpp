@@ -172,17 +172,20 @@ void Core::brightnessTick(uint64_t at) {
     const unsigned light = quick_.lightDrag ? quick_.lightDrag : quick_.lightLevel;
     // Keep app expiry and ALS live beneath the panel. A temporary change and its
     // rollback bypass ALS slew, but never bypass the final profile ceiling.
-    const bool restoring = lightOverride_ && !light;
+    const bool firstRestore = lightState_ == LightState::active && !light;
+    const bool restoring = lightState_ != LightState::idle && !light;
     if (light)
         target = light;
     target = std::min(target, cap);
-    const bool retry = brightnessError_ != Error::ok;
+    const bool retry = brightnessError_ != Error::ok ||
+        lightState_ == LightState::restoring || lightState_ == LightState::waiting;
     // A newly lowered ceiling takes effect on this tick, even within the ALS
     // deadband. Keep the usual retry interval if the adapter rejects the write.
     const bool overCap = brightness_ <= 100 && brightness_ > cap;
-    const bool due = (!retry && (restoring || light || brightness_ > 100 || overCap)) ||
+    const bool due = firstRestore || (!retry && (light || brightness_ > 100 || overCap)) ||
         at < brightnessAt_ || at - brightnessAt_ >= 1000;
-    if (!due && (retry || target != brightness_) && brightnessAt_ <= UINT64_MAX - 1000)
+    if (!due && lightState_ != LightState::waiting && (retry || target != brightness_) &&
+        brightnessAt_ <= UINT64_MAX - 1000)
         systemNext_ = std::min(systemNext_, brightnessAt_ + 1000);
     const bool filtered =
         !light && !restoring && automatic && !brightnessUntil_ && brightness_ <= 100 && !overCap;
@@ -197,11 +200,18 @@ void Core::brightnessTick(uint64_t at) {
         brightnessAt_ = at;
         if (brightnessError_ == Error::ok)
             brightness_ = value;
-        else
+        else if (!restoring || firstRestore)
             systemNext_ = std::min(systemNext_, at > UINT64_MAX - 1000 ? UINT64_MAX : at + 1000);
-    }
-    // A failed restore still needs the full policy value on its scheduled retry.
-    lightOverride_ = light || (restoring && brightnessError_ != Error::ok);
+        // One scheduled retry. Persistent failures wait for independent ticks
+        // without releasing the frame gate or reusing a cached policy target.
+        if (restoring)
+            lightState_ = brightnessError_ == Error::ok ? LightState::idle
+                : firstRestore                          ? LightState::restoring
+                                                       : LightState::waiting;
+    } else if (firstRestore && !delta && !retry)
+        lightState_ = LightState::idle;
+    if (light)
+        lightState_ = LightState::active;
 }
 static const char *bleLabel(BleLinkState state, bool ru) {
     switch (state) {

@@ -145,7 +145,9 @@ class Core {
     sensors::SourceId lightSource_{};
     double filteredLux_{};
     uint64_t lightSample_{}, lightGeneration_{};
-    bool luxValid_{}, lightOverride_{};
+    bool luxValid_{};
+    enum class LightState : uint8_t { idle, active, restoring, waiting };
+    LightState lightState_{};
     unsigned brightness_{101}, brightnessOverride_{};
     uint64_t brightnessAt_{}, brightnessUntil_{}, brightnessOwner_{};
     uint64_t systemNext_{UINT64_MAX};
@@ -520,6 +522,10 @@ public:
     // Owner thread. Consume an active-screen PWR click only for touch guard.
     // An off-screen click belongs to the display adapter and must wake the panel.
     bool consumePowerButton(DisplayState display);
+    // Owner thread, after successful display shutdown only. Does not change app focus or lock.
+    void notifyDisplayOff();
+    // Do not expose the next ordinary frame until the HAL acknowledges restoration.
+    bool brightnessRestorePending() const;
     // Owner thread. Effective motion policy, including the active power profile.
     bool reducedMotion() const;
     // Pass off only after confirmed panel shutdown. Use active while dimming or restoring.

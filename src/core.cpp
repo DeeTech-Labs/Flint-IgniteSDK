@@ -774,6 +774,11 @@ uint64_t Core::nextWake(DisplayState display) const {
         runtime_.nextWake(), sensors_.nextWake(foregroundBinding_.key), backgroundNextWake(),
         systemNext_, alarmNext_, timer_.deadline, nextEpochSave_, startupUntil_, operationUntil_,
         quick_.releaseAt});
+    // While the OS needs a visible frame, keep a rate-limited restore deadline.
+    // A sleeping panel gets one scheduled retry, then waits for an independent wake.
+    if (display == DisplayState::active && lightState_ == LightState::waiting &&
+        brightnessAt_ <= UINT64_MAX - 1000)
+        next = std::min(next, brightnessAt_ + 1000);
     // Backend conversion/sampling deadlines must wake an otherwise idle Core. Do not use
     // Broker's combined wake here: a throttled service's pending event must wait for tokens.
     if (platform_.sensors)
@@ -2577,7 +2582,7 @@ Frame Core::handle(const Frame &request, Session &session) {
             if (platform_.present && presentation_ && !notice_ &&
                 operationPhase_ == OperationPhase::removing) {
                 FlintRender::Scene status;
-                if (scene(status) == Error::ok)
+                if (scene(status) == Error::ok && !brightnessRestorePending())
                     platform_.present(status);
             }
             error = removePackage(id, false);
@@ -3002,6 +3007,9 @@ Frame Core::handle(const Frame &request, Session &session) {
             fail(Error::not_supported);
             break;
         }
+    // A Companion role change can replace the owner before either scene() or tick().
+    if (quick_.page == QuickAction::light && !quickValid())
+        closeQuick();
     if (error == Error::ok && request.method != Method::scene && request.method != Method::info &&
         request.method != Method::packages && request.method != Method::package_read &&
         request.method != Method::permissions_get && request.method != Method::settings_get &&

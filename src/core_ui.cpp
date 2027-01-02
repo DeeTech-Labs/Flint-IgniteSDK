@@ -426,6 +426,7 @@ bool Core::quickValid() const {
 void Core::closeQuick() {
     if (!quick_.owner)
         return;
+    const bool flashlight = quick_.page == QuickAction::light;
     quick_ = {};
     navigationContact_.reset();
     presentation_.reset();
@@ -433,6 +434,20 @@ void Core::closeQuick() {
     operationUntil_ = UINT64_MAX;
     operationDirty_ = true;
     notice_ = false;
+    if (flashlight && lightState_ == LightState::active)
+        brightnessTick(platform_.monotonic());
+}
+
+void Core::notifyDisplayOff() {
+    if (quick_.page == QuickAction::light)
+        closeQuick();
+    else if (quick_.pending == QuickAction::light || quick_.pressed == QuickAction::light)
+        cancelQuickContact();
+}
+
+bool Core::brightnessRestorePending() const {
+    return lightState_ == LightState::restoring || lightState_ == LightState::waiting ||
+        (lightState_ == LightState::active && (quick_.page != QuickAction::light || !quickValid()));
 }
 
 // A committed setting can replace the action under a held or just-released finger.
@@ -633,6 +648,8 @@ void Core::quickTick() {
     }
     const auto action = quick_.pending == QuickAction::unlock ? QuickAction::tools : quick_.pending;
     quick_.pending = QuickAction::none;
+    if (action == QuickAction::light && brightnessRestorePending())
+        return;
     // Sample only on entry or an existing tick of the visible tools page.
     if (platform_.ble_link_state &&
         (action == QuickAction::tools ||
