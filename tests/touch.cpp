@@ -442,6 +442,7 @@ int main(int argc, char **argv) {
     CHECK(nearLauncher(0));
     // A small move can cross a row boundary even inside the tap tolerance.
     CHECK(touch(InputKind::touch_down, 139, 63));
+    CHECK(touch(InputKind::touch_move, 144, 63)); // Larger movement inside the row.
     CHECK(touch(InputKind::touch_move, 139, 64));
     CHECK(touch(InputKind::touch_move, 139, 63));
     CHECK(touch(InputKind::touch_up, 139, 63));
@@ -969,6 +970,7 @@ int main(int argc, char **argv) {
     CHECK(touch(InputKind::touch_up, 100, 100));
     CHECK(text(core).find("Timeout:5") != std::string::npos && core.screenTimeoutSeconds() == 30);
     CHECK(text(core).find("Power:5") != std::string::npos);
+    CHECK(text(core).find("About:5") != std::string::npos);
     CHECK(text(core).find("Action:5") != std::string::npos &&
         !radio); // Factory role spoofing is denied.
 

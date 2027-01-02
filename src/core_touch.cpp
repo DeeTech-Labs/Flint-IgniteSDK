@@ -569,14 +569,10 @@ Error Core::edgeInput(InputEvent event) {
             edge.tap.reset();
         else {
             event.at = at;
-            if (event.kind == InputKind::touch_move) {
-                // Preserve the largest excursion for the launcher's hit test,
-                // even if the finger returns to its starting point before release.
-                auto &move = edge.tap->move;
-                if (move.kind != InputKind::touch_move || distance(event) > distance(move))
-                    move = event;
+            // Replay the full excursion, including smaller moves across row edges.
+            edge.tap->bounds.include({int16_t(event.x - edge.origin), event.y});
+            if (event.kind == InputKind::touch_move)
                 return Error::ok;
-            }
             edge.tap->up = event;
         }
     }
@@ -589,7 +585,7 @@ Error Core::edgeInput(InputEvent event) {
             edge.previewCatalog == packages_.revision() && event.x >= edge.offset &&
             event.x < 280 && event.y >= 0 && event.y < 240) {
             event.at = at;
-            edge.tap = PreviewTap{event, {}, {}};
+            edge.tap = PreviewTap{event, {}, {int16_t(event.x - edge.offset), event.y}};
         }
         edge.pointer = event.pointer;
         edge.startX = event.x;
@@ -668,11 +664,11 @@ void Core::finishEdge(uint64_t at) {
     const auto post = [&](InputEvent event) {
         event.x -= origin;
         event.generation = current;
-        return runtime_.postInput(event) == Error::ok;
+        return (event.kind == InputKind::touch_up ? runtime_.queueInput(event, tap->bounds)
+                                                  : runtime_.postInput(event)) == Error::ok;
     };
     const auto queued = runtime_.inputSize_;
-    if (!post(tap->down) || (tap->move.kind == InputKind::touch_move && !post(tap->move)) ||
-        !post(tap->up))
+    if (!post(tap->down) || !post(tap->up))
         runtime_.inputSize_ = queued;
 }
 bool Core::edgeTick() {
@@ -824,6 +820,18 @@ Error Core::homeInput(InputEvent event) {
     if (event.pointer > 15 || event.x < -320 || event.x > 640 || event.y < -320 || event.y > 640 ||
         event.at > uint64_t(INT64_MAX))
         return Error::invalid_argument;
+    if (runtime_.factoryLauncher_ && event.at) {
+        // Only the adapter's monotonic samples can establish a hold. A delayed tick
+        // must never lengthen an ordinary tap.
+        const bool same = navigationContact_ && navigationContact_->pointer == event.pointer;
+        if (event.at > platform_.monotonic() || (same && event.at < navigationContact_->at)) {
+            if (same) {
+                navigationContact_.reset();
+                runtime_.cancelTouches();
+            }
+            return Error::invalid_argument;
+        }
+    }
     if (navigationContact_ && navigationContact_->pointer == event.pointer &&
         (event.kind == InputKind::touch_move || event.kind == InputKind::touch_up) &&
         runtime_.manifest().id == "system.calendar" && runtime_.component().id == "edit" &&

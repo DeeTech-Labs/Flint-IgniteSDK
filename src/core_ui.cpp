@@ -18,7 +18,8 @@ Error Core::postInput(InputEvent event) {
     // Only synchronous modal actions need this check. Quick actions already wait for tick().
     if (event.kind == InputKind::touch_up && event.generation == runtime_.generation() &&
         platform_.system_ui && platform_.pairing_prompt &&
-        ((chooser_ && navigationContact_ && navigationContact_->pointer == event.pointer) ||
+        (((chooser_ || showingDetails()) && navigationContact_ &&
+             navigationContact_->pointer == event.pointer) ||
             (presentation_ && notice_ && presentationPointer_ == event.pointer))) {
         const auto code = platform_.pairing_prompt().code;
         const bool pairing = presentation_ && notice_ && noticeKey_ == "pairing";
@@ -226,15 +227,14 @@ Error Core::showDetails(std::string_view target) {
         return error;
     const auto component = target.substr(slash + 1);
     const auto &items = app.manifest.components;
-    if (!runtime_.factoryLauncher_ ||
-        std::none_of(items.begin(), items.end(),
-            [&](const auto &item) { return item.id == component && launcherApp(app, item); }))
+    const auto selected = std::find_if(items.begin(), items.end(),
+        [&](const auto &item) { return item.id == component && launcherApp(app, item); });
+    if (!runtime_.factoryLauncher_ || selected == items.end())
         return Error::permission_denied;
     if (!presentation("system.launcher", "details"))
         return Error::source_unavailable;
-    details_ = {runtime_.generation(), packages_.revision(), std::move(app.manifest.name),
-        std::move(app.manifest.id), std::string(component), std::move(app.manifest.publisher),
-        app.manifest.version, app.factory};
+    details_ = {runtime_.generation(), packages_.revision(), launcherRow(app, *selected),
+        std::move(app.manifest.publisher), app.manifest.version, app.factory};
     notice_ = true;
     noticeKey_ = "details";
     operationUntil_ = UINT64_MAX;
@@ -256,13 +256,12 @@ Error Core::detailsInput(InputEvent event) {
         return Error::ok;
     auto &press = *navigationContact_;
     const int dx = event.x - press.x, up = press.y - event.y;
-    press.moved |= std::abs(dx) + std::abs(up) > 8;
+    const bool insideBack = event.x >= 0 && event.x < 58 && event.y >= 0 && event.y < 56;
+    press.moved |= !insideBack || std::abs(dx) + std::abs(up) > 8;
     if (event.kind != InputKind::touch_up)
         return Error::ok;
     const bool home = press.y >= 212 && up >= 48 && up * 2 >= std::abs(dx) * 3;
-    const bool back =
-        (!press.moved && press.x < 58 && press.y < 56 && event.x < 58 && event.y < 56) ||
-        (dx >= 56 && dx * 2 >= std::abs(up) * 3);
+    const bool back = !press.moved || (dx >= 56 && dx * 2 >= std::abs(up) * 3);
     navigationContact_.reset();
     if (home || back) {
         presentation_.reset();
@@ -411,12 +410,14 @@ Error Core::operationRender(FlintRender::Scene &scene) {
     if (showingDetails()) {
         const bool ru = locale_.contains("language_code") && locale_.at("language_code") == "ru";
         const auto &d = details_;
+        const auto slash = d.row.target.find('/');
         return presentation_->render(
-            {{"details.name", d.name},
+            {{"details.name", launcherLabel(d.row, 194)},
                 {"details.origin",
                     d.factory ? (ru ? "Системное" : "System")
                               : (ru ? "Пользовательское" : "User installed")},
-                {"details.id", d.package}, {"details.component", "/" + d.component},
+                {"details.id", d.row.target.substr(0, slash)},
+                {"details.component", d.row.target.substr(slash)},
                 {"details.publisherLabel", ru ? "Издатель" : "Publisher"},
                 {"details.publisher", d.publisher},
                 {"details.version", (ru ? "Версия " : "Version ") + std::to_string(d.version)}},

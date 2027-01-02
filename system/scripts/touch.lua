@@ -65,8 +65,10 @@ local function touch(kind,x,y,id,at,x1,y1,x2,y2)
             end
             last_at,last_y=at,y
         end
+        -- The preview can forward the whole contact with its release.
+        if pressed>=0 and (hit(x1,y1)~=pressed or hit(x2,y2)~=pressed or
+            (x2>=269 and hit(x2,y1)~=pressed)) then pressed=-1 end
         if kind=='touch_move' then
-            if hit(x1,y1)~=pressed or hit(x2,y2)~=pressed then pressed=-1 end
             draw()
             return
         end

@@ -238,7 +238,7 @@
                 "system.settings.read"
             ],
             "app_api": 1,
-            "capabilities": 6209,
+            "capabilities": 71745,
             "budget": {
                 "internal": 49152,
                 "external": 0,

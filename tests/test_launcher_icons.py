@@ -27,5 +27,16 @@ with tempfile.TemporaryDirectory() as directory:
         project['id']=f'app.{index:03d}.'+'x'*56
         project['name']=names[index%len(names)]
         (factory/f'app-{index:03d}.ignit').write_bytes(compile_project(project,ROOT/'examples/icons'))
+    app = dict(type="app", permissions=["ui.render"], capabilities=1,
+               budget=dict(internal=24576, external=0, instructions=4096),
+               ui=[dict(kind="rect", w=280, h=240)])
+    for package, label in [("test.clock", "時計"), ("test.spaces", "   ")]:
+        item = dict(id=package, publisher="studio", name=label, version=1,
+                    components=[dict(app, id="main")])
+        (factory/(package+".ignit")).write_bytes(compile_project(item, root))
+    mixed = dict(id="sample.notes", publisher="studio", name="Notebook", version=2147483649,
+                 components=[dict(app, id="notes"), dict(app, id="lists"),
+                             dict(app, id="face", type="watchface", role="clock")])
+    (root/"mixed.ignit").write_bytes(compile_project(mixed, root))
     output=Path(sys.argv[2]);output.parent.mkdir(parents=True,exist_ok=True)
     subprocess.run([sys.argv[1],str(root/'store'),str(factory),str(output)],check=True,timeout=30)

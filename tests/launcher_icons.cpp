@@ -97,6 +97,8 @@ int main(int argc, char **argv) {
     CHECK(argc == 4);
     Platform platform;
     platform.system_ui = true;
+    Platform::PairingPrompt prompt;
+    platform.pairing_prompt = [&] { return prompt; };
     uint64_t now = 1000;
     platform.monotonic = [&] { return now; };
     Core core(argv[1], argv[2], platform);
@@ -294,6 +296,7 @@ int main(int argc, char **argv) {
     CHECK(core.launch("system.launcher", "main") == Error::ok);
     CHECK(core.scene(after) == Error::ok && rows(after, 87) == 0);
     CHECK(input(InputKind::touch_down, 0, 100, 36));
+    now += 900;
     CHECK(core.packages().begin() == Error::ok);
     CHECK(input(InputKind::touch_up, 0, 100, 36));
     CHECK(core.runtime().manifest().id == "system.launcher");
@@ -321,10 +324,137 @@ int main(int argc, char **argv) {
     core.tick();
     CHECK(core.scene(after) == Error::ok && rows(after, 0) == 0);
 
+    // Future and backwards timestamps cannot arm a hold or leave a live press.
+    for (const auto invalid : {now - 1, now + 5000}) {
+        CHECK(input(InputKind::touch_down, 0, 100, 36));
+        CHECK(core.postInput({InputKind::touch_up, 0, core.runtime().generation(), 100, 36, 0,
+                  invalid}) == Error::invalid_argument);
+        core.tick();
+        CHECK(core.scene(after) == Error::ok && rows(after, 0) == 0);
+    }
+    for (const auto cancel : {InputKind::touch_cancel, InputKind::focus_lost}) {
+        CHECK(input(InputKind::touch_down, 0, 100, 36));
+        now += 700;
+        CHECK(input(cancel, 0));
+        CHECK(input(InputKind::focus_gained, 0));
+        CHECK(input(InputKind::touch_up, 0, 100, 36));
+        CHECK(core.scene(after) == Error::ok && rows(after, 0) == 0);
+    }
+    // Moving across a row boundary and back by just one pixel cancels a hold.
+    for (bool grouped : {false, true}) {
+        CHECK(input(InputKind::touch_down, 0, 100, 63));
+        for (int16_t y : {64, 63}) {
+            CHECK(core.postInput({InputKind::touch_move, 0, core.runtime().generation(), 100, y, 0,
+                      now}) == Error::ok);
+            if (!grouped)
+                core.tick();
+        }
+        now += 700;
+        CHECK(input(InputKind::touch_up, 0, 100, 63));
+        CHECK(core.scene(after) == Error::ok && rows(after, 0) == 0);
+    }
     // Exercise both activation paths on every filesystem.
     const unsigned other = chooserIndex == 90 ? 91 : chooserIndex;
     CHECK(input(InputKind::rotate, int(other)));
     CHECK(activate(other, other > 3 ? other - 3 : 0) == 0);
+    // A temporary user package contains two list rows and a separate clock role.
+    const auto installMixed = [&] {
+        std::filesystem::copy_file(std::filesystem::path(argv[1]).parent_path() / "mixed.ignit",
+            core.packages().staging(), std::filesystem::copy_options::overwrite_existing);
+        std::string id;
+        CHECK(core.packages().commit(core.packages().staging(), id) == Error::ok);
+        CHECK(core.launch("system.launcher", "main") == Error::ok);
+        core.tick();
+        int slot = 0;
+        core.packages().visit([&](const Installed &app) {
+            for (const auto &item : app.manifest.components) {
+                if (app.manifest.id == id && item.id == "lists")
+                    return false;
+                if (launcherApp(app, item))
+                    ++slot;
+            }
+            return true;
+        });
+        CHECK(input(InputKind::rotate, slot));
+        return 0;
+    };
+    CHECK(installMixed() == 0);
+    const auto lastRow = [&] {
+        CHECK(core.scene(after) == Error::ok);
+        for (unsigned i = 0; i < after.count; ++i) {
+            const auto &op = after.ops[i];
+            if (op.kind == FlintRender::Rounded && op.w == 246)
+                return op.y + 24;
+        }
+        return -1;
+    };
+    const int16_t y = lastRow();
+    CHECK(y > 8);
+    const auto capture = [&](const char *suffix) {
+        core.paint(after, canvas);
+        std::ofstream file(std::string(argv[3]) + suffix, std::ios::binary);
+        file << "P6\n280 240\n255\n";
+        for (int i = 0; i < 280 * 240; ++i) {
+            const auto c = full[i];
+            const int dx = std::max(0, 43 - std::min(i % 280, 279 - i % 280));
+            const int dy = std::max(0, 43 - std::min(i / 280, 239 - i / 280));
+            if (dx * dx + dy * dy > 1600)
+                CHECK(c == full.front());
+            const char rgb[]{char((c >> 11) * 255 / 31), char(((c >> 5) & 63) * 255 / 63),
+                char((c & 31) * 255 / 31)};
+            file.write(rgb, 3);
+        }
+        return 0;
+    };
+    CHECK(hold(y) == 0);
+    CHECK(
+        text().find("NotebookUser installedsample.notes/listsPublisherstudioVersion 2147483649") !=
+        std::string::npos);
+    CHECK(capture("-en.ppm") == 0);
+    Writer ru;
+    ru.n(unsigned(Role::locale), 1);
+    ru.text("system.locale-ru/ru");
+    Session session{true, true, 1};
+    const auto reply = core.handle({Method::role_set, 1, false, ru.data}, session);
+    CHECK(Reader{reply.payload}.n(2) == 0);
+    core.tick();
+    CHECK(core.scene(after) == Error::ok && text().find("Пользовательское") != std::string::npos);
+    CHECK(capture("-ru.ppm") == 0);
+    CHECK(input(InputKind::touch_down, 0, 57, 40));
+    CHECK(input(InputKind::touch_move, 0, 58, 40));
+    CHECK(input(InputKind::touch_up, 0, 57, 40));
+    CHECK(core.scene(after) == Error::ok && text().find("sample.notes/lists") != std::string::npos);
+    CHECK(input(InputKind::touch_down, 0, 30, 26) && input(InputKind::touch_up, 0, 30, 26));
+    CHECK(hold(y) == 0);
+    CHECK(input(InputKind::touch_down, 0, 120, 235));
+    prompt.code = 123456;
+    CHECK(input(InputKind::touch_up, 0, 120, 100));
+    CHECK(core.runtime().manifest().id == "system.launcher");
+    core.tick();
+    CHECK(core.scene(after) == Error::ok && text().find("123456") != std::string::npos);
+    prompt.code = -1;
+    core.tick();
+    CHECK(hold(y) == 0);
+    CHECK(core.packages().remove("sample.notes") == Error::ok);
+    core.tick();
+    CHECK(core.scene(after) == Error::ok && rows(after, 0) == 0);
+    CHECK(core.launch("system.launcher", "details") == Error::permission_denied);
+    for (const auto id : {"system.calendar", "test.clock", "test.spaces"}) {
+        const auto target = std::string(id) + "/main";
+        const auto position = std::find(catalog.begin(), catalog.end(), target);
+        CHECK(position != catalog.end());
+        CHECK(input(InputKind::rotate, -int(catalog.size())));
+        CHECK(input(InputKind::rotate, int(position - catalog.begin())));
+        const auto row = lastRow();
+        CHECK(row > 8 && hold(row) == 0);
+        const auto title = std::string_view(id) == "system.calendar" ? "События" : id;
+        CHECK(text().find(std::string(title) + "Системное" + target) != std::string::npos);
+        CHECK(input(InputKind::touch_down, 0, 30, 26) && input(InputKind::touch_up, 0, 30, 26));
+    }
+    CHECK(hold(36) == 0);
+    CHECK(text().find("Системное") != std::string::npos);
+    CHECK(input(InputKind::touch_down, 0, 120, 233) && input(InputKind::touch_up, 0, 120, 145));
+    CHECK(core.runtime().component().role == Role::clock);
     std::cout << "120-app launcher: bounded cells, UTF-8 names, focus, return, preview and partial "
                  "repaint passed\n";
 }

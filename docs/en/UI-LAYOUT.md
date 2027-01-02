@@ -68,6 +68,23 @@ pixels in selected regions after RGB565 conversion, targeting a contrast ratio
 of 4.5 to 1 for these pairs. Authors remain free to choose their palettes.
 Inspect antialiasing and thin strokes visually as well.
 
+### App details
+
+In Apps, hold a stationary row for at least 600 ms and lift your finger to see
+the same localized label as in the list, origin, package ID, component ID, publisher and numeric version.
+If the name contains only spaces or unsupported characters, the label uses the package ID.
+Two apps in one package share the publisher and version. The line starting with
+`/` identifies the selected component. Long labels end in an ellipsis.
+
+Swipe right or tap the back arrow to return to the same rows. Swipe up from the
+bottom edge to go Home. Scrolling, leaving the row or losing focus cancels the
+hold. A catalog change dismisses the card so a replacement package cannot inherit it.
+
+The factory Launcher v8 uses the existing `CapTouchBounds` capability and a
+declarative `details` widget. Ship Core and the factory package together with
+`Platform::system_ui` enabled. Supply monotonic millisecond timestamps for
+both touch events. The launcher checks elapsed time on release without a timer.
+
 ### Launcher icons
 
 [Core launcher captures](icons.png) show the same ten entries in both Ignite
