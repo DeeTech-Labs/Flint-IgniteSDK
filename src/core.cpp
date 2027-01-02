@@ -523,6 +523,11 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
         return platform_.power ? platform_.power(key, reply) : Error::not_supported;
     if (service == AppService::settings && key == "power_profile")
         return reply.assign(powerPolicy().name);
+    if (service == AppService::settings && key == "motion_reduced") {
+        reply.numeric = true;
+        reply.number = reducedMotion() ? 1 : 0;
+        return Error::ok;
+    }
     if (service == AppService::settings && key == "utc_offset_minutes") {
         int offset{};
         if (auto error = utcOffset(offset); error != Error::ok)
@@ -553,6 +558,23 @@ static bool systemClock(const Runtime &source) {
 bool Core::isSystemClock() const {
     return systemClock(runtime_);
 }
+// The factory Settings action cycles in this order. Only the name is persisted.
+const std::array<Core::PowerPolicy, 5> Core::PowerProfiles{{
+    {.name = "balanced", .brightnessCap = 100},
+    {.name = "performance", .brightnessCap = 100, .performance = true},
+    {.name = "economy", .brightnessCap = 40, .pauseBackground = true, .simplifyUi = true},
+    {.name = "watch_only",
+        .brightnessCap = 20,
+        .pauseBackground = true,
+        .watchOnly = true,
+        .quietApps = true,
+        .simplifyUi = true},
+    {.name = "night",
+        .brightnessCap = 10,
+        .pauseBackground = true,
+        .quietApps = true,
+        .simplifyUi = true},
+}};
 const Core::PowerPolicy *Core::findPowerProfile(std::string_view name) {
     for (const auto &profile : PowerProfiles)
         if (profile.name == name)
@@ -600,6 +622,8 @@ unsigned Core::screenTimeoutSeconds() const {
     return seconds ? seconds : DefaultScreenTimeout;
 }
 bool Core::reducedMotion() const {
+    if (powerPolicy().simplifyUi)
+        return true;
     const auto it = settings_.find("reduce_motion");
     return it != settings_.end() && it->second == "1";
 }
@@ -611,7 +635,7 @@ unsigned Core::nextScreenTimeout() const {
     return ScreenTimeouts.front();
 }
 bool Core::clockShowsSeconds() const {
-    if (presentation_ || runtime_.state() != State::active)
+    if (powerPolicy().simplifyUi || presentation_ || runtime_.state() != State::active)
         return false;
     if (!systemClock(chooser_ ? chooser_->view : runtime_))
         return false;

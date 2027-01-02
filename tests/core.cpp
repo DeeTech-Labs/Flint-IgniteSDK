@@ -96,8 +96,12 @@ static void checkScreenTimeout(const std::string &root, const Platform &platform
     CHECK(fs::remove(path + ".tmp"));
     for (auto name : {"performance", "economy", "watch_only", "night", "balanced"}) {
         CHECK(set(profile, name, owner) == Error::ok && get(core).at(profile) == name);
+        const bool saving = std::string_view(name) != "performance" &&
+            std::string_view(name) != "balanced";
+        CHECK(core.reducedMotion() == saving && get(core).at("reduce_motion") == "0");
         Core restarted(store, factory, platform);
         CHECK(restarted.begin() == Error::ok && get(restarted).at(profile) == name);
+        CHECK(restarted.reducedMotion() == saving);
         CHECK(get(restarted).at("utc_offset") == "-345");
     }
     for (unsigned seconds : {5, 10, 15, 30, 60}) {
@@ -106,6 +110,9 @@ static void checkScreenTimeout(const std::string &root, const Platform &platform
         CHECK(core.screenTimeoutSeconds() == seconds && get(core).at(key) == value);
     }
     CHECK(set("reduce_motion", "1", owner) == Error::ok);
+    CHECK(set(profile, "performance", owner) == Error::ok && core.reducedMotion());
+    CHECK(set(profile, "balanced", owner) == Error::ok);
+    CHECK(set("motion_reduced", "0", owner) == Error::invalid_argument);
     CHECK(set("reduce_motion", "2", owner) == Error::invalid_argument);
     allocations = 0;
     trackAllocations = true;
@@ -1342,6 +1349,24 @@ int main(int argc, char **argv) {
     CHECK(setSeconds(calendar, "1") == Error::ok);
     CHECK(calendar.tick() && calendar.nextWake() == tick + 1000);
     CHECK(calendar.scene(scene) == Error::ok && text(scene).find("23:59:58") != std::string::npos);
+    const auto changeProfile = [&](const char *value) {
+        Writer setting;
+        setting.text("power_profile");
+        setting.text(value);
+        const auto reply =
+            calendar.handle({Method::settings_set, 1, false, setting.data}, calendarSession);
+        CHECK(u16(reply.payload.data()) == 0);
+        CHECK(calendar.tick() && calendar.scene(scene) == Error::ok);
+    };
+    for (auto name : {"economy", "night"}) {
+        changeProfile(name);
+        CHECK(calendar.nextWake() == tick + 2000);
+        CHECK(text(scene).find("23:59") != std::string::npos &&
+            text(scene).find("23:59:58") == std::string::npos);
+        CHECK(!calendar.tick());
+    }
+    changeProfile("balanced");
+    CHECK(calendar.nextWake() == tick + 1000 && text(scene).find("23:59:58") != std::string::npos);
     tick += 999;
     CHECK(!calendar.tick() && calendar.nextWake() == tick + 1);
     ++tick;

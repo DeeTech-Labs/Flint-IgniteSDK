@@ -199,19 +199,13 @@ class Core {
     struct PowerPolicy {
         std::string_view name;
         unsigned brightnessCap;
-        bool pauseBackground;
-        bool watchOnly;
-        bool quietApps;
-        bool performance;
+        bool pauseBackground{};
+        bool watchOnly{};
+        bool quietApps{};
+        bool performance{};
+        bool simplifyUi{};
     };
-    // The factory Settings action cycles in this order. Only the name is persisted.
-    static constexpr std::array<PowerPolicy, 5> PowerProfiles{{
-        {"balanced", 100, false, false, false, false},
-        {"performance", 100, false, false, false, true},
-        {"economy", 40, true, false, false, false},
-        {"watch_only", 20, true, true, true, false},
-        {"night", 10, true, false, true, false},
-    }};
+    static const std::array<PowerPolicy, 5> PowerProfiles;
     static const PowerPolicy *findPowerProfile(std::string_view name);
     const PowerPolicy *power_{&PowerProfiles.front()};
     const PowerPolicy &powerPolicy() const {
@@ -480,7 +474,7 @@ public:
     bool alarmRinging() const {
         return ringing_ != 0;
     }
-    // Owner thread. Current reduce_motion preference for the display adapter.
+    // Owner thread. Effective motion policy, including the active power profile.
     bool reducedMotion() const;
     uint64_t nextWake() const;
     Error lastLogicError() const {
