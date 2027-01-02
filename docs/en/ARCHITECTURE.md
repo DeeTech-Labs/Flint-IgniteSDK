@@ -119,6 +119,10 @@ Integration tests exercise resume, duplicate chunks, integrity failures, updates
 
 Use four spaces, no tabs, in maintained source. `.editorconfig` and `.clang-format` capture the project style. Generated font data is not manually reformatted. `tools/build_builtin_fonts.py --font-dir /path/to/lato` regenerates the common built-in font subsets.
 
+Built-in fonts share identical masks and overlap transparent bytes at adjacent mask boundaries. Use `fontPixelOffset` to locate each mask. Offsets may repeat or appear out of order. Row stride equals the glyph width in bytes. The generator checks that every offset fits in 16 bits. Dimensions, bearings and baseline placement are preserved.
+
+Run `python3 -B tests/test_generation.py BuiltinFontTests GenerationTests.test_font_authoring_defaults_to_output_directory` to check metrics and pixels for all four built-in fonts against their pre-packing hashes. For exact regeneration, use Lato Regular, Bold and Light matching the SHA-256 values in the corresponding `.inc` headers and compare the generated files with the checked-in assets.
+
 ## Explicit remaining limits
 
 Lua 5.4.9 is the only application scripting engine. Its bounded prototype runs on
