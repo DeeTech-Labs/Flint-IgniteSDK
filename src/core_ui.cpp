@@ -453,7 +453,8 @@ bool Core::consumePowerButton(DisplayState display) {
     cancelQuickContact();
     if (display == DisplayState::off)
         return false;
-    quick_.pending = QuickAction::tools;
+    // Keep a hardware unlock distinct from a released touch until ownership is checked.
+    quick_.pending = QuickAction::unlock;
     return true;
 }
 
@@ -505,6 +506,9 @@ Error Core::quickInput(InputEvent event) {
     const auto now = platform_.monotonic();
     if (event.at > now)
         return Error::invalid_argument;
+    // PWR already cancelled the contact. A subsequent focus flush cannot revoke it.
+    if (quick_.pending == QuickAction::unlock)
+        return Error::ok;
     const bool locked = quick_.page == QuickAction::lock;
     if (locked && event.kind == InputKind::focus_lost) {
         cancelQuickContact();
@@ -594,7 +598,7 @@ void Core::quickTick() {
         quick_.releaseAt = UINT64_MAX;
         operationDirty_ = true;
     }
-    const auto action = quick_.pending;
+    const auto action = quick_.pending == QuickAction::unlock ? QuickAction::tools : quick_.pending;
     quick_.pending = QuickAction::none;
     if (action == QuickAction::open || action == QuickAction::tools ||
         action == QuickAction::light || action == QuickAction::lock) {

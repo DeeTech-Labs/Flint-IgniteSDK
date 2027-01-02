@@ -210,6 +210,17 @@ static void tools(const fs::path &store, const char *factory, const fs::path &ou
     input(c, InputKind::touch_up, 140, 180);
     c.tick();
     CHECK(text(c) == locked);
+    // The adapter can flush a contact before the next tick after accepting PWR.
+    for (auto kind : {InputKind::touch_cancel, InputKind::focus_lost}) {
+        input(c, InputKind::touch_down, 140, 180);
+        CHECK(c.consumePowerButton(DisplayState::active));
+        input(c, kind, 140, 180);
+        input(c, InputKind::touch_up, 140, 180);
+        c.tick();
+        CHECK(text(c).find("Bluetooth") != std::string::npos);
+        tap(c, 188, 130);
+        CHECK(text(c) == locked);
+    }
     low = true; // The panel already owns the presentation runtime.
     CHECK(c.consumePowerButton(DisplayState::active));
     c.tick();
@@ -221,12 +232,22 @@ static void tools(const fs::path &store, const char *factory, const fs::path &ou
     swipe(c, 190, 70, 100, 70);
     tap(c, 188, 130);
     CHECK(text(c) == locked);
+    CHECK(c.consumePowerButton(DisplayState::active));
     prompt.code = 123456;
     c.tick();
     CHECK(text(c).find("123456") != std::string::npos);
     CHECK(!c.consumePowerButton(DisplayState::active));
     prompt.code = -1;
     c.tick();
+    openPanel(c);
+    swipe(c, 210, 80, 60, 80);
+    tap(c, 188, 130);
+    CHECK(text(c) == locked);
+    CHECK(c.consumePowerButton(DisplayState::active));
+    CHECK(c.launch("system.clock", "main") == Error::ok);
+    c.tick();
+    CHECK(!c.consumePowerButton(DisplayState::active));
+    CHECK(text(c).find("Bluetooth") == std::string::npos);
     openPanel(c);
     swipe(c, 210, 80, 60, 80);
     tap(c, 188, 130);
