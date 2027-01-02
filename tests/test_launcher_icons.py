@@ -51,6 +51,20 @@ with tempfile.TemporaryDirectory(dir=ROOT / "temp") as directory:
                     components=[dict(app, id="main")])
         (factory / (package + ".ignit")).write_bytes(compile_project(item, root))
     if scenario == "details":
+        # Small catalogs on either side of the scrollbar threshold. Keep the IDs
+        # short so About can be checked against the complete target on any filesystem.
+        small = root / "small"
+        small.mkdir()
+        for name in ("boot", "clock", "launcher", "locale", "operations", "status", "theme", "theme-dark"):
+            shutil.copy(factory / f"{name}.ignit", small)
+        for index in range(5):
+            item = dict(id=f"row.{index}", publisher="studio", name=f"Row {index}", version=1,
+                        components=[dict(app, id="main")])
+            (small / f"row-{index}.ignit").write_bytes(compile_project(item, root))
+            if index >= 3:
+                subprocess.run([runner, str(root / f"store-{index}"), str(small), str(output),
+                                f"indicator-{index + 1}"], check=True, timeout=30)
+
         mixed = dict(id="sample.notes", publisher="studio", name="Notebook", version=2147483649,
                      components=[dict(app, id="notes"), dict(app, id="lists"),
                                  dict(app, id="face", type="watchface", role="clock")])

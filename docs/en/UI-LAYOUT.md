@@ -96,7 +96,11 @@ PWR closes the card, confirmation or result without launching the selected row.
 **Close** returns to Apps. If removal fails, the package remains installed.
 If the package was removed but cleanup was interrupted, restart to resume cleanup.
 
-The factory Launcher v8 uses `CapTouchBounds` and declarative widgets for
+A tap or hold beside the scroll indicator works even when several moves arrive
+together. Entering the visible indicator or leaving the row cancels selection
+even if the finger returns. Dragging the list still works.
+
+The factory Launcher v9 uses `CapTouchBounds` and declarative widgets for
 details, confirmation and results. The `remove-confirm` widget defines the
 positions for each ID length. Core leaves unused fields empty.
 Ship Core and the factory package together with
