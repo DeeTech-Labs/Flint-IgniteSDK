@@ -973,7 +973,11 @@ struct LuaApp::Impl {
             lua_pushinteger(state, app.pendingMoves.minY);
             lua_pushinteger(state, app.pendingMoves.maxX);
             lua_pushinteger(state, app.pendingMoves.maxY);
-            lua_call(state, 10, 0);
+            lua_pushinteger(state, app.pendingMoves.minSum);
+            lua_pushinteger(state, app.pendingMoves.minDiff);
+            lua_pushinteger(state, app.pendingMoves.maxSum);
+            lua_pushinteger(state, app.pendingMoves.maxDiff);
+            lua_call(state, 14, 0);
         } else
             lua_call(state, 6, 0);
         return 0;
@@ -1220,7 +1224,7 @@ Error LuaApp::event(
     app.pendingInput = input ? *input : InputEvent{};
     if (kind == "touch_move" || kind == "touch_up") {
         const auto &point = app.pendingInput;
-        app.pendingMoves = moves ? *moves : MoveBounds{point.x, point.y, point.x, point.y};
+        app.pendingMoves = moves ? *moves : MoveBounds{point.x, point.y};
     }
     lua_pushcfunction(state, Impl::callEvent);
     lua_pushvalue(state, 1);

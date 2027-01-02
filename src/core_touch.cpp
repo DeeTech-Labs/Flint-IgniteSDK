@@ -798,14 +798,18 @@ void Core::NavigationContact::trackTap(const InputEvent &event) {
     // Home defers small movements. The calendar editor also needs the
     // Euclidean tap radius across the whole contact, not just this batch.
     const int dx = event.x - x, dy = event.y - y;
-    if (left == UINT8_MAX || dx * dx + dy * dy > TapSlop * TapSlop) {
-        left = UINT8_MAX;
+    if (left == Outside || dx * dx + dy * dy > TapSlop * TapSlop) {
+        left = Outside;
         return;
     }
     left = std::max<int>(left, -dx);
     right = std::max<int>(right, dx);
     above = std::max<int>(above, -dy);
     below = std::max<int>(below, dy);
+    sumLow = std::max<int>(sumLow, -dx - dy);
+    sumHigh = std::max<int>(sumHigh, dx + dy);
+    diffLow = std::max<int>(diffLow, dy - dx);
+    diffHigh = std::max<int>(diffHigh, dx - dy);
 }
 Error Core::homeInput(InputEvent event) {
     if (event.generation != runtime_.generation())
@@ -829,7 +833,7 @@ Error Core::homeInput(InputEvent event) {
         auto &contact = *navigationContact_;
         contact.trackTap(event);
         // The editor reads four unsigned distances, one nibble each.
-        event.value = contact.left == UINT8_MAX
+        event.value = contact.left == NavigationContact::Outside
             ? -1
             : contact.left | (contact.right << 4) | (contact.above << 8) | (contact.below << 12);
     }
@@ -927,10 +931,18 @@ Error Core::homeInput(InputEvent event) {
     }
     // A small out-and-back gesture may cross a button edge even when it
     // stays inside the Home tap threshold. Replay its bounds with the sample.
-    MoveBounds moves{event.x, event.y, event.x, event.y};
-    if (contact.left != UINT8_MAX) {
-        moves.include(contact.x - contact.left, contact.y - contact.above);
-        moves.include(contact.x + contact.right, contact.y + contact.below);
+    MoveBounds moves{event.x, event.y};
+    if (contact.left != NavigationContact::Outside) {
+        MoveBounds deferred{contact.x, contact.y};
+        deferred.minX -= contact.left;
+        deferred.maxX += contact.right;
+        deferred.minY -= contact.above;
+        deferred.maxY += contact.below;
+        deferred.minSum -= contact.sumLow;
+        deferred.maxSum += contact.sumHigh;
+        deferred.minDiff -= contact.diffLow;
+        deferred.maxDiff += contact.diffHigh;
+        moves.include(deferred);
     }
     return runtime_.queueInput(event, moves);
 }

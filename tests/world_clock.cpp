@@ -3,6 +3,21 @@ using namespace clock_tests;
 
 int main(int argc, char **argv) {
     CHECK(argc == 5);
+    const Platform platform;
+    CHECK((platform.capabilities & CapTouchBounds) != 0);
+    const auto missingBounds = platform.capabilities & ~CapTouchBounds;
+    {
+        PackageManager manager(
+            (fs::path(argv[1]) / "no-bounds").string(), argv[2], platform.memory, missingBounds);
+        CHECK(manager.begin() == Error::ok);
+        fs::copy_file(argv[3], manager.staging());
+        std::string id;
+        const auto revision = manager.revision();
+        CHECK(manager.commit(manager.staging(), id) == Error::not_supported);
+        Installed absent;
+        CHECK(manager.revision() == revision);
+        CHECK(manager.locate("flint.world-clock", absent) != Error::ok);
+    }
     for (bool ru : {false, true}) {
         const std::string lang = ru ? "ru" : "en";
         Rig r{fs::path(argv[1]) / lang, argv[2], argv[4]};
@@ -11,6 +26,11 @@ int main(int argc, char **argv) {
         fs::copy_file(argv[3], packages.staging());
         std::string id;
         CHECK(packages.commit(packages.staging(), id) == Error::ok && id == "flint.world-clock");
+        Installed installed;
+        CHECK(packages.locate(id, installed) == Error::ok);
+        Runtime unsupported;
+        CHECK(unsupported.launch(installed, "main", platform.memory, missingBounds) ==
+            Error::not_supported);
         if (ru)
             r.russian();
         r.setting("utc_offset", "-720");

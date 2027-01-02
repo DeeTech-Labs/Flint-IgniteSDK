@@ -8,7 +8,7 @@
             "id": "main",
             "type": "app",
             "app_api": 1,
-            "capabilities": 6339,
+            "capabilities": 71875,
             "budget": {
                 "internal": 49152,
                 "external": 0,

@@ -955,6 +955,13 @@ int main(int argc, char **argv) {
     CHECK(text(core).find("Action:5") != std::string::npos &&
         !radio); // Factory role spoofing is denied.
 
+    // Home defers these samples. The diagonal extrema must come from real points.
+    CHECK(touch(InputKind::touch_down, 140, 215, 3));
+    CHECK(touch(InputKind::touch_move, 145, 215, 3));
+    CHECK(touch(InputKind::touch_move, 140, 220, 3));
+    CHECK(touch(InputKind::touch_up, 140, 215, 3));
+    CHECK(text(core).find("Init:104") != std::string::npos);
+
     // Home is a system gesture, even for an untrusted app or one with no input API.
     CHECK(touch(InputKind::touch_down, 140, 212, 3));
     CHECK(touch(InputKind::touch_move, 142, 140, 3));
