@@ -33,3 +33,5 @@ Rebuild consumers with the updated Core header and factory packages, including `
 Drive `Core::tick()` according to `Core::nextWake()`. In the background the timer contributes its deadline without polling every second. On the owner thread, `Core::alarmRinging()` indicates an active timer or alarm alert. The alert uses `Platform::system_ui` and short `Platform::beep` pulses. Hardware wake and monotonic timekeeping during sleep depend on the platform.
 
 Run `ctest --test-dir build/debug -R '^system_timer$'` to exercise simulated time and compare 280×240 frames against the illustrations above.
+
+The version 2 factory package `system.timer` publishes hours, minutes and seconds separately into one text field. The `calendar_timer_budget` host test loads the package and advances the countdown every second in English and Russian with a 31 KiB Lua heap. In a Linux run with the standard 32 KiB limit, the only emergency garbage collection during a 23:59:59 countdown occurred at startup.
