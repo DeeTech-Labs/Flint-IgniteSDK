@@ -1,8 +1,105 @@
 #include "clock_rig.h"
 using namespace clock_tests;
 
+static void checkConfirmation(const FlintRender::Scene &scene, std::string_view id, bool ru) {
+    using namespace FlintRender;
+    const auto text = [&](unsigned i) {
+        const auto &op = scene.ops[i];
+        return std::string_view(reinterpret_cast<const char *>(scene.data + op.offset), op.length);
+    };
+    const auto width = [](std::string_view s) {
+        return textWidth(Body, reinterpret_cast<const uint8_t *>(s.data()), s.size());
+    };
+    const bool extended = width(id) > 240;
+    std::vector<std::string_view> visible;
+    unsigned target = scene.count;
+    uint16_t background = 0, accent = 0;
+    bool remove = false, cancel = false;
+    for (unsigned i = 0; i < scene.count; ++i) {
+        const auto &item = scene.ops[i];
+        if (item.kind == Rect)
+            background = item.color;
+        if (item.kind == Rounded) {
+            remove |= item.y == 132 && item.h == 44;
+            cancel |= item.y == 182 && item.h == 46;
+        }
+        if (item.kind != Text)
+            continue;
+        if (item.y == 35 && item.w == 240)
+            accent = item.color;
+        if (text(i).empty())
+            continue;
+        std::string raw(text(i));
+        std::erase(raw, '\n');
+        if (raw == id) {
+            CHECK(target == scene.count);
+            target = i;
+        } else {
+            auto value = text(i);
+            while (!value.empty()) {
+                const auto end = value.find('\n');
+                const auto line = value.substr(0, end);
+                CHECK(width(line) <= item.w);
+                if (!line.empty())
+                    visible.push_back(line);
+                if (end == std::string_view::npos)
+                    break;
+                value.remove_prefix(end + 1);
+            }
+        }
+    }
+    CHECK(remove && cancel && target < scene.count);
+    const auto &op = scene.ops[target];
+    const int lines = 1 + std::count(text(target).begin(), text(target).end(), '\n');
+    std::vector<std::string_view> labels{ru ? "Удалить пакет?" : "Remove package?",
+        ru ? "Удалить" : "Remove", ru ? "Отмена" : "Cancel"};
+    if (!extended)
+        labels.push_back("Notebook");
+    if (lines == 4)
+        labels.push_back(ru ? "Данные пакета удалятся." : "All package data will be lost.");
+    else {
+        labels.push_back(ru ? "Все компоненты" : "All components and");
+        labels.push_back(ru ? "и данные будут удалены." : "their data will be lost.");
+    }
+    std::sort(visible.begin(), visible.end());
+    std::sort(labels.begin(), labels.end());
+    CHECK(visible == labels && op.color != background);
+    if (!extended) {
+        CHECK(text(target) == id && op.y == 57);
+        return;
+    }
+    if (id.ends_with(".notebook.client"))
+        CHECK(text(target).starts_with("org.example.productivity.\n"));
+    CHECK(op.color == accent && op.w == 260);
+    CHECK(lines <= 4 && op.h >= 21 * lines);
+    CHECK(op.y == (lines == 1 ? 45 : lines == 2 ? 35 : 24));
+    // Compare to unclipped glyphs so an extra wrap or lost suffix fails the test.
+    auto base = scene;
+    base.ops[target].length = 0;
+    std::vector<uint16_t> actual(280 * 240), expected(actual.size());
+    Canvas canvas(actual.data(), 280, 240), reference(expected.data(), 280, 240);
+    render(scene, canvas);
+    render(base, reference);
+    auto label = text(target);
+    int y = op.y + 18;
+    std::string joined;
+    while (!label.empty()) {
+        const auto end = label.find('\n');
+        const auto line = label.substr(0, end);
+        CHECK(!line.empty() && width(line) <= 256);
+        joined += line;
+        reference.label(10 + (260 - width(line)) / 2, y,
+            reinterpret_cast<const uint8_t *>(line.data()), line.size(), op.color, Body, false);
+        if (end == std::string_view::npos)
+            break;
+        label.remove_prefix(end + 1);
+        y += 21;
+    }
+    CHECK(joined == id && actual == expected);
+}
+
 int main(int argc, char **argv) {
-    CHECK(argc == 4);
+    CHECK(argc > 4);
     const fs::path root(argv[1]);
     Rig r{root / "store", argv[2], argv[3]};
     const auto ref = r.root / "demo.notes.ref";
@@ -79,7 +176,8 @@ int main(int argc, char **argv) {
             r.core->notifyFrameFailed();
             break;
         case 1:
-            r.core->consumePowerButton(DisplayState::active);
+            CHECK(r.core->consumePowerButton(DisplayState::active));
+            CHECK(!r.core->consumePowerButton(DisplayState::active));
             break;
         case 2:
             post(InputKind::focus_lost, 150);
@@ -108,6 +206,11 @@ int main(int argc, char **argv) {
             r.tick();
         }
     }
+    confirm();
+    CHECK(!r.core->consumePowerButton(DisplayState::off));
+    r.tick();
+    CHECK(!r.core->frameAcknowledgementPending() && fs::exists(ref));
+
     // Simulate a changed reference without a catalog notification.
     confirm();
     click(150);
@@ -164,7 +267,8 @@ int main(int argc, char **argv) {
     for (const bool ru : {false, true}) {
         if (ru)
             r.russian();
-        for (const std::string variant : {"stable", "beta", "wide", "short"}) {
+        for (int arg = 4; arg < argc; ++arg) {
+            const std::string variant = argv[arg];
             auto &packages = r.core->packages();
             fs::copy_file(root / (variant + ".ignit"), packages.staging());
             std::string id;
@@ -172,9 +276,15 @@ int main(int argc, char **argv) {
             const auto path = r.root / (id + ".ref");
             const auto checkPage = [&](const char *page, int y) {
                 const auto name = (ru ? "ru-" : "en-") + variant + "-" + page;
-                present("Notebook", name.c_str());
+                const bool question = std::string_view(page) == "confirm";
+                present(question ? (ru ? "Удалить пакет?" : "Remove package?") : "Notebook",
+                    name.c_str());
                 FlintRender::Scene scene;
                 CHECK(r.core->scene(scene) == Error::ok);
+                if (question) {
+                    checkConfirmation(scene, id, ru);
+                    return;
+                }
                 for (unsigned i = 0; i < scene.count; ++i) {
                     const auto &op = scene.ops[i];
                     if (op.kind != FlintRender::Text || op.y != y)
@@ -182,14 +292,16 @@ int main(int argc, char **argv) {
                     const auto *data = scene.data + op.offset;
                     const std::string_view shown(reinterpret_cast<const char *>(data), op.length);
                     CHECK(FlintRender::textWidth(op.font, data, op.length) <= op.w);
-                    if (variant == "short")
+                    if (FlintRender::textWidth(op.font,
+                            reinterpret_cast<const uint8_t *>(id.data()), id.size()) <= op.w)
                         CHECK(shown == id);
                     else {
                         const auto marker = shown.find("…");
                         CHECK(marker != std::string_view::npos && marker > 0);
                         CHECK(id.starts_with(shown.substr(0, marker)));
                         CHECK(id.ends_with(shown.substr(marker + std::string_view("…").size())));
-                        CHECK(shown.ends_with(variant == "beta" ? ".beta" : ".stable"));
+                        if (variant == "stable" || variant == "beta")
+                            CHECK(shown.ends_with("." + variant));
                     }
                     return;
                 }
@@ -197,12 +309,14 @@ int main(int argc, char **argv) {
             };
             openCard(id);
             checkPage("card", 76);
-            for (int y : {180, 181}) {
-                r.tap(120, y);
-                checkPage("confirm", 57);
-                r.tap(120, y);
-                checkPage("card", 76);
-                CHECK(fs::exists(path));
+            if (variant == "stable") {
+                for (int y : {180, 181}) {
+                    r.tap(120, y);
+                    checkPage("confirm", 57);
+                    r.tap(120, y);
+                    checkPage("card", 76);
+                    CHECK(fs::exists(path));
+                }
             }
             r.tap(120, 202);
             checkPage("confirm", 57);

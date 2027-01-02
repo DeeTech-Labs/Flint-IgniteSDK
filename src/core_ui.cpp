@@ -8,11 +8,59 @@ constexpr uint64_t QuickHoldMs = 2000;
 bool presentationButton(int x, int y) {
     return x >= 16 && x < 264 && y >= 180 && y < 234;
 }
+int bodyWidth(std::string_view text) {
+    return FlintRender::textWidth(
+        FlintRender::Body, reinterpret_cast<const uint8_t *>(text.data()), text.size());
+}
+
+// The confirmation replaces the name only when the full ID needs more room.
+// At most 64 ASCII glyphs of 16 px fit in four lines, with 4 px for ink overhang.
+unsigned confirmationId(std::string_view id, std::string &label) {
+    const int width = bodyWidth(id);
+    label = id;
+    if (width <= 240)
+        return 0;
+    if (width <= 256)
+        return 1;
+    for (unsigned lines = 2; lines <= 4; ++lines) {
+        size_t start = 0;
+        for (unsigned i = 1; i <= lines; ++i) {
+            const auto end = i * id.size() / lines;
+            if (bodyWidth(id.substr(start, end - start)) > 256)
+                break;
+            start = end;
+        }
+        if (start != id.size())
+            continue;
+        if (lines == 2) {
+            // Prefer a nearby segment boundary without creating a very short line.
+            auto split = id.size() / 2;
+            int best = std::abs(2 * bodyWidth(id.substr(0, split)) - width) + 96;
+            int left = 0;
+            for (size_t i = 0; i < id.size(); ++i) {
+                const char c = id[i];
+                left += FlintRender::metrics(FlintRender::Body, c).advance;
+                const int difference = std::abs(2 * left - width);
+                if ((c == '.' || c == '-' || c == '_') && left <= 256 && width - left <= 256 &&
+                    difference < best) {
+                    split = i + 1;
+                    best = difference;
+                }
+            }
+            label.insert(split, 1, '\n');
+        } else
+            for (unsigned i = lines - 1; i; --i)
+                label.insert(i * id.size() / lines, 1, '\n');
+        return lines;
+    }
+    return 5; // Fail closed if the font or identifier limits ever change.
+}
+
 // Package IDs are validated ASCII. Keep the immutable target intact and only
 // abbreviate the displayed copy, reserving at least half the space for the suffix.
 std::string packageLabel(std::string_view id, int width) {
     using namespace FlintRender;
-    if (textWidth(Body, reinterpret_cast<const uint8_t *>(id.data()), id.size()) <= width)
+    if (bodyWidth(id) <= width)
         return std::string(id);
 
     const int available = width - metrics(Body, U'…').advance;
@@ -588,9 +636,16 @@ Error Core::detailsRender(FlintRender::Scene &scene) {
     const auto &page = presentation_->component().id;
     const auto slash = d.row.target.find('/');
     const bool card = page == "details" || page == "removable";
-    Values fields{{"details.name", launcherLabel(d.row, card ? 194 : 240)},
-        {"details.id",
-            packageLabel(std::string_view(d.row.target).substr(0, slash), card ? 234 : 240)}};
+    const auto id = std::string_view(d.row.target).substr(0, slash);
+    Values fields;
+    const bool confirm = page == "remove-confirm";
+    std::string label;
+    const unsigned lines = confirm ? confirmationId(id, label) : 0;
+    if (lines > 4)
+        return Error::quota_exceeded;
+    if (!confirm)
+        fields["details.id"] = packageLabel(id, card ? 234 : 240);
+    fields["details.name"] = lines ? std::string{} : launcherLabel(d.row, card ? 194 : 240);
     if (card) {
         fields["details.origin"] = d.factory ? (ru ? "Системное" : "System")
                                              : (ru ? "Пользовательское" : "User installed");
@@ -600,10 +655,24 @@ Error Core::detailsRender(FlintRender::Scene &scene) {
         fields["details.version"] = (ru ? "Версия " : "Version ") + std::to_string(d.version);
         if (!d.factory)
             fields["details.request"] = ru ? "Удалить пакет" : "Remove package";
-    } else if (page == "remove-confirm") {
-        fields["details.question"] = ru ? "Удалить пакет?" : "Remove package?";
-        fields["details.warning"] = ru ? "Все компоненты" : "All components and";
-        fields["details.consequence"] = ru ? "и данные будут удалены." : "their data will be lost.";
+    } else if (confirm) {
+        // Inactive bindings must be empty. Missing values render as a dash.
+        const char *question = ru ? "Удалить пакет?" : "Remove package?";
+        const char *warning = ru ? "Все компоненты" : "All components and";
+        const char *consequence = ru ? "и данные будут удалены." : "their data will be lost.";
+        fields["details.question"] = lines < 3 ? question : "";
+        fields["details.ask"] = lines >= 3 ? question : "";
+        fields["details.id"] = lines == 0 ? std::string_view(label) : "";
+        fields["details.id1"] = lines == 1 ? std::string_view(label) : "";
+        fields["details.id2"] = lines == 2 ? std::string_view(label) : "";
+        fields["details.id34"] = lines >= 3 ? std::string_view(label) : "";
+        fields["details.warning"] = lines < 3 ? warning : "";
+        fields["details.consequence"] = lines < 3 ? consequence : "";
+        auto &loss = fields["details.loss"];
+        if (lines == 3)
+            loss.append(warning).append("\n").append(consequence);
+        else if (lines == 4)
+            loss = ru ? "\nДанные пакета удалятся." : "\nAll package data will be lost.";
         fields["details.remove"] = ru ? "Удалить" : "Remove";
         fields["details.cancel"] = ru ? "Отмена" : "Cancel";
     } else {
@@ -626,6 +695,11 @@ Error Core::detailsRender(FlintRender::Scene &scene) {
     const auto error = presentation_->render(fields, scene);
     if (error != Error::ok)
         return error;
+    // Never offer confirmation with a mismatched factory widget missing the full ID.
+    if (lines &&
+        std::string_view(reinterpret_cast<const char *>(scene.data), scene.used).find(label) ==
+            std::string_view::npos)
+        return Error::invalid_package;
     scene.resourceRevision = detailsFrame_;
     if (navigationContact_ && !navigationContact_->moved) {
         const auto action = detailsHit(navigationContact_->x, navigationContact_->y);
@@ -820,7 +894,12 @@ void Core::cancelQuickContact() {
 }
 
 bool Core::consumePowerButton(DisplayState display) {
-    closeDetails();
+    if (showingDetails()) {
+        // The launcher is still active under the card. A matching release
+        // would open its focused row after the card disappears.
+        closeDetails();
+        return display == DisplayState::active;
+    }
     if (quick_.page == QuickAction::light) {
         closeQuick();
         return false; // PWR still belongs to display policy.

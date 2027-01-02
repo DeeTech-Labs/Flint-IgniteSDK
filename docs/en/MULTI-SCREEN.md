@@ -9,12 +9,12 @@ Open **Ignite Steps** (`example.multi-screen`) and tap **Build a package**. The 
 
 ## Run the example
 
-With the [Lua-enabled SDK](SDK.md) installed and `ignite` on PATH, run these commands from the SDK source root. For an installed copy, start in the directory containing `examples/` under `share/FlintIgniteSDK` or copy the example into a writable workspace with the same layout.
+Use the [Lua-enabled SDK](SDK.md). Create a new writable folder such as `ignite-steps` in Documents. Copy `project.json`, `main.lua` and `scenario.json` from `<prefix>/share/FlintIgniteSDK/examples/multi-screen/` into it. Open a terminal in that folder. On Linux and macOS, add `<prefix>/bin` to PATH. In PowerShell, replace `ignite` with `python "C:\path to SDK\bin\ignite"` using your installation path.
 
 ```sh
-mkdir -p build
-ignite build examples/multi-screen/project.json build/steps.ignit
-ignite run build/steps.ignit --locale en --scenario examples/multi-screen/scenario.json --image build/steps.ppm
+mkdir build
+ignite build project.json build/steps.ignit
+ignite run build/steps.ignit --locale en --scenario scenario.json --image build/steps.ppm
 ```
 
 The installed SDK also includes `examples/multi-screen/sample.ignit`. CMake generates it under `generated/examples/multi-screen/` in the build directory. Use `--locale ru` for Russian. The scenario uses `rotate` to move one row and `press` to open or return. It visits all three cards, resumes in the detail view, then restarts the app. The image shows the final list.

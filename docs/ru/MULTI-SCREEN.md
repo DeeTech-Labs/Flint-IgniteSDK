@@ -9,12 +9,12 @@
 
 ## Запуск примера
 
-Установите [SDK с Lua](SDK.md) и добавьте `ignite` в PATH. Выполните команды из корня исходников SDK. Для установленной копии подойдёт каталог `share/FlintIgniteSDK`, в котором находится `examples/`. Можно скопировать пример в доступный для записи каталог, сохранив структуру папок.
+Установите [SDK с Lua](SDK.md). Создайте папку, доступную для записи, например `ignite-steps` в «Документах». Скопируйте в неё файлы `project.json`, `main.lua` и `scenario.json` из `<prefix>/share/FlintIgniteSDK/examples/multi-screen/`. Откройте терминал в своей папке. В Linux и macOS добавьте `<prefix>/bin` в PATH. В PowerShell вместо `ignite` пишите `python "C:\путь к SDK\bin\ignite"`, указав свой путь установки.
 
 ```sh
-mkdir -p build
-ignite build examples/multi-screen/project.json build/steps.ignit
-ignite run build/steps.ignit --locale ru --scenario examples/multi-screen/scenario.json --image build/steps.ppm
+mkdir build
+ignite build project.json build/steps.ignit
+ignite run build/steps.ignit --locale ru --scenario scenario.json --image build/steps.ppm
 ```
 
 В установленном SDK есть готовый пакет `examples/multi-screen/sample.ignit`. CMake создаёт его в `generated/examples/multi-screen/` внутри каталога сборки. Для английского языка укажите `--locale en`. В сценарии событие `rotate` сдвигает выделение на одну строку, а `press` открывает карточку или возвращает в список. Сценарий проходит все три карточки, проверяет возобновление на экране подробностей и перезапускает приложение. В изображение попадает итоговый список.

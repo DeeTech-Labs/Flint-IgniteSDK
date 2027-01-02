@@ -76,10 +76,10 @@ If the name contains only spaces or unsupported characters, the label uses the p
 Two apps in one package share the publisher and version. The line starting with
 `/` identifies the selected component. Long labels end in an ellipsis.
 
-The card, confirmation and result show the full package ID when it fits.
-Long IDs use a middle ellipsis to keep the beginning and a suffix such as
-`.stable` or `.beta` visible. Cancel removal if those parts do not identify
-the package clearly. Core checks the full ID for each removal action.
+Check the full package ID on the confirmation screen. If it exceeds 240 px,
+it takes the place of the app name and spans up to four lines. Line breaks
+add no characters to the ID. The card and result shorten long IDs in the
+middle to keep both ends visible.
 
 Swipe right or tap the back arrow to return to the same rows. Swipe up from the
 bottom edge to go Home. Scrolling, leaving the row or losing focus cancels the
@@ -92,11 +92,14 @@ their data. It also clears the package's permissions and role selections.
 Factory apps have no removal button. Tapping the original button position
 again cancels. Moving off a button cancels the tap even if you move back.
 
+PWR closes the card, confirmation or result without launching the selected row.
 **Close** returns to Apps. If removal fails, the package remains installed.
 If the package was removed but cleanup was interrupted, restart to resume cleanup.
 
-The factory Launcher v8 uses the existing `CapTouchBounds` capability and a
-declarative `details` widget. Ship Core and the factory package together with
+The factory Launcher v8 uses `CapTouchBounds` and declarative widgets for
+details, confirmation and results. The `remove-confirm` widget defines the
+positions for each ID length. Core leaves unused fields empty.
+Ship Core and the factory package together with
 `Platform::system_ui` enabled. Supply monotonic millisecond timestamps for
 both touch events. The launcher checks elapsed time on release without a timer.
 
@@ -376,8 +379,9 @@ the label without interrupting a touch or scheduling periodic wakeups.
 
 Before handling a short PWR click, call
 `Core::consumePowerButton(display)` on the Core owner thread with the display
-state before the click. If it returns `true`, run `tick()` and leave the screen
-on. The guard releases and the second page appears. After panel shutdown,
+state before the click. If it returns `true`, suppress the press, hold and
+release, run `tick()` and leave the screen on. This closes app details or
+releases the guard and shows the second page. After panel shutdown,
 pass `DisplayState::off`. The call returns `false` so the OS can wake the screen
 with the guard intact. Deliver `focus_lost` on focus loss to cancel a hold.
 If Companion replaces the clock, the previous guard stops consuming PWR
