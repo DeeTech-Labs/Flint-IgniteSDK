@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Schedule the Events month view at local midnight instead of polling every second. Rebuild Core together with the version 4 `system.calendar` factory package.
 - Show the complete package ID before removal, even when two IDs differ only in the middle. Keep both ends of long IDs visible in Apps details and results. Repeating a tap anywhere on the original removal button now cancels.
 - Cancel a queued app details request in the Spark launcher when focus is lost before the next Core tick, even if focus returns in the same batch.
 - Cancel a pending package removal in Apps if the brightness driver fails in the same tick as the confirmation tap.

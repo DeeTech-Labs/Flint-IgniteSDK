@@ -33,6 +33,8 @@ Events survive a restart and keep their local date and time when the UTC offset 
 
 ## Integration
 
-Events requires Lua. Rebuild consumers with the updated Core header and the factory package `system.calendar`. Only the month view appears in Apps. The selected date and unsaved draft pass between views in memory. Each event occupies one entry in the private FKV1 file. Saving writes its local date, time and title together. The watch checks the file checksum before reading the events. The calendar covers January 1970 through December 2100. It adds no protocol methods.
+Events requires Lua. Rebuild Core together with version 4 of the factory package `system.calendar`. Only the month view appears in Apps. The selected date and unsaved draft pass between views in memory. Each event occupies one entry in the private FKV1 file. Saving writes its local date, time and title together. The watch checks the file checksum before reading the events. The calendar covers January 1970 through December 2100. It adds no protocol methods.
+
+The month view sets one timer for local midnight or the end of the supported UTC range, whichever comes first. It recalculates the deadline on time synchronization, offset changes and resume. When time is unavailable, the calendar waits for Core to notify it. If the date changes during a touch, the highlight updates when the gesture ends.
 
 Run `ctest --test-dir build/debug -R '^system_calendar$'` to exercise simulated time, touch input and storage and compare 280×240 frames with both language editions of this guide.

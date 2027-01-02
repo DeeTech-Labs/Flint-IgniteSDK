@@ -279,6 +279,83 @@ void storage(Rig &r) {
     CHECK(readText(file, 4096) == "bad crc");
 }
 
+void idleCalendar(Rig &r) {
+    r.boot(Monday);
+    r.launch(App);
+    r.core->notifyDisplayOff();
+    const auto end = r.at + 3600000;
+    unsigned wakes = 0;
+    while (r.core->nextWake(DisplayState::off) <= end) {
+        const auto next = r.core->nextWake(DisplayState::off);
+        CHECK(next > r.at);
+        r.tick(next - r.at);
+        ++wakes;
+    }
+    std::cout << "Calendar deadlines per hidden hour " << wakes << std::endl;
+    CHECK(wakes == 60 && r.at == end);
+    r.core->notifyDisplayWake();
+    r.frame("Nov 2026");
+
+    // The local date changes a millisecond after launch, not a second later.
+    r.boot(Leap + 21 * 3600 - 1);
+    r.tick(999);
+    r.launch(App);
+    r.frame("Feb 2024");
+    CHECK(r.core->runtime().nextWake() == r.at + 1);
+    r.tick();
+    CHECK(r.core->runtime().nextWake() == r.at + 1);
+    r.tick(1);
+    r.frame("Mar 2024");
+    CHECK(r.core->runtime().nextWake() == r.at + Day * 1000);
+
+    // Defer a rollover under a held finger until the gesture ends.
+    r.sync(Leap + 21 * 3600 - 1);
+    r.frame("Feb 2024");
+    r.input(InputKind::touch_down, 140, 199);
+    r.tick(1000);
+    r.frame("Feb 2024");
+    r.input(InputKind::touch_cancel, 140, 199);
+    r.frame("Mar 2024");
+    CHECK(r.core->runtime().nextWake() == r.at + Day * 1000);
+    r.setting("utc_offset", "-720");
+    r.frame("Feb 2024");
+    CHECK(r.core->runtime().suspend() == Error::ok);
+    r.setting("utc_offset", "840");
+    CHECK(r.core->runtime().resume() == Error::ok);
+    r.tick();
+    r.frame("Mar 2024");
+    r.setting("utc_offset", "-720");
+    r.frame("Feb 2024");
+
+    // A swipe spanning midnight advances one month, preserving manual navigation.
+    r.sync(Leap + 36 * 3600 - 1);
+    r.input(InputKind::touch_down, 200, 120);
+    r.tick(1000);
+    r.input(InputKind::touch_up, 60, 120);
+    r.frame("Mar 2024");
+    swipe(r, 200, 60);
+    r.sync(Leap + 3 * Day);
+    r.frame("Apr 2024");
+    r.tap(140, 25);
+    r.frame("Mar 2024");
+
+    // Expiration of trusted UTC can precede local midnight.
+    r.sync(4102444800ULL);
+    r.tick(999);
+    r.launch(App);
+    CHECK(r.core->runtime().nextWake() == r.at + 1);
+    r.tick(1);
+    CHECK(r.core->runtime().nextWake() == UINT64_MAX);
+
+    r.boot(0);
+    r.launch(App);
+    r.frame("Set time first");
+    CHECK(r.core->runtime().nextWake() == UINT64_MAX);
+    r.rtc = Leap + 12 * 3600;
+    r.tick();
+    r.frame("Feb 2024");
+    CHECK(r.core->runtime().nextWake() == r.at + Day * 1000);
+}
 void clockChanges(Rig &r) {
     r.boot(1709240399);
     r.launch(App);
@@ -685,6 +762,8 @@ void withExample(Rig &r, const fs::path &sample, bool ru) {
 int main(int argc, char **argv) {
     CHECK(argc == 5);
     const fs::path root = argv[1];
+    Rig idle{root / "idle", argv[2], argv[3]};
+    idleCalendar(idle);
     for (bool ru : {false, true}) {
         Rig live{root / (ru ? "live-ru" : "live-en"), argv[2], argv[3]};
         liveFormats(live, ru);
