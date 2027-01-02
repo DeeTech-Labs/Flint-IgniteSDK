@@ -441,3 +441,20 @@ error, and `2` indicates invalid arguments or input directories. To check
 provenance, compare each build separately with fresh output from its SDK
 pin. The comparison covers files before image or resource packaging. Use
 `ignite check` for full format and compatibility checks.
+
+### Checking an SDK revision in Spark and Flare
+
+[Spark consumer builds](../../.github/workflows/spark-consumers.yml) runs
+for `spark-v*` and `v*` tags, on manual dispatch in Actions and for pull
+requests that change the workflow or the comparison tool. To check a candidate
+before tagging, run it on the SDK branch. The Ignite SDK workflow tests the SDK itself.
+
+Two jobs build the ESP32-S3 firmware and Linux Flare independently from their
+respective `main` branches with the same SDK revision via `FLINT_PLATFORM_DIR`.
+The Flare job validates each factory package with `ignite-check` and runs
+the test suite. Once the factory files match byte for byte, the Actions
+summary shows the tested commits, current `platform` pins and proposed changes.
+
+The workflow has read access only. Open a separate pull request for each pin
+that needs updating and wait for product checks. Hardware testing and Flare
+builds for Windows and macOS run separately.
