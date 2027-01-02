@@ -205,6 +205,7 @@ class Core {
         bool performance{};
         bool simplifyUi{};
     };
+    static constexpr std::string_view PowerAction = "power:";
     static const std::array<PowerPolicy, 5> PowerProfiles;
     static const PowerPolicy *findPowerProfile(std::string_view name);
     const PowerPolicy *power_{&PowerProfiles.front()};

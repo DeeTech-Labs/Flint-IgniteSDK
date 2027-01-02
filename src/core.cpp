@@ -468,9 +468,12 @@ Error Core::appCall(HostBinding &host, AppService service, std::string_view key,
             if (packages_.locate(manifest.id, owner) != Error::ok || !owner.factory ||
                 runtime_.component().role != Role::settings)
                 return Error::permission_denied;
-            if (value != "ble_toggle" && value != "offset_up" && value != "offset_down" &&
+            if (value.starts_with(PowerAction)) {
+                if (!findPowerProfile(value.substr(PowerAction.size())))
+                    return Error::invalid_argument;
+            } else if (value != "ble_toggle" && value != "offset_up" && value != "offset_down" &&
                 value != "language" && value != "motion" && value != "seconds" &&
-                value != "screen_timeout" && value != "power_profile")
+                value != "screen_timeout")
                 return Error::invalid_argument;
         } else if (key == "role") {
             if (value != "clock" && value != "launcher" && value != "settings")
@@ -558,7 +561,7 @@ static bool systemClock(const Runtime &source) {
 bool Core::isSystemClock() const {
     return systemClock(runtime_);
 }
-// The factory Settings action cycles in this order. Only the name is persisted.
+// The first policy is the default. Only a validated name is persisted.
 const std::array<Core::PowerPolicy, 5> Core::PowerProfiles{{
     {.name = "balanced", .brightnessCap = 100},
     {.name = "performance", .brightnessCap = 100, .performance = true},
