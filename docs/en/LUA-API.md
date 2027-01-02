@@ -92,6 +92,10 @@ the isolated watch face chooser preview receive no such events.
 
 ## Power profile and language
 
+Components that require live updates must declare `CapPreferenceEvents` (131072).
+This lets a host without the event reject the package before installation. [Device
+Info](DEVICE-INFO.md) requests this bit and `CapTouchBounds` (65536).
+
 A foreground Lua component with `app_api:1` can subscribe to each key separately,
 including at load time. Declare the corresponding automatic permission with empty
 scope. A denied read creates no subscription.

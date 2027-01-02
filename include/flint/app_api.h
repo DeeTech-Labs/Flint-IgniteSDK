@@ -10,6 +10,7 @@ inline constexpr uint64_t CapAppApi = 128;
 inline constexpr uint64_t CapTouchEvents = 2048, CapInteractiveUi = 4096;
 // Rectangular and diagonal bounds for a group of touch samples, including a deferred release.
 inline constexpr uint64_t CapTouchBounds = 65536;
+inline constexpr uint64_t CapPreferenceEvents = 131072;
 inline constexpr size_t MaxAppString = 192;
 inline bool appKey(std::string_view key) {
     if (key.empty() || key.size() > 32)

@@ -280,6 +280,19 @@ void installed(const fs::path &root, const char *factory, const char *sample, co
 } // namespace
 int main(int argc, char **argv) {
     CHECK(argc == 5);
+    for (auto capability : {CapTouchBounds, CapPreferenceEvents}) {
+        Platform p;
+        CHECK((p.capabilities & capability) != 0);
+        p.capabilities &= ~capability;
+        PackageManager manager((fs::path(argv[1]) / std::to_string(capability)).string(), argv[2],
+            p.memory, p.capabilities);
+        CHECK(manager.begin() == Error::ok);
+        fs::copy_file(argv[3], manager.staging());
+        std::string id;
+        CHECK(manager.commit(manager.staging(), id) == Error::not_supported);
+        Installed absent;
+        CHECK(manager.locate("flint.device-info", absent) != Error::ok);
+    }
     for (bool ru : {false, true}) {
         bounded(argv[3], ru);
         installed(argv[1], argv[2], argv[3], argv[4], ru, true);

@@ -8,8 +8,8 @@ namespace flint {
 inline constexpr uint64_t CapDeclarative = 1, CapResources = 2, CapPackages = 4, CapMetrics = 8,
                           CapUsb = 16, CapBle = 32;
 #ifdef FLINT_ENABLE_LUA
-inline constexpr uint64_t HostLogicCapabilities =
-    CapLua | CapAppApi | CapTouchEvents | CapInteractiveUi | CapTouchBounds | sensors::Capability;
+inline constexpr uint64_t HostLogicCapabilities = CapLua | CapAppApi | CapTouchEvents |
+    CapInteractiveUi | CapTouchBounds | CapPreferenceEvents | sensors::Capability;
 #else
 inline constexpr uint64_t HostLogicCapabilities = 0;
 #endif

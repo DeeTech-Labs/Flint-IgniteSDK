@@ -12,4 +12,4 @@
 
 Missing values appear as Unavailable. An unfamiliar nonempty device profile appears under its own ID, shortened to fit if needed.
 
-The app reads `profile` and `build_id` through `system.info` at launch. It reads the language and power mode on `preferences_changed`, resume and focus return. It schedules no periodic wake-ups. Live language and power changes require Core support for `preferences_changed`. On older builds, reopen the app to refresh the display. The app leaves settings unchanged.
+The app reads `profile` and `build_id` through `system.info` at launch. It reads the language and power mode on `preferences_changed`, resume and focus return. It schedules no periodic wake-ups. Live language and power changes require Core support for `preferences_changed`. The app declares both `CapPreferenceEvents` and `CapTouchBounds`. If either is missing, update the firmware before installation. The app leaves settings unchanged.

@@ -9,7 +9,22 @@ from pathlib import Path
 from PIL import Image, ImageChops
 
 root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root / "tools"))
+from compile_ignite import compile_project
+
 binary, factory, package, directory, simulator = sys.argv[1:]
+example = root / "examples" / "device-info"
+project = json.loads((example / "project.json").read_text(encoding="utf-8"))
+permissions = project["components"][0]["permissions"]
+permissions.remove("system.locale.read")
+permissions.remove("system.settings.read")
+try:
+    compile_project(project, example)
+except ValueError as error:
+    assert "CapPreferenceEvents" in str(error), error
+else:
+    raise AssertionError("accepted preference events without a matching read permission")
+
 output = Path(directory)
 output.mkdir(parents=True, exist_ok=True)
 (root / "temp").mkdir(exist_ok=True)
