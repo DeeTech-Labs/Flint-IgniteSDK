@@ -206,6 +206,23 @@ std::string Core::uiText(std::string text, int width) {
     text += "…";
     return text;
 }
+void Core::notifyFramePresented(const FlintRender::Scene &scene) {
+    checkDetails();
+    if (showingDetails() && details_.presentedAt == UINT64_MAX && scene.valid &&
+        scene.resourceRevision == detailsFrame_ && scene.width == 280 && scene.height == 240 &&
+        scene.count)
+        details_.presentedAt = platform_.monotonic();
+}
+void Core::notifyFrameFailed() {
+    if (!runtime_.factoryLauncher_ && !showingDetails())
+        return;
+    closeDetails();
+    navigationContact_.reset();
+    pendingUiAction_.clear();
+    pendingUiValue_.clear();
+    runtime_.cancelTouches();
+    operationDirty_ = true;
+}
 bool Core::showingDetails() const {
     return presentation_ && presentation_->manifest().id == "system.launcher";
 }
@@ -230,8 +247,8 @@ bool Core::detailsPage(std::string_view page) {
         return false;
     }
     // Use a fresh render revision even when reopening an identical confirmation.
-    --detailsFrame_;
-    details_.paintedAt = UINT64_MAX;
+    ++detailsFrame_;
+    details_.presentedAt = UINT64_MAX;
     details_.pending = DetailAction::none;
     navigationContact_.reset();
     notice_ = true;
@@ -321,7 +338,7 @@ Error Core::detailsInput(InputEvent event) {
             operationDirty_ = true;
             return Error::ok;
         }
-        if (!d.factory && (event.at <= d.paintedAt || event.at > platform_.monotonic()))
+        if (!d.factory && (event.at <= d.presentedAt || event.at > platform_.monotonic()))
             return Error::ok;
         navigationContact_ = NavigationContact{
             runtime_.consumerGeneration(), event.at, event.value, event.x, event.y, event.pointer};
@@ -407,8 +424,8 @@ bool Core::presentation(std::string_view id, std::string_view component) {
     if (packages_.locate(id, package) != Error::ok || !package.factory)
         return false;
     // Moving between panel pages reuses its one runtime, including when unlocking.
-    const bool reuseQuick = (quick_.owner || showingDetails()) && presentation_;
-    if (!reuseQuick && platform_.available_memory &&
+    const bool reuseView = (quick_.owner || showingDetails()) && presentation_;
+    if (!reuseView && platform_.available_memory &&
         platform_.available_memory().internal_bytes < sizeof(Runtime))
         return false;
     if (!presentation_)

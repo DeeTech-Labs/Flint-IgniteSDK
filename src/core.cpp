@@ -2114,12 +2114,6 @@ void Core::paint(const FlintRender::Scene &scene, FlintRender::Canvas &canvas) {
             core.drawingRuntime().resources().image(c, op);
     };
     FlintRender::render(scene, canvas);
-    // A generated scene (including a Companion preview) is not a displayed prompt.
-    // Page transitions force a full redraw. Ignore stale frames and partial repaints.
-    if (showingDetails() && details_.paintedAt == UINT64_MAX && !displayOff_ &&
-        scene.resourceRevision == detailsFrame_ && canvas.width >= 280 && canvas.height >= 240 &&
-        canvas.clip.x == 0 && canvas.clip.y == 0 && canvas.clip.w >= 280 && canvas.clip.h >= 240)
-        details_.paintedAt = platform_.monotonic();
     FlintRender::resourceContext = nullptr;
     FlintRender::resourceGlyph = nullptr;
     FlintRender::resourceMetrics = nullptr;

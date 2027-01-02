@@ -429,13 +429,13 @@ class Core {
         std::string publisher, path;
         uint32_t version{};
         bool factory{};
-        uint64_t paintedAt{UINT64_MAX};
+        uint64_t presentedAt{UINT64_MAX};
         DetailAction pending{};
         Error result{};
         bool removed{};
     };
     LauncherDetails details_;
-    uint64_t detailsFrame_{};
+    uint64_t detailsFrame_{uint64_t{1} << 62};
     bool showingDetails() const;
     void closeDetails();
     bool detailsPage(std::string_view page);
@@ -528,6 +528,9 @@ public:
     Error launch(std::string_view id, std::string_view component);
     Error scene(FlintRender::Scene &scene);
     void paint(const FlintRender::Scene &scene, FlintRender::Canvas &canvas);
+    // Owner thread, after the display has accepted the complete frame. No scene is retained.
+    void notifyFramePresented(const FlintRender::Scene &scene);
+    void notifyFrameFailed();
     // Owner thread, between frames only. True consumes one of at most two startup attempts,
     // even on a miss. Recheck input and deadlines before doing more work.
     bool prewarmLauncherIcon();

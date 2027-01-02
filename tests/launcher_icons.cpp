@@ -488,6 +488,7 @@ int main(int argc, char **argv) {
     CHECK(y > 8);
     const auto capture = [&](const char *suffix) {
         core.paint(after, canvas);
+        core.notifyFramePresented(after);
         std::ofstream file(std::string(argv[3]) + suffix, std::ios::binary);
         file << "P6\n280 240\n255\n";
         for (int i = 0; i < 280 * 240; ++i) {
@@ -538,14 +539,22 @@ int main(int argc, char **argv) {
     const auto store = std::filesystem::path(argv[1]);
     const auto ref = store / "sample.notes.ref";
     CHECK(capture("-request.ppm") == 0);
+    const auto requestScene = after;
     CHECK(tap(202));
     CHECK(core.scene(after) == Error::ok && text().find("Удалить пакет?") != std::string::npos);
-    CHECK(tap(150) && std::filesystem::exists(ref)); // A generated scene alone is insufficient.
+    core.paint(after, canvas);
+    CHECK(tap(150) && std::filesystem::exists(ref)); // Painting alone cannot authorize removal.
+    core.notifyFramePresented(requestScene);
+    CHECK(tap(150) && std::filesystem::exists(ref));
+    const auto oldConfirmation = after;
     CHECK(capture("-confirm.ppm") == 0);
     CHECK(tap(202)); // Repeating the original tap cancels.
     CHECK(core.scene(after) == Error::ok && text().find("Издатель") != std::string::npos);
     CHECK(capture("-cancel.ppm") == 0);
-    CHECK(tap(202) && core.scene(after) == Error::ok && capture("-confirm.ppm") == 0);
+    CHECK(tap(202) && core.scene(after) == Error::ok);
+    core.notifyFramePresented(oldConfirmation);
+    CHECK(tap(150) && std::filesystem::exists(ref));
+    CHECK(capture("-confirm.ppm") == 0);
     CHECK(input(InputKind::touch_down, 0, 120, 175));
     CHECK(input(InputKind::touch_move, 0, 120, 176));
     CHECK(input(InputKind::touch_up, 0, 120, 175));
