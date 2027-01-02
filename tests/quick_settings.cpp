@@ -54,9 +54,9 @@ static void capture(Core &core, const fs::path &path) {
     CHECK(out);
 }
 
-static Values settings(Core &core) {
+static Values settings(Core &core, Method method = Method::settings_get) {
     Session owner{true, true, 7};
-    const auto reply = core.handle({Method::settings_get, 1, false, {}}, owner);
+    const auto reply = core.handle({method, 1, false, {}}, owner);
     Reader reader{reply.payload};
     CHECK(reader.n(2) == 0);
     const auto count = reader.n(2);
@@ -89,6 +89,58 @@ static void openPanel(Core &core) {
     input(core, InputKind::touch_up, 150, 90);
     CHECK(core.tick());
     CHECK(text(core).find("Use Economy") != std::string::npos);
+}
+
+static void muteBinding(const fs::path &store, const char *factory) {
+    Platform p;
+    p.monotonic = [] { return 1000; }; // No clock change to invalidate the binding.
+    bool fail = false;
+    unsigned attempts = 0;
+    bool requested = false;
+    p.mute_apply = [&](bool muted) {
+        ++attempts;
+        requested = muted;
+        return fail ? Error::io_error : Error::ok;
+    };
+    {
+        Core core(store.string(), factory, p);
+        CHECK(core.begin() == Error::ok && attempts == 1 && !requested);
+        CHECK(core.launch("test.mute", "main") == Error::ok);
+        Session owner{true, true, 7};
+        const auto set = [&](const char *value) {
+            Writer write;
+            write.text("audio_muted");
+            write.text(value);
+            const auto reply = core.handle({Method::settings_set, 1, false, write.data}, owner);
+            return Error(Reader{reply.payload}.n(2));
+        };
+        CHECK(set("0") == Error::ok);
+        core.tick();
+        CHECK(text(core) == "0" && !core.tick());
+        const auto blocked = store / "settings.bin.tmp";
+        CHECK(fs::create_directory(blocked));
+        const auto saved = attempts;
+        CHECK(set("1") == Error::io_error && attempts == saved);
+        CHECK(!core.tick() && text(core) == "0" && settings(core).at("audio_muted") == "0");
+        CHECK(fs::remove(blocked));
+        fail = true;
+        CHECK(set("1") == Error::io_error && requested);
+        CHECK(settings(core).at("audio_muted") == "1");
+        CHECK(settings(core, Method::diagnostics).at("mute_apply_error") ==
+            std::to_string(unsigned(Error::io_error)));
+        CHECK(text(core) == "1");
+        CHECK(core.tick() && !core.tick());
+        const auto before = attempts;
+        CHECK(set("1") == Error::io_error && attempts == before + 1);
+        CHECK(!core.tick() && text(core) == "1");
+    }
+    fail = false;
+    requested = false;
+    const auto before = attempts;
+    Core restarted(store.string(), factory, p);
+    CHECK(restarted.begin() == Error::ok && requested && attempts == before + 1);
+    CHECK(settings(restarted, Method::diagnostics).at("mute_apply_error") == "0");
+    CHECK(restarted.launch("test.mute", "main") == Error::ok && text(restarted) == "1");
 }
 
 static void bleStartupFailure(const fs::path &store, const char *factory) {
@@ -663,6 +715,7 @@ int main(int argc, char **argv) {
 #ifdef FLINT_ENABLE_LUA
     localeRollback(store / "locale", argv[2]);
 #endif
+    muteBinding(store / "mute", argv[2]);
     bleStartupFailure(store / "ble-startup", argv[2]);
     bleSnapshots(store / "ble", argv[2], output);
     tools(store / "tools", argv[2], output);

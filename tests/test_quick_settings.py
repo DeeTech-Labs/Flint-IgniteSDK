@@ -47,6 +47,17 @@ with tempfile.TemporaryDirectory(dir=ROOT / "temp") as store, \
     shutil.copytree(FACTORY_DIR, factory)
     (root / "face.lua").write_text(FACE, encoding="utf-8")
     (factory / "face.ignit").write_bytes(compile_project(project, root))
+    mute = {
+        "id": "test.mute", "name": "Mute", "publisher": "tests", "version": 1,
+        "components": [{
+            "id": "main", "type": "watchface", "capabilities": 1,
+            "ui": [{"kind": "rect", "w": 280, "h": 240},
+                   {"kind": "text", "text": "${settings:audio_muted}"}],
+            "budget": {"internal": 16384, "external": 0, "instructions": 4096},
+            "permissions": ["ui.render", "system.settings.read"],
+        }],
+    }
+    (factory / "mute.ignit").write_bytes(compile_project(mute, root))
     subprocess.run([sys.argv[1], store, factory, output], check=True, timeout=25)
 
     with alternate(factory, output) as (other, copy, frames):
