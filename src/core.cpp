@@ -1374,7 +1374,9 @@ Error Core::activateRole(Role role, std::string_view selection) {
                 const auto full = installed.manifest.id + "/" + component.id;
                 const bool choose = pass == 0 ? !selected.empty() && full == selected
                                               : installed.factory && component.role == role;
-                if (!choose || full == "system.launcher/details" ||
+                if (!choose ||
+                    (installed.manifest.id == "system.launcher" &&
+                        component.type == Component::widget) ||
                     (platform_.safe_mode && !installed.factory) ||
                     (role == Role::clock &&
                         (component.role != role || component.type != Component::watchface)) ||
@@ -1416,7 +1418,7 @@ Error Core::activateRole(Role role, std::string_view selection) {
 
 Error Core::launch(std::string_view id, std::string_view component) {
     // Only the factory presentation supplies the selected component and its revision.
-    if (id == "system.launcher" && component == "details")
+    if (id == "system.launcher" && component != "main")
         return Error::permission_denied;
     if (platform_.safe_mode || powerPolicy().watchOnly) {
         if (id == "system.clock" && component == "main")
@@ -2112,6 +2114,12 @@ void Core::paint(const FlintRender::Scene &scene, FlintRender::Canvas &canvas) {
             core.drawingRuntime().resources().image(c, op);
     };
     FlintRender::render(scene, canvas);
+    // A generated scene (including a Companion preview) is not a displayed prompt.
+    // Page transitions force a full redraw. Ignore stale frames and partial repaints.
+    if (showingDetails() && details_.paintedAt == UINT64_MAX && !displayOff_ &&
+        scene.resourceRevision == detailsFrame_ && canvas.width >= 280 && canvas.height >= 240 &&
+        canvas.clip.x == 0 && canvas.clip.y == 0 && canvas.clip.w >= 280 && canvas.clip.h >= 240)
+        details_.paintedAt = platform_.monotonic();
     FlintRender::resourceContext = nullptr;
     FlintRender::resourceGlyph = nullptr;
     FlintRender::resourceMetrics = nullptr;

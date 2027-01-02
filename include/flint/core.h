@@ -422,15 +422,27 @@ class Core {
     };
     static LauncherRow launcherRow(const Installed &app, const ComponentInfo &component);
     std::string launcherLabel(const LauncherRow &item, int width) const;
+    enum class DetailAction { none, back, request, confirm, cancel, close };
     struct LauncherDetails {
         uint64_t generation{}, revision{};
         LauncherRow row;
-        std::string publisher;
+        std::string publisher, path;
         uint32_t version{};
         bool factory{};
+        uint64_t paintedAt{UINT64_MAX};
+        DetailAction pending{};
+        Error result{};
+        bool removed{};
     };
     LauncherDetails details_;
+    uint64_t detailsFrame_{};
     bool showingDetails() const;
+    void closeDetails();
+    bool detailsPage(std::string_view page);
+    bool removableTarget() const;
+    void detailsTick();
+    Error detailsRender(FlintRender::Scene &scene);
+    DetailAction detailsHit(int x, int y) const;
     void checkDetails();
     Error detailsInput(InputEvent event);
     Error showDetails(std::string_view target);

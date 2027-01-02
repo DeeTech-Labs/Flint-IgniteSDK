@@ -531,7 +531,29 @@ int main(int argc, char **argv) {
     prompt.code = -1;
     core.tick();
     CHECK(hold(y) == 0);
-    CHECK(core.packages().remove("sample.notes") == Error::ok);
+    const auto tap = [&](int16_t atY) {
+        return input(InputKind::touch_down, 0, 120, atY) &&
+            input(InputKind::touch_up, 0, 120, atY);
+    };
+    const auto store = std::filesystem::path(argv[1]);
+    const auto ref = store / "sample.notes.ref";
+    CHECK(capture("-request.ppm") == 0);
+    CHECK(tap(202));
+    CHECK(core.scene(after) == Error::ok && text().find("Удалить пакет?") != std::string::npos);
+    CHECK(tap(150) && std::filesystem::exists(ref)); // A generated scene alone is insufficient.
+    CHECK(capture("-confirm.ppm") == 0);
+    CHECK(tap(202)); // Repeating the original tap cancels.
+    CHECK(core.scene(after) == Error::ok && text().find("Издатель") != std::string::npos);
+    CHECK(capture("-cancel.ppm") == 0);
+    CHECK(tap(202) && core.scene(after) == Error::ok && capture("-confirm.ppm") == 0);
+    CHECK(input(InputKind::touch_down, 0, 120, 175));
+    CHECK(input(InputKind::touch_move, 0, 120, 176));
+    CHECK(input(InputKind::touch_up, 0, 120, 175));
+    CHECK(std::filesystem::exists(ref));
+    CHECK(tap(150) && !std::filesystem::exists(ref));
+    CHECK(core.scene(after) == Error::ok && text().find("Пакет удалён") != std::string::npos);
+    CHECK(capture("-removed.ppm") == 0);
+    CHECK(tap(200));
     core.tick();
     CHECK(core.scene(after) == Error::ok && rows(after, 0) == 0);
     CHECK(core.launch("system.launcher", "details") == Error::permission_denied);

@@ -207,17 +207,38 @@ std::string Core::uiText(std::string text, int width) {
     return text;
 }
 bool Core::showingDetails() const {
-    return presentation_ && presentation_->manifest().id == "system.launcher" &&
-        presentation_->component().id == "details";
+    return presentation_ && presentation_->manifest().id == "system.launcher";
+}
+void Core::closeDetails() {
+    if (!showingDetails())
+        return;
+    presentation_.reset();
+    navigationContact_.reset();
+    details_ = {};
+    operationDirty_ = true;
 }
 void Core::checkDetails() {
     if (showingDetails() &&
-        (details_.generation != runtime_.generation() ||
-            details_.revision != packages_.revision() || runtime_.state() != State::active)) {
-        presentation_.reset();
-        navigationContact_.reset();
-        operationDirty_ = true;
+        (!runtime_.factoryLauncher_ || details_.generation != runtime_.generation() ||
+            details_.revision != packages_.revision() || runtime_.state() != State::active ||
+            install_ || displayOff_ || ringing_))
+        closeDetails();
+}
+bool Core::detailsPage(std::string_view page) {
+    if (!presentation("system.launcher", page)) {
+        closeDetails();
+        return false;
     }
+    // Use a fresh render revision even when reopening an identical confirmation.
+    --detailsFrame_;
+    details_.paintedAt = UINT64_MAX;
+    details_.pending = DetailAction::none;
+    navigationContact_.reset();
+    notice_ = true;
+    noticeKey_ = "details";
+    operationUntil_ = UINT64_MAX;
+    operationDirty_ = true;
+    return true;
 }
 Error Core::showDetails(std::string_view target) {
     const auto slash = target.find('/');
@@ -231,48 +252,140 @@ Error Core::showDetails(std::string_view target) {
         [&](const auto &item) { return item.id == component && launcherApp(app, item); });
     if (!runtime_.factoryLauncher_ || selected == items.end())
         return Error::permission_denied;
-    if (!presentation("system.launcher", "details"))
-        return Error::source_unavailable;
     details_ = {runtime_.generation(), packages_.revision(), launcherRow(app, *selected),
-        std::move(app.manifest.publisher), app.manifest.version, app.factory};
-    notice_ = true;
-    noticeKey_ = "details";
-    operationUntil_ = UINT64_MAX;
-    operationDirty_ = true;
-    return Error::ok;
+        std::move(app.manifest.publisher), std::move(app.path), app.manifest.version, app.factory};
+    return detailsPage(app.factory ? "details" : "removable") ? Error::ok
+                                                              : Error::source_unavailable;
+}
+bool Core::removableTarget() const {
+    const auto &d = details_;
+    if (!showingDetails() || !runtime_.factoryLauncher_ || runtime_.state() != State::active ||
+        d.factory || d.generation != runtime_.generation() || d.revision != packages_.revision() ||
+        displayOff_ || install_ || ringing_ || platform_.safe_mode || powerPolicy().watchOnly)
+        return false;
+    const auto target = std::string_view(d.row.target);
+    const auto slash = target.find('/');
+    Installed app;
+    if (packages_.locate(target.substr(0, slash), app) != Error::ok || app.factory ||
+        app.path != d.path || app.manifest.publisher != d.publisher ||
+        app.manifest.version != d.version)
+        return false;
+    return std::any_of(
+        app.manifest.components.begin(), app.manifest.components.end(), [&](const auto &item) {
+            return item.id == target.substr(slash + 1) && launcherApp(app, item);
+        });
+}
+Core::DetailAction Core::detailsHit(int x, int y) const {
+    const auto &page = presentation_->component().id;
+    if ((page == "details" || page == "removable") && x >= 0 && x < 58 && y >= 0 && y < 56)
+        return DetailAction::back;
+    if (x < 14 || x >= 266)
+        return DetailAction::none;
+    if (page == "removable" && y >= 180 && y < 228)
+        return DetailAction::request;
+    if (page == "remove-confirm") {
+        if (y >= 132 && y < 176)
+            return DetailAction::confirm;
+        if (y >= 182 && y < 228)
+            return DetailAction::cancel;
+    }
+    if (page == "remove-result" && y >= 176 && y < 226)
+        return DetailAction::close;
+    return DetailAction::none;
 }
 Error Core::detailsInput(InputEvent event) {
     checkDetails();
     if (!showingDetails())
         return Error::ok;
-    if (event.kind == InputKind::focus_lost || event.kind == InputKind::touch_cancel) {
-        navigationContact_.reset();
+    auto &d = details_;
+    if (event.kind == InputKind::focus_lost) {
+        closeDetails();
         return Error::ok;
     }
-    if (event.kind == InputKind::touch_down && !navigationContact_)
+    if (event.kind == InputKind::touch_cancel) {
+        navigationContact_.reset();
+        d.pending = DetailAction::none;
+        operationDirty_ = true;
+        return Error::ok;
+    }
+    if (event.kind < InputKind::touch_down || event.kind > InputKind::touch_up)
+        return Error::ok;
+    if (d.pending != DetailAction::none) {
+        if (event.kind == InputKind::touch_down && d.pending == DetailAction::confirm)
+            d.pending = DetailAction::none;
+        return Error::ok;
+    }
+    if (event.kind == InputKind::touch_down) {
+        if (navigationContact_) {
+            navigationContact_.reset();
+            operationDirty_ = true;
+            return Error::ok;
+        }
+        if (!d.factory && (event.at <= d.paintedAt || event.at > platform_.monotonic()))
+            return Error::ok;
         navigationContact_ = NavigationContact{
             runtime_.consumerGeneration(), event.at, event.value, event.x, event.y, event.pointer};
+        operationDirty_ = true;
+        return Error::ok;
+    }
     if (!navigationContact_ || navigationContact_->pointer != event.pointer)
         return Error::ok;
     auto &press = *navigationContact_;
     const int dx = event.x - press.x, up = press.y - event.y;
-    const bool insideBack = event.x >= 0 && event.x < 58 && event.y >= 0 && event.y < 56;
-    press.moved |= !insideBack || std::abs(dx) + std::abs(up) > 8;
+    const auto action = detailsHit(press.x, press.y);
+    if (!d.factory && (event.at < press.at || event.at > platform_.monotonic())) {
+        navigationContact_.reset();
+        operationDirty_ = true;
+        return Error::invalid_argument;
+    }
+    press.at = event.at;
+    if (!press.moved && (detailsHit(event.x, event.y) != action || std::abs(dx) + std::abs(up) > 8))
+        press.moved = operationDirty_ = true;
     if (event.kind != InputKind::touch_up)
         return Error::ok;
     const bool home = press.y >= 212 && up >= 48 && up * 2 >= std::abs(dx) * 3;
-    const bool back = !press.moved || (dx >= 56 && dx * 2 >= std::abs(up) * 3);
+    const bool back = dx >= 56 && dx * 2 >= std::abs(up) * 3;
+    const auto tap = press.moved ? DetailAction::none : action;
     navigationContact_.reset();
-    if (home || back) {
-        presentation_.reset();
-        operationDirty_ = true;
+    operationDirty_ = true;
+    if (home || back || tap == DetailAction::back || tap == DetailAction::close) {
+        closeDetails();
         if (home) {
             pendingUiAction_ = "role";
             pendingUiValue_ = "clock";
             pendingUiGeneration_ = event.generation;
         }
+    } else if (tap == DetailAction::cancel) {
+        detailsPage("removable");
+    } else if (tap == DetailAction::request || tap == DetailAction::confirm) {
+        if (!removableTarget())
+            closeDetails();
+        else
+            d.pending = tap;
     }
     return Error::ok;
+}
+void Core::detailsTick() {
+    auto &d = details_;
+    if (d.pending == DetailAction::none)
+        return;
+    if (!removableTarget()) {
+        closeDetails();
+        return;
+    }
+    if (d.pending == DetailAction::request) {
+        detailsPage("remove-confirm");
+        return;
+    }
+    if (d.pending != DetailAction::confirm || presentation_->component().id != "remove-confirm")
+        return;
+    d.pending = DetailAction::none;
+    const auto id = d.row.target.substr(0, d.row.target.find('/'));
+    d.result = removePackage(id, false);
+    // On the serialized owner thread only the committed .ref rename advances revision.
+    d.removed = d.revision != packages_.revision();
+    d.revision = packages_.revision();
+    detailsPage("remove-result");
 }
 bool Core::presentation(std::string_view id, std::string_view component) {
     if (!platform_.system_ui)
@@ -294,7 +407,7 @@ bool Core::presentation(std::string_view id, std::string_view component) {
     if (packages_.locate(id, package) != Error::ok || !package.factory)
         return false;
     // Moving between panel pages reuses its one runtime, including when unlocking.
-    const bool reuseQuick = quick_.owner && presentation_;
+    const bool reuseQuick = (quick_.owner || showingDetails()) && presentation_;
     if (!reuseQuick && platform_.available_memory &&
         platform_.available_memory().internal_bytes < sizeof(Runtime))
         return false;
@@ -354,6 +467,7 @@ bool Core::operationTick(bool deferredBrightness) {
     if (platform_.system_ui && platform_.pairing_prompt) {
         const auto prompt = platform_.pairing_prompt();
         if (prompt.code >= 0 && prompt.code <= 999999) {
+            closeDetails();
             if (pairingShown_ != prompt.code || !presentation_ || !notice_ ||
                 noticeKey_ != "pairing") {
                 char code[7], peer[32];
@@ -395,7 +509,9 @@ bool Core::operationTick(bool deferredBrightness) {
             operationUntil_ = UINT64_MAX;
             operationDirty_ = true;
         }
-    } else if (quick_.owner)
+    } else if (showingDetails())
+        detailsTick();
+    else if (quick_.owner)
         quickTick();
     // Resolve a tap, pairing, alarm or owner loss before writing a flashlight target.
     if (deferredBrightness)
@@ -404,25 +520,67 @@ bool Core::operationTick(bool deferredBrightness) {
     operationDirty_ = false;
     return dirty;
 }
+Error Core::detailsRender(FlintRender::Scene &scene) {
+    const bool ru = locale_.contains("language_code") && locale_.at("language_code") == "ru";
+    const auto &d = details_;
+    const auto &page = presentation_->component().id;
+    const auto slash = d.row.target.find('/');
+    const bool card = page == "details" || page == "removable";
+    Values fields{{"details.name", launcherLabel(d.row, card ? 194 : 240)},
+        {"details.id", d.row.target.substr(0, slash)}};
+    if (card) {
+        fields["details.origin"] = d.factory ? (ru ? "Системное" : "System")
+                                             : (ru ? "Пользовательское" : "User installed");
+        fields["details.component"] = d.row.target.substr(slash);
+        fields["details.publisherLabel"] = ru ? "Издатель" : "Publisher";
+        fields["details.publisher"] = d.publisher;
+        fields["details.version"] = (ru ? "Версия " : "Version ") + std::to_string(d.version);
+        if (!d.factory)
+            fields["details.request"] = ru ? "Удалить пакет" : "Remove package";
+    } else if (page == "remove-confirm") {
+        fields["details.question"] = ru ? "Удалить пакет?" : "Remove package?";
+        fields["details.warning"] = ru ? "Все компоненты" : "All components and";
+        fields["details.consequence"] = ru ? "и данные будут удалены." : "their data will be lost.";
+        fields["details.remove"] = ru ? "Удалить" : "Remove";
+        fields["details.cancel"] = ru ? "Отмена" : "Cancel";
+    } else {
+        fields["details.close"] = ru ? "Закрыть" : "Close";
+        fields["details.result"] = d.removed ? (ru ? "Пакет удалён" : "Package removed")
+                                             : (ru ? "Ошибка удаления" : "Removal failed");
+        if (!d.removed) {
+            fields["details.message"] = d.result == Error::io_error
+                ? (ru ? "Ошибка записи." : "Storage error.")
+                : (ru ? "Код ошибки " : "Error code ") + std::to_string(unsigned(d.result));
+            fields["details.detail"] = ru ? "Пакет остался на часах." : "Package still installed.";
+        } else if (d.result != Error::ok) {
+            fields["details.message"] = ru ? "Очистка продолжится" : "Cleanup will resume";
+            fields["details.detail"] = ru ? "при перезапуске." : "on restart.";
+        } else {
+            fields["details.message"] = ru ? "Данные удалены." : "Data deleted.";
+            fields["details.detail"] = "";
+        }
+    }
+    const auto error = presentation_->render(fields, scene);
+    if (error != Error::ok)
+        return error;
+    scene.resourceRevision = detailsFrame_;
+    if (navigationContact_ && !navigationContact_->moved) {
+        const auto action = detailsHit(navigationContact_->x, navigationContact_->y);
+        if (action != DetailAction::none) {
+            for (unsigned i = 1; i < scene.count; ++i) {
+                auto &op = scene.ops[i];
+                if (detailsHit(op.x + op.w / 2, op.y + op.h / 2) == action)
+                    op.color = op.kind == FlintRender::Rounded ? 0xfffa : 0xfffc;
+            }
+        }
+    }
+    return Error::ok;
+}
 Error Core::operationRender(FlintRender::Scene &scene) {
     if (quick_.owner)
         return quickRender(scene);
-    if (showingDetails()) {
-        const bool ru = locale_.contains("language_code") && locale_.at("language_code") == "ru";
-        const auto &d = details_;
-        const auto slash = d.row.target.find('/');
-        return presentation_->render(
-            {{"details.name", launcherLabel(d.row, 194)},
-                {"details.origin",
-                    d.factory ? (ru ? "Системное" : "System")
-                              : (ru ? "Пользовательское" : "User installed")},
-                {"details.id", d.row.target.substr(0, slash)},
-                {"details.component", d.row.target.substr(slash)},
-                {"details.publisherLabel", ru ? "Издатель" : "Publisher"},
-                {"details.publisher", d.publisher},
-                {"details.version", (ru ? "Версия " : "Version ") + std::to_string(d.version)}},
-            scene);
-    }
+    if (showingDetails())
+        return detailsRender(scene);
     Values values;
     for (const auto &[key, value] : locale_)
         values["locale:" + key] = value;
@@ -533,6 +691,7 @@ void Core::closeQuick() {
 }
 
 void Core::notifyDisplayOff() {
+    closeDetails();
     displayOff_ = true;
     awaitingLight_ = true;
     if (quick_.page == QuickAction::light)
@@ -585,6 +744,7 @@ void Core::cancelQuickContact() {
 }
 
 bool Core::consumePowerButton(DisplayState display) {
+    closeDetails();
     if (quick_.page == QuickAction::light) {
         closeQuick();
         return false; // PWR still belongs to display policy.
