@@ -144,6 +144,7 @@ The format follows Keep a Changelog.
 - Regression coverage for malformed images, clipping, theme/cache invalidation, large catalogs, touch and generation isolation.
 
 ### Changed
+- Reduce compiled code size for the Spark launcher details, confirmation and removal result screens by sharing text binding setup.
 - Suspend automatic brightness sampling while the panel is off. Display adapters must call `Core::notifyDisplayWake()` on leaving off before checking brightness restoration. The last acknowledged policy level remains capped for up to one second. If no fresh sample arrives, brightness gradually approaches the configured fallback.
 - Reorganize [Spark Settings](docs/en/UI-LAYOUT.md) v10 into Display, Date & time, Power, Bluetooth and Language. Swipe right to go back. Animations shows the saved preference and explains temporary profile restrictions. Leaving a control cancels a tap even within a single input batch. Settings now starts and navigates within a 30 KiB Lua heap on the host.
 - Reduce Lua memory pressure in the factory Countdown (`system.timer` version 2). English and Russian views run within a 31 KiB Lua heap in host tests.
