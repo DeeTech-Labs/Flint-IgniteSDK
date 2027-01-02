@@ -3,7 +3,8 @@
 using namespace clock_tests;
 
 int main(int argc, char **argv) {
-    CHECK(argc == 3 || (argc == 4 && std::string_view(argv[3]) == "--safe-mode"));
+    CHECK(argc == 3 || (argc == 4 && std::string_view(argv[3]) == "--safe-mode") ||
+        (argc == 5 && std::string_view(argv[3]) == "--foreground-role"));
     const fs::path root = argv[1];
     const auto store = root / "store";
     const auto blocked = store / "settings.bin.tmp";
@@ -94,6 +95,81 @@ int main(int argc, char **argv) {
     };
     boot();
     install("v1");
+    if (argc == 5) {
+        const std::string_view name(argv[4]);
+        CHECK(name == "launcher" || name == "settings");
+        const auto slot = name == "launcher" ? Role::launcher : Role::settings;
+        const auto key = "role" + std::to_string(unsigned(slot));
+        const auto target = name == "launcher" ? "test.roles/shell" : "test.roles/prefs";
+        const auto settingsFile = (store / "settings.bin").string();
+        CHECK(role(Role::clock, "test.roles/face") == Error::ok);
+        CHECK(core->launch("test.roles", "app") == Error::ok);
+        Writer grant;
+        grant.text("test.roles");
+        grant.text("ui.brightness");
+        grant.text("");
+        grant.n(1, 1);
+        CHECK(request(Method::permission_set, grant) == Error::ok);
+        now += 4000;
+        core->tick();
+        Writer package;
+        package.text("test.roles");
+        const auto permissions = [&] {
+            return core->handle({Method::permissions_get, 1, false, package.data}, session).payload;
+        };
+        const auto grants = permissions();
+        CHECK(Reader{grants}.n(2) == unsigned(Error::ok));
+        const auto before = settings();
+        const auto saved = readText(settingsFile, 8192);
+        const auto frame = screen();
+        CHECK(!saved.empty() && !before.contains(key) && frame.find("app") != std::string::npos);
+        const auto unchanged = [&] {
+            CHECK(readText(settingsFile, 8192) == saved && settings() == before);
+            CHECK(permissions() == grants);
+            CHECK(core->runtime().manifest().id == "test.roles");
+            CHECK(core->runtime().component().id == "app");
+            CHECK(screen() == frame);
+        };
+        const auto generation = core->runtime().consumerGeneration();
+        CHECK(role(slot, "test.missing/main") == Error::source_unavailable);
+        CHECK(core->runtime().consumerGeneration() == generation);
+        unchanged();
+        CHECK(fs::create_directory(blocked));
+        CHECK(role(slot, target) == Error::io_error);
+        unchanged();
+        CHECK(fs::remove(blocked));
+        CHECK(role(slot, "test.roles/broken") == Error::execution_limit);
+        unchanged();
+        CHECK(role(slot, target) == Error::ok);
+        CHECK(settings().at(key) == target && readText(settingsFile, 8192) != saved);
+        CHECK(core->runtime().manifest().id == "test.roles");
+        CHECK(core->runtime().component().id == (name == "launcher" ? "shell" : "prefs"));
+        const auto selected = screen();
+        CHECK(selected != frame);
+        boot();
+        CHECK(core->runtime().component().id == "face" && settings().at(key) == target);
+        CHECK(role(slot, "") == Error::ok && screen() == selected);
+        const auto assigned = readText(settingsFile, 8192);
+        CHECK(role(slot, "test.roles/broken") == Error::execution_limit);
+        CHECK(settings().at(key) == target && readText(settingsFile, 8192) == assigned);
+        CHECK(screen() == selected);
+
+        CHECK(profile("watch_only") == Error::ok);
+        for (bool safe : {false, true}) {
+            if (safe) {
+                CHECK(profile("balanced") == Error::ok);
+                platform.safe_mode = true;
+                boot();
+            }
+            const auto current = core->runtime().consumerGeneration();
+            const auto policy = settings();
+            const auto file = readText(settingsFile, 8192);
+            CHECK(role(slot, target) == Error::permission_denied);
+            CHECK(core->runtime().consumerGeneration() == current && settings() == policy);
+            CHECK(readText(settingsFile, 8192) == file);
+        }
+        return 0;
+    }
     CHECK(role(Role::launcher, "test.roles/shell") == Error::ok);
     CHECK(role(Role::settings, "test.roles/prefs") == Error::ok);
     CHECK(role(Role::clock, "test.roles/face") == Error::ok);

@@ -35,6 +35,13 @@ with tempfile.TemporaryDirectory(dir=ROOT / "temp") as temp:
         (root / "face.lua").write_text("return {update = function() end}\n", encoding="utf-8")
         components[0].update(capabilities=65, logic={"language": "lua", "path": "face.lua"},
                              budget={"internal": 49152, "external": 0, "instructions": 4096})
+    if "--foreground-role" in sys.argv:
+        # A valid package whose second draw exceeds the first-frame budget.
+        role = sys.argv[-1]
+        components[3]["permissions"].append("ui.brightness")
+        component = next(c for c in components if c["role"] == role)
+        components.append(dict(component, id="broken",
+                               budget=dict(internal=16384, external=0, instructions=1)))
     if "--safe-mode" in sys.argv:
         # Valid clock package, but the second drawing operation exceeds the frame budget.
         clock = dict(components[0], id="main", capabilities=1,

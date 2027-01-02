@@ -354,6 +354,19 @@ int main(int argc, char **argv) {
     frames(30);
     CHECK(inApps() && listOffset() > 0 && listOffset() % 56 == 0);
     const auto savedOffset = listOffset();
+    // A rejected Settings assignment must restore the real launcher at its saved row.
+    const auto stage = std::filesystem::path(argv[1]) / "settings.bin.tmp";
+    CHECK(std::filesystem::create_directory(stage));
+    Writer assignment;
+    assignment.n(unsigned(Role::settings), 1);
+    assignment.text("system.settings/main");
+    Session owner{true, true, 1};
+    const auto failed = core.handle({Method::role_set, 1, false, assignment.data}, owner);
+    CHECK(Reader{failed.payload}.n(2) == unsigned(Error::io_error));
+    CHECK(std::filesystem::remove(stage));
+    CHECK(inApps() && listOffset() == savedOffset);
+    core.tick();
+    CHECK(inApps() && listOffset() == savedOffset);
     CHECK(touch(InputKind::touch_down, 140, 232));
     CHECK(touch(InputKind::touch_move, 135, 184));
     CHECK(inApps());
