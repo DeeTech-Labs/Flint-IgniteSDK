@@ -233,6 +233,10 @@ void Core::brightnessTick(uint64_t at) {
             ? unsigned(std::clamp(int(target), int(brightness_) - 5, int(brightness_) + 5))
             : target;
         brightnessError_ = platform_.brightness_apply(value);
+        // A release queued before this tick can commit removal in detailsTick(),
+        // before the display owner gets a chance to report the failed frame.
+        if (brightnessError_ != Error::ok && showingDetails())
+            notifyFrameFailed();
         // The first ordinary frame may have been suppressed after losing the panel.
         // The editor follows the settings state changes below, including PWM recovery.
         if ((quick_.owner && !brightnessEditorVisible()) ||

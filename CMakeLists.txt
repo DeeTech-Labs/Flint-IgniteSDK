@@ -434,12 +434,19 @@ if(FLINT_PLATFORM_TESTS AND FLINT_SDK_TOOLS AND FLINT_ENABLE_LUA)
 endif()
 
 if(FLINT_PLATFORM_TESTS AND FLINT_ENABLE_LUA)
+    add_executable(launcher_remove_tests tests/launcher_remove.cpp)
+    target_link_libraries(launcher_remove_tests PRIVATE flint_platform)
+    add_test(NAME launcher_remove COMMAND ${Python3_EXECUTABLE} -B
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_launcher_remove.py $<TARGET_FILE:launcher_remove_tests>
+        "${FLINT_FACTORY_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/launcher-remove-previews")
     add_executable(launcher_icon_tests tests/launcher_icons.cpp)
     target_link_libraries(launcher_icon_tests PRIVATE flint_platform)
-    add_test(NAME launcher_icons COMMAND ${Python3_EXECUTABLE}
-        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_launcher_icons.py $<TARGET_FILE:launcher_icon_tests>
-        ${CMAKE_CURRENT_BINARY_DIR}/launcher-icons.ppm)
-    set_tests_properties(launcher_icons PROPERTIES TIMEOUT 40)
+    foreach(_scenario IN ITEMS icons details)
+        add_test(NAME launcher_${_scenario} COMMAND ${Python3_EXECUTABLE} -B
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_launcher_icons.py $<TARGET_FILE:launcher_icon_tests>
+            ${_scenario} "${CMAKE_CURRENT_BINARY_DIR}/launcher-${_scenario}.ppm")
+        set_tests_properties(launcher_${_scenario} PROPERTIES TIMEOUT 40)
+    endforeach()
 endif()
 
 if(FLINT_PLATFORM_TESTS)

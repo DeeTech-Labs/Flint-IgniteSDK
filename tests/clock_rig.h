@@ -25,11 +25,10 @@ struct Rig {
     unsigned beeps{}, lastDuration{};
     bool muted{}, rtcWakesCore{};
     Platform::PairingPrompt pairing;
-    void boot(uint64_t time, bool hasRtc = true, bool audio = true) {
+    void boot(uint64_t time, bool hasRtc = true, bool audio = true, Platform p = {}) {
         core.reset();
         rtc = time;
         at = 1000;
-        Platform p;
         p.system_ui = true;
         p.rtc_wakes_core = rtcWakesCore;
         p.monotonic = [&] { return at; };

@@ -276,7 +276,8 @@ class Core {
     uint64_t pendingUiGeneration_{}, notifiedCatalog_{UINT64_MAX};
     void applyUiAction();
     struct PreviewTap {
-        InputEvent down, move, up;
+        InputEvent down, up;
+        MoveBounds bounds;
     };
     struct LauncherPreview {
         FlintRender::Scene scene;
@@ -426,6 +427,36 @@ class Core {
         failed,
         interrupted
     };
+    struct LauncherRow {
+        std::string name, target;
+        const char *label{};
+    };
+    static LauncherRow launcherRow(const Installed &app, const ComponentInfo &component);
+    std::string launcherLabel(const LauncherRow &item, int width) const;
+    enum class DetailAction { none, back, request, confirm, cancel, close };
+    struct LauncherDetails {
+        uint64_t generation{}, revision{};
+        LauncherRow row;
+        std::string publisher, path;
+        uint32_t version{};
+        bool factory{};
+        uint64_t presentedAt{UINT64_MAX};
+        DetailAction pending{};
+        Error result{};
+        bool removed{};
+    };
+    LauncherDetails details_;
+    uint64_t detailsFrame_{uint64_t{1} << 62};
+    bool showingDetails() const;
+    void closeDetails();
+    bool detailsPage(std::string_view page);
+    bool removableTarget() const;
+    void detailsTick();
+    Error detailsRender(FlintRender::Scene &scene);
+    DetailAction detailsHit(int x, int y) const;
+    void checkDetails();
+    Error detailsInput(InputEvent event);
+    Error showDetails(std::string_view target);
     std::unique_ptr<Runtime> presentation_;
     OperationPhase operationPhase_{OperationPhase::complete};
     uint64_t operationOwner_{}, operationUntil_{UINT64_MAX}, operationPaintAt_{};
@@ -463,10 +494,6 @@ class Core {
     Principal metricPrincipal_{};
     uint64_t metricRuntime_{~uint64_t(0)}, metricCatalog_{~uint64_t(0)};
     bool metricIdentityValid_{}, metricFactory_{};
-    struct LauncherRow {
-        std::string name, target;
-        const char *label{};
-    };
     Runtime::LauncherPosition launcherPosition_;
     const Runtime::LauncherPosition *launcherStart(const Installed &app);
     void rememberLauncher();
@@ -512,6 +539,10 @@ public:
     Error launch(std::string_view id, std::string_view component);
     Error scene(FlintRender::Scene &scene);
     void paint(const FlintRender::Scene &scene, FlintRender::Canvas &canvas);
+    // Owner thread, after the display has accepted the complete frame. No scene is retained.
+    bool frameAcknowledgementPending() const;
+    void notifyFramePresented(const FlintRender::Scene &scene);
+    void notifyFrameFailed();
     // Owner thread, between frames only. True consumes one of at most two startup attempts,
     // even on a miss. Recheck input and deadlines before doing more work.
     bool prewarmLauncherIcon();
@@ -539,7 +570,7 @@ public:
     bool alarmRinging() const {
         return ringing_ != 0;
     }
-    // Owner thread. Consume an active-screen PWR click only for touch guard.
+    // Owner thread. Consume an active-screen PWR click to dismiss app details or unlock touch.
     // An off-screen click belongs to the display adapter and must wake the panel.
     bool consumePowerButton(DisplayState display);
     // Owner thread, after successful display shutdown only. Does not change app focus or lock.

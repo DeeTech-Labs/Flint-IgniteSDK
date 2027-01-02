@@ -6,6 +6,10 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Show the complete package ID before removal, even when two IDs differ only in the middle. Keep both ends of long IDs visible in Apps details and results. Repeating a tap anywhere on the original removal button now cancels.
+- Consume the entire PWR click when dismissing a launcher card, confirmation or result so the selected app stays closed.
+- Cancel a queued app details request in the Spark launcher when focus is lost before the next Core tick, even if focus returns in the same batch.
+- Cancel a pending package removal in Apps if the brightness driver fails in the same tick as the confirmation tap.
 - Keep the original one-second sensor wait after wake when switching brightness modes. Returning to automatic brightness no longer reuses the light reading cached at wake.
 - Avoid redrawing the brightness editor on minute changes and repeated driver failures. Changing sound no longer clears a brightness save error.
 - Restore the previous screen and keep saved assignments when Companion cannot launch, render or save a selected launcher or settings component. Successful selections leave the new component open.
@@ -89,6 +93,8 @@ The format follows Keep a Changelog.
 - Add [Ignite Steps](docs/en/MULTI-SCREEN.md), a bilingual Lua example with list and detail screens, touch cancellation and a runnable navigation scenario.
 - Open Brightness under [Settings → Display](docs/en/UI-LAYOUT.md) on Spark. Settings v11 and Status v9 show the applied brightness, saved manual level and profile limit separately. Adjust by five percentage points or use automatic brightness with a light sensor. After wake, Settings shows Fallback if no fresh reading arrives within one second.
 - Check [example upgrades](docs/en/SDK.md#example-upgrades) against the pull request base in Linux CI. Changed package bytes require a higher version for the same ID and publisher, even after a directory rename.
+- Remove a user package from its Apps card after a separate confirmation. The result distinguishes storage errors before removal from cleanup that resumes on restart. Rebuild with Launcher v8 and report [display success and failure](docs/en/SDK.md) through `Core::notifyFramePresented` and `Core::notifyFrameFailed` to enable these controls.
+- Hold an entry in the factory Apps list for 600 ms and release to inspect the package, component, publisher, version and origin. Swipe right to return to the same position.
 - Add [session safe mode](docs/en/COMPANION.md#safe-mode-for-one-session) via `Platform::safe_mode`. Boot with the factory clock and Settings, skip custom roles and services, and keep Companion package removal available. `settings_get` reports the mode. Rebuild C++ consumers for the new Platform field.
 - Drag vertically anywhere in the Spark [flashlight](docs/en/UI-LAYOUT.md) to adjust brightness temporarily within the active profile. Tap to exit and restore the current brightness policy. Rebuild Core with factory `system.status` v8.
 - Foreground Lua apps can refresh power and language without polling. Declare `CapPreferenceEvents` (131072) when this behavior is required. Core coalesces changes to subscribed keys in one `preferences_changed` event per tick. An authorized language read also subscribes when the current locale lacks `language_code`.
