@@ -6,6 +6,9 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+from PIL import Image, ImageChops
+
 from generated_paths import EXAMPLES_DIR, FACTORY_DIR, ROOT
 
 build = Path(sys.argv[1]).resolve()
@@ -95,9 +98,9 @@ with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
         assert (data / "factory" / name).read_bytes() == (FACTORY_DIR / name).read_bytes()
     examples = data / "examples"
     assert (data / "docs/spark-ui.png").is_file()
-    apps = ("calculator", "calendar", "stopwatch", "timer", "world-clock", "device-info")
+    apps = ("calculator", "calendar", "stopwatch", "timer", "world-clock", "device-info", "multi-screen")
     for language in ("en", "ru"):
-        for guide in (*apps, "watchfaces", "ui-layout", "alarms", "system-timer", "system-calendar"):
+        for guide in (*apps, "hello-world", "watchfaces", "ui-layout", "alarms", "system-timer", "system-calendar"):
             page = data / "docs" / language / (guide.upper() + ".md")
             for link in re.findall(r"\]\(([^)]+)\)", page.read_text(encoding="utf-8")):
                 assert (page.parent / link).is_file(), (page, link)
@@ -107,7 +110,7 @@ with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
 
     faces = sorted(examples.glob("face-*/project.json"))
     assert len(faces) == 10
-    for source in [*faces, *(examples / name / "project.json" for name in apps)]:
+    for source in [*faces, *(examples / name / "project.json" for name in (*apps, "hello-world"))]:
         name = source.parent.name
         package = root / (name + ".ignit")
         sample = source.parent / "sample.ignit"
@@ -120,6 +123,17 @@ with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
             # The compiler still works when the installed validator rejects Lua.
             run(sys.executable, sdk.resolve().parent / "compile_ignite.py", source, package)
         assert package.read_bytes() == (EXAMPLES_DIR / name / "sample.ignit").read_bytes(), name
+        if name == "hello-world":
+            result = json.loads(installed("run", sample, "--image", image))
+            assert result["lua_peak_bytes"] == 0
+            assert result["pixel_hash"] == 100830582
+            assert image.read_bytes().startswith(b"P6\n280 240\n255\n")
+            # Both guides use this installed PNG. Close the PPM before the next CLI run on Windows.
+            with Image.open(image) as frame, Image.open(data / "docs/en/hello-world.png") as guide:
+                assert guide.format == "PNG" and guide.size == frame.size == (280, 240)
+                assert guide.convert("RGBA").getchannel("A").getextrema() == (255, 255)
+                changed = ImageChops.difference(frame, guide.convert("RGB")).getbbox()
+                assert changed is None, f"Installed Hello World PNG differs from the CLI frame at {changed}"
         if name not in apps:
             continue
         scenario = source.parent / "scenario.json"

@@ -88,6 +88,8 @@ The format follows Keep a Changelog.
 - Keep revocation denied in RAM if durable persistence fails, suppress pending readings after revoke, and distinguish saved output policy from failed hardware acknowledgement.
 
 ### Added
+- Start with [Hello World](docs/en/HELLO-WORLD.md), a static Spark app included in SDK installations with or without Lua.
+- Add [Ignite Steps](docs/en/MULTI-SCREEN.md), a bilingual Lua example with list and detail screens, touch cancellation and a runnable navigation scenario.
 - Open Brightness under [Settings → Display](docs/en/UI-LAYOUT.md) on Spark. Settings v11 and Status v9 show the applied brightness, saved manual level and profile limit separately. Adjust by five percentage points or use automatic brightness with a light sensor. After wake, Settings shows Fallback if no fresh reading arrives within one second.
 - Check [example upgrades](docs/en/SDK.md#example-upgrades) against the pull request base in Linux CI. Changed package bytes require a higher version for the same ID and publisher, even after a directory rename.
 - Remove a user package from its Apps card after a separate confirmation. The result distinguishes storage errors before removal from cleanup that resumes on restart. Rebuild with Launcher v8 and report [display success and failure](docs/en/SDK.md) through `Core::notifyFramePresented` and `Core::notifyFrameFailed` to enable these controls.
@@ -114,7 +116,7 @@ The format follows Keep a Changelog.
 - Hold the Spark clock to browse installed clock faces, preview them full-screen, save a selection or return to the built-in face. The chooser works on touch-enabled builds with or without Lua.
 - Swipe down from the top of a Spark watchface to adjust brightness, toggle silent mode or open Settings. The quick panel works without Lua and disables controls that the host cannot provide. Rebuild the factory packages together with Core.
 - OS adapters can read the current reduced motion preference with `Core::reducedMotion()` on the Core owner thread.
-- Install prebuilt Spark packages under `share/FlintIgniteSDK/examples/` for eight declarative watchfaces and, in Lua builds, two scripted watchfaces and four apps.
+- Install prebuilt Spark packages under `share/FlintIgniteSDK/examples/` for eight declarative watchfaces and Hello World. Lua builds also include two scripted watchfaces and seven Lua apps.
 - Compare generated OS and Flare factory directories with `tools/compare_factory.py`. The report identifies missing, unexpected, corrupt and byte-different packages.
   Both copies must pass the SDK header checks even when their bytes and checksums agree.
 - Run `ignite doctor` in a checkout or installed SDK to diagnose Python, Pillow, package compilation, native tools, registry fingerprints and counts, contract revisions, simulator capabilities and bundled preview packages. Use `--json` for CI.
