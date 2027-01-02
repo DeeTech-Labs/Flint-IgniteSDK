@@ -893,6 +893,24 @@ struct LuaApp::Impl {
         ServiceInfo reply;
         return status(state, servicesCall(state, request, reply));
     }
+    static int utf8Next(lua_State *state) {
+        arguments(state, 2);
+        const auto text = string(state, 1);
+        const auto pos = integer(state, 2);
+        if (text.size() > MaxAppString || pos < 1 || pos > lua_Integer(text.size() + 1))
+            return luaL_error(state, "invalid UTF-8 cursor range");
+        const auto tail = text.substr(size_t(pos - 1));
+        if (tail.empty()) {
+            lua_pushnil(state);
+            return 1;
+        }
+        const auto length = utf8ScalarBytes(tail);
+        if (!length)
+            return luaL_error(state, "invalid UTF-8 sequence");
+        lua_pushlstring(state, tail.data(), length);
+        lua_pushinteger(state, pos + lua_Integer(length));
+        return 2;
+    }
     static int environment(lua_State *state) {
         lua_createtable(state, 0, 10);
         if (self(state).host.kind == ExecutionKind::service) {
@@ -917,6 +935,10 @@ struct LuaApp::Impl {
         if (self(state).host.enabled) {
             lua_pushcfunction(state, read);
             lua_setfield(state, -2, "read");
+            if (self(state).host.utf8Cursor) {
+                lua_pushcfunction(state, utf8Next);
+                lua_setfield(state, -2, "utf8_next");
+            }
             lua_pushcfunction(state, action);
             lua_setfield(state, -2, "action");
             lua_pushcfunction(state, catalog);

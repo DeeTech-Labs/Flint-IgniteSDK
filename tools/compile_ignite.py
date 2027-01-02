@@ -263,6 +263,10 @@ def compile_project(project, root, *, project_path=None, output=None):
             if declaration in declarations:
                 raise ValueError("duplicate permission declaration")
             declarations.append(declaration)
+        if caps & 262144:
+            if (component["type"] not in ("app", "watchface") or not flags["app_api"]
+                    or not caps & 64 or "logic" not in component):
+                raise ValueError("CapUtf8Cursor requires foreground Lua and app_api")
         if caps & 131072:
             keys = {("system.settings.read", ""), ("system.locale.read", "")}
             if service or not flags["app_api"] or not caps & 64 or keys.isdisjoint(declarations):

@@ -2,12 +2,17 @@ set,put=ignite.set,ignite.value
 ru=ignite.read('system.locale.read','language_code')=='ru'
 notes={}
 
--- The sandbox has no string library. Keep editable prefixes, never cut UTF-8 bytes.
-letters=(function() return {' ',0,1,2,3,4,5,6,7,8,9,
- 'A','B','C','D','E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z',
- 'Ё','А','Б','В','Г','Д','Е','Ж','З','И','Й','К','Л','М','Н','О','П','Р','С','Т','У','Ф','Х','Ц','Ч','Ш','Щ','Ъ','Ы','Ь','Э','Ю','Я'}
-end)()
-for i=2,11 do letters[i]=letters[i]..'' end
+-- The same keyboard defines the allowed set for restored notes.
+letters={}
+alphabet=' 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZЁАБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ'
+do
+    local pos=1
+    while pos<=#alphabet do
+        local c
+        c,pos=ignite.utf8_next(alphabet,pos)
+        letters[c]=true
+    end
+end
 
 -- Only source_unavailable (7) denotes a free slot. False keeps a failed read locked.
 function read(i)
@@ -22,7 +27,9 @@ function key(i)
     if i==11 then return offset<12 and '0' or '→' end
     if i==12 then return '←' end
     if offset<38 and offset+i-1>=38 then return end
-    return letters[offset+i-1]
+    -- Cyrillic starts at byte 38 and each of its keys occupies two bytes.
+    local j=offset+i-1
+    if j<=70 then return (ignite.utf8_next(alphabet,j<38 and j or j*2-38)) end
 end
 
 function caption(keys)
@@ -33,9 +40,13 @@ function caption(keys)
             put('k'..i,c or '')
         end
     end
-    -- Positive indices keep raw prefixes. Negative ones add a display-only
-    -- break after seven characters so word wrapping can't hide the tail.
-    put('title',#draft>9 and draft[-#draft] or #draft>0 and draft[#draft]
+    -- The second line is display-only. Preserve spaces in the stored text.
+    local first,last='',''
+    for n=1,#draft do
+        if n<=7 then first=first..draft[n] else last=last..draft[n] end
+    end
+    text=first..last
+    put('title',#draft>9 and first..'\n'..last or #draft>0 and text
         or (ru and 'Введите текст' or 'Enter text'))
     put('k13',#draft==14 and '14/14' or ru and 'Пробел' or 'Space')
     put('k14',#draft>0 and (ru and 'Сохранить' or 'Save') or '')
@@ -95,23 +106,19 @@ function tap(i)
         else show((page==3 or page==2 and notes[slot]) and 1 or 0) end
     elseif page==0 then
         slot=rows[i]
-        if notes[slot] then show(1) else draft={[0]=''} show(2) end
+        if notes[slot] then show(1) else draft={} show(2) end
     elseif page==1 then
         local s=notes[slot]
-        draft={[0]=''}
-        -- Both actions require a complete, exact reconstruction. A failed
-        -- search (including incompatible collation) must never allow removal.
-        while #draft<14 and draft[#draft]~=s do
-            local a,b=1,#letters
-            while a<b do
-                local m=(a+b+1)//2
-                if draft[#draft]..letters[m]<=s then a=m else b=m-1 end
-            end
-            local i=#draft
-            draft[i+1]=draft[i]..letters[a]
-            draft[-i-1]=draft[-i]..(i==7 and '\n' or '')..letters[a]
+        draft={}
+        -- Both actions require an exact, complete reconstruction.
+        local pos=1
+        while pos<=#s and #draft<14 do
+            local c,nextPos=ignite.utf8_next(s,pos)
+            if not letters[c] then break end
+            pos=nextPos
+            draft[#draft+1]=c
         end
-        if draft[#draft]==s and draft[1]~=' ' then show(i==13 and 3 or 2)
+        if pos>#s and draft[1]~=' ' then show(i==13 and 3 or 2)
         else put('title',ru and 'Сбой чтения' or 'Read failed') end
     elseif page==3 and i==13 then show(1)
     elseif i==14 then
@@ -119,7 +126,7 @@ function tap(i)
         -- Reject a stale editor or confirmation even after storage recovers.
         if read(slot)==notes[slot] then
             if page==3 then err=ignite.storage_delete('n'..slot)
-            else err=ignite.storage_set('n'..slot,draft[#draft]) end
+            else err=ignite.storage_set('n'..slot,text) end
         end
         if err==0 then show(0)
         elseif page==2 then put('k14',ru and 'Повторить' or 'Retry')
@@ -133,11 +140,7 @@ function tap(i)
         caption(true)
     else
         if i==12 then draft[#draft]=nil
-        else
-            local n,c=#draft,i==13 and ' ' or key(i)
-            draft[n+1]=draft[n]..c
-            draft[-n-1]=draft[-n]..(n==7 and '\n' or '')..c
-        end
+        else draft[#draft+1]=i==13 and ' ' or key(i) end
         caption()
     end
 end

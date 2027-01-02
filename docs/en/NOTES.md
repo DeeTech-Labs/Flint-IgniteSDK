@@ -2,7 +2,7 @@
 
 [Index](INDEX.md) · [Русский](../ru/NOTES.md) · [Ignite project](../../examples/notes/project.json)
 
-[Install](APP-QUICKSTART.md) `flint.notes` and open **Notes**. The watch can keep four notes of up to 14 characters each. Labels use the watch language at launch. Touch input requires [CapTouchBounds](LUA-API.md).
+[Install](APP-QUICKSTART.md) `flint.notes` and open **Notes**. The watch can keep four notes of up to 14 characters each. Labels use the watch language at launch. Touch input and text handling require [CapTouchBounds and CapUtf8Cursor](LUA-API.md). You can still edit a note after switching languages. Each letter, including Ё, counts as one character.
 
 ![Entering a shopping note on Spark](notes.png)
 

@@ -9,7 +9,7 @@ inline constexpr uint64_t CapDeclarative = 1, CapResources = 2, CapPackages = 4,
                           CapUsb = 16, CapBle = 32;
 #ifdef FLINT_ENABLE_LUA
 inline constexpr uint64_t HostLogicCapabilities = CapLua | CapAppApi | CapTouchEvents |
-    CapInteractiveUi | CapTouchBounds | CapPreferenceEvents | sensors::Capability;
+    CapInteractiveUi | CapTouchBounds | CapPreferenceEvents | CapUtf8Cursor | sensors::Capability;
 #else
 inline constexpr uint64_t HostLogicCapabilities = 0;
 #endif
@@ -402,7 +402,7 @@ class Core {
     bool quickValid() const;
     bool brightnessEditorVisible() const;
     bool brightnessAutomatic() const;
-    unsigned manualBrightness() const;
+    unsigned savedBrightness(bool automatic) const;
     std::string brightnessHint(bool ru) const;
     std::string brightnessNow() const;
     Error brightnessRender(FlintRender::Scene &scene);

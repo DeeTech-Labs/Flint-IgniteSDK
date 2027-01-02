@@ -201,6 +201,7 @@ Error Runtime::launchValidated(File &candidate, Package &p, Manifest m, std::str
             [](void *context, const sensors::Request &request, sensors::Reply &reply) {
                 return static_cast<Runtime *>(context)->sensorCall(request, reply);
             }};
+        bridge.utf8Cursor = (component_.capabilities & CapUtf8Cursor) != 0;
         if (!(component_.capabilities & sensors::Capability))
             bridge.sensor = nullptr;
         bridge.microseconds = host_.microseconds ? [](void *context) {

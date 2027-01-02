@@ -16,8 +16,9 @@ namespace flint {
 namespace {
 constexpr uint32_t SyncMagic = 0x31535446; // FTS1
 constexpr size_t SyncRecordSize = 4 + 8 + 4;
+constexpr uint64_t LastUtc = 4102444800ULL;
 constexpr bool validUtc(uint64_t value) {
-    return value >= 1700000000 && value <= 4102444800ULL;
+    return value >= 1700000000 && value <= LastUtc;
 }
 std::string formattedDate(const tm &day, const Values &settings) {
     const auto format = settings.find("date_format");
@@ -313,7 +314,7 @@ Error Core::calendarCall(bool read, std::string_view key, AppReply &reply) {
         return calendar_.minute < 0 ? Error::source_unavailable : number(calendar_.minute);
     if (key == "draft")
         return calendar_.title.empty() ? Error::source_unavailable : reply.assign(calendar_.title);
-    const bool date = key == "today";
+    const bool date = key == "today" || key == "day_delay";
     if (std::none_of(
             component.permissions.begin(), component.permissions.end(), [date](const auto &p) {
                 return p.permission == (date ? "time.read" : "storage.private") && p.scope.empty();
@@ -322,9 +323,15 @@ Error Core::calendarCall(bool read, std::string_view key, AppReply &reply) {
     if (date) {
         uint64_t utc{};
         int offset{};
-        if (!alarmClock(platform_.monotonic(), utc, offset))
+        const auto at = platform_.monotonic();
+        if (!alarmClock(at, utc, offset))
             return Error::source_unavailable;
         const time_t local = int64_t(utc) + offset;
+        if (key == "day_delay") {
+            // Wake at local midnight or when the trusted UTC range ends, whichever comes first.
+            const auto seconds = std::min<uint64_t>(86400 - local % 86400, LastUtc - utc + 1);
+            return number(seconds * 1000 - (at - base_) % 1000);
+        }
         struct tm tm{};
         if (!gmtime_r(&local, &tm))
             return Error::source_unavailable;
@@ -790,7 +797,8 @@ uint64_t Core::clockRedrawDeadline(uint64_t at, DisplayState display) const {
         return UINT64_MAX;
     if (display == DisplayState::off && !presentation_ && !chooser_ && !edge_ &&
         !navigationContact_ && !quick_.owner && runtime_.state() == State::active &&
-        !runtime_.scripted() && isSystemClock())
+        !runtime_.scripted() && runtime_.component().type == Component::watchface &&
+        runtime_.component().role == Role::clock)
         return UINT64_MAX;
     const auto elapsed = at - base_;
     const auto period = clockShowsSeconds() ? 1u : 60u;

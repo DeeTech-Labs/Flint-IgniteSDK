@@ -14,15 +14,17 @@ using namespace flint;
         }                                                                                          \
     } while (false)
 
-static bool exercise(const char *path, std::string_view language) {
+static bool exercise(const char *path, std::string_view language, bool month = false) {
     File file;
     Package package;
     Manifest manifest;
     CHECK(file.open(path));
     CHECK(package.open(file.source()) == Error::ok);
     CHECK(loadManifest(package, manifest) == Error::ok);
-    const bool editor = manifest.id == "system.calendar";
-    CHECK(manifest.components.size() == (editor ? 4 : 1));
+    const bool calendar = manifest.id == "system.calendar";
+    CHECK(!month || calendar);
+    const bool editor = calendar && !month;
+    CHECK(manifest.components.size() == (calendar ? 4 : 1));
     const auto target = std::find_if(manifest.components.begin(), manifest.components.end(),
         [&](const auto &item) { return item.id == (editor ? "edit" : "main"); });
     CHECK(target != manifest.components.end());
@@ -42,6 +44,7 @@ static bool exercise(const char *path, std::string_view language) {
         std::string_view language;
         bool twelve;
         unsigned remaining{3601};
+        unsigned today{20250101}, delay{86400000};
     } preferences{language, true};
     AppHost host;
     host.enabled = true;
@@ -67,12 +70,18 @@ static bool exercise(const char *path, std::string_view language) {
             out.number = 3601;
         else if (service == AppService::settings && key == "timer.left")
             out.number = 1000 * settings.remaining;
+        else if (service == AppService::settings && key == "calendar.today")
+            out.number = settings.today;
+        else if (service == AppService::settings && key == "calendar.day_delay")
+            out.number = settings.delay;
         else if (service == AppService::settings && key == "calendar.selection")
             out.number = 20250101;
         else if (service == AppService::settings && key == "calendar.slot")
             out.number = 1;
         else if (service == AppService::settings && key == "calendar.when.1")
             out.number = 202501010900;
+        else if (service == AppService::settings && key.starts_with("calendar.when."))
+            return Error::source_unavailable;
         else if (service == AppService::settings && key == "calendar.name.1")
             return out.assign("Workshop");
         else if (service == AppService::settings && key == "utc_offset_minutes")
@@ -99,7 +108,20 @@ static bool exercise(const char *path, std::string_view language) {
         });
     };
     std::string_view title;
-    if (editor) {
+    if (month) {
+        CHECK(app.nextWake() == 86400000);
+        CHECK(shows(ru ? "Янв 2025" : "Jan 2025"));
+        // A deadline sampled during a long load can fire just before the day changes.
+        preferences.delay = 1;
+        CHECK(app.tick(86400000) == Error::ok);
+        CHECK(app.nextWake() == 86400001);
+        CHECK(shows(ru ? "Янв 2025" : "Jan 2025"));
+        preferences.today = 20250201;
+        preferences.delay = 86400000;
+        CHECK(app.tick(86400001) == Error::ok);
+        CHECK(app.nextWake() == 172800001);
+        title = ru ? "Фев 2025" : "Feb 2025";
+    } else if (editor) {
         InputEvent input{};
         input.x = 245;
         input.y = 111;
@@ -140,15 +162,20 @@ static bool exercise(const char *path, std::string_view language) {
         title = ru ? "Отсчёт" : "Running";
     }
     CHECK(shows(title));
-    std::cout << manifest.id << ' ' << language << " Lua peak " << app.peak() << '\n';
+    std::cout << manifest.id << "/" << component.id << ' ' << language << " Lua peak " << app.peak()
+              << '\n';
     return true;
 }
 
 int main(int argc, char **argv) {
     if (argc != 5)
         return 2;
-    for (int i = 1; i < argc; ++i)
-        for (auto language : {"en", "ru"})
+    for (auto language : {"en", "ru"}) {
+        for (int i = 1; i < argc; ++i)
             if (!exercise(argv[i], language))
                 return 1;
+        // The third package is system.calendar. Check its month view as well as its editor.
+        if (!exercise(argv[3], language, true))
+            return 1;
+    }
 }

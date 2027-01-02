@@ -1,4 +1,5 @@
 #include "clock_rig.h"
+#include <clocale>
 using namespace clock_tests;
 
 static std::string contents(const fs::path &file) {
@@ -30,7 +31,9 @@ static void checkBudget(Core &core, const char *path, std::string_view language)
         unsigned saves{}, deletes{};
     } context{core, language};
     AppHost host;
+    CHECK(component.capabilities == (71875 | CapUtf8Cursor));
     host.enabled = true;
+    host.utf8Cursor = true;
     host.context = &context;
     host.call = [](void *p, AppService service, std::string_view key, std::string_view,
                     AppReply &out) {
@@ -298,7 +301,16 @@ int main(int argc, char **argv) {
         launch();
         row(0);
         r.frame(ru ? "АААААААААААААЁ" : "АААААААААААААA");
-        for (auto invalid : {"AAAAAAAAAAAAAAA", " A", "AB?", "ЁЖ!"}) {
+        AppReply mixed;
+        CHECK(privateStorage(r.root.string(), r.core->runtime().manifest(),
+                  AppService::storage_set, "n1", "ЁЖ W 12345 ABC", mixed) == Error::ok);
+        launch();
+        checkBudget(*r.core, argv[3], lang);
+        row(0);
+        right();
+        r.frame("ЁЖ W 12\n345 ABC", "mixed-full");
+        back();
+        for (auto invalid : {"AAAAAAAAAAAAAAA", " A", "AB?", "ЁЖ!", "ЁЖ🙂"}) {
             AppReply ignored;
             CHECK(privateStorage(r.root.string(), r.core->runtime().manifest(),
                       AppService::storage_set, "n1", invalid, ignored) == Error::ok);
@@ -315,5 +327,71 @@ int main(int argc, char **argv) {
             right();
             CHECK(contents(kv) == malformed);
         }
+        // A valid FKV1 checksum must not let malformed UTF-8 reach the script.
+        const auto &manifest = r.core->runtime().manifest();
+        AppReply ignored;
+        constexpr auto truncated = "\xd0";
+        CHECK(privateStorage(r.root.string(), manifest, AppService::storage_set, "n1", truncated,
+                  ignored) == Error::invalid_argument);
+        Writer bad;
+        bad.n(0x31564b46);
+        bad.text(manifest.id);
+        bad.text(manifest.publisher);
+        bad.n(1, 2);
+        bad.text("n1");
+        bad.text(truncated);
+        bad.n(crc32(bad.data));
+        CHECK(writeAtomic(kv.string(), bad.data));
+        CHECK(privateStorage(r.root.string(), manifest, AppService::storage_get, "n1", {},
+                  ignored) == Error::invalid_package);
+        const auto damaged = contents(kv);
+        launch();
+        r.frame(ru ? "Сбой чтения" : "Read failed", "invalid-utf8");
+        row(0);
+        right();
+        CHECK(contents(kv) == damaged);
+
+        // Save using the default collation, then reopen the same bytes under each
+        // available host collation. The app language is independently selected.
+        CHECK(fs::remove(kv));
+        launch();
+        row(0);
+        if (!ru)
+            mode();
+        letter(); // Ё
+        tap(230, 116); // Ж
+        right();
+        const auto cyrillic = contents(kv);
+        const std::string originalCollation = std::setlocale(LC_COLLATE, nullptr);
+        for (const char *name : {"C", "ru_RU.UTF-8", "en_US.UTF-8"}) {
+            if (!std::setlocale(LC_COLLATE, name)) {
+                std::cout << "Unavailable LC_COLLATE=" << name << '\n';
+                continue;
+            }
+            std::cout << lang << " LC_COLLATE=" << name << std::endl;
+            r.boot(0, false);
+            launch();
+            row(0);
+            r.frame("ЁЖ");
+            right();
+            r.frame(ru ? "Сохранить" : "Save", "collation-edit");
+            erase();
+            r.frame("Ё");
+            right();
+            r.boot(0, false);
+            launch();
+            row(0);
+            r.frame("Ё");
+            AppReply editedNote;
+            CHECK(privateStorage(r.root.string(), r.core->runtime().manifest(),
+                      AppService::storage_get, "n1", {}, editedNote) == Error::ok);
+            CHECK(std::string_view(editedNote.text.data(), editedNote.size) == "Ё");
+            left();
+            r.frame(ru ? "Удалить?" : "Delete note?");
+            confirm();
+            r.frame(add);
+            std::ofstream(kv, std::ios::binary) << cyrillic;
+        }
+        CHECK(std::setlocale(LC_COLLATE, originalCollation.c_str()));
     }
 }

@@ -487,6 +487,16 @@ static void hardwareTests(const fs::path &root, const char *factory) {
     step();
     CHECK(brightness.back() == stable && brightness.size() == stableCalls); // Hysteresis.
     CHECK(stable > 40);
+    // A fresh change to 150 lux stays inside the deadband after filtering.
+    // Forgetting that filter on a reserve edit would apply the raw sample instead.
+    lux[3].x = 150;
+    CHECK(backend.setValues(2, lux) == Error::ok);
+    step();
+    setting("brightness_fallback", "60");
+    step(0);
+    CHECK(brightness.back() == stable && brightness.size() == stableCalls);
+    lux[3].x = 101;
+    CHECK(backend.setValues(2, lux) == Error::ok);
     setting("brightness_mode", "manual");
     setting("brightness_manual", "41");
     step();
@@ -508,7 +518,8 @@ static void hardwareTests(const fs::path &root, const char *factory) {
     CHECK(overrideBrightness() == "0");
     step();
     CHECK(brightness.back() == 90);
-    // A sound setting must not cancel an unrelated five-second brightness request.
+    // Neither a reserve edit nor mute may cancel the five-second brightness request.
+    setting("brightness_fallback", "35");
     const auto beforeMute = brightness.size();
     setting("audio_muted", "1");
     step();
