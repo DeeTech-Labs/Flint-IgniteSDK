@@ -176,7 +176,8 @@ int main(int argc, char **argv) {
             r.core->notifyFrameFailed();
             break;
         case 1:
-            r.core->consumePowerButton(DisplayState::active);
+            CHECK(r.core->consumePowerButton(DisplayState::active));
+            CHECK(!r.core->consumePowerButton(DisplayState::active));
             break;
         case 2:
             post(InputKind::focus_lost, 150);
@@ -205,6 +206,11 @@ int main(int argc, char **argv) {
             r.tick();
         }
     }
+    confirm();
+    CHECK(!r.core->consumePowerButton(DisplayState::off));
+    r.tick();
+    CHECK(!r.core->frameAcknowledgementPending() && fs::exists(ref));
+
     // Simulate a changed reference without a catalog notification.
     confirm();
     click(150);

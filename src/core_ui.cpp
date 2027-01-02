@@ -894,7 +894,12 @@ void Core::cancelQuickContact() {
 }
 
 bool Core::consumePowerButton(DisplayState display) {
-    closeDetails();
+    if (showingDetails()) {
+        // The launcher is still active under the card. A matching release
+        // would open its focused row after the card disappears.
+        closeDetails();
+        return display == DisplayState::active;
+    }
     if (quick_.page == QuickAction::light) {
         closeQuick();
         return false; // PWR still belongs to display policy.

@@ -92,6 +92,7 @@ their data. It also clears the package's permissions and role selections.
 Factory apps have no removal button. Tapping the original button position
 again cancels. Moving off a button cancels the tap even if you move back.
 
+PWR closes the card, confirmation or result without launching the selected row.
 **Close** returns to Apps. If removal fails, the package remains installed.
 If the package was removed but cleanup was interrupted, restart to resume cleanup.
 
@@ -378,8 +379,9 @@ the label without interrupting a touch or scheduling periodic wakeups.
 
 Before handling a short PWR click, call
 `Core::consumePowerButton(display)` on the Core owner thread with the display
-state before the click. If it returns `true`, run `tick()` and leave the screen
-on. The guard releases and the second page appears. After panel shutdown,
+state before the click. If it returns `true`, suppress the press, hold and
+release, run `tick()` and leave the screen on. This closes app details or
+releases the guard and shows the second page. After panel shutdown,
 pass `DisplayState::off`. The call returns `false` so the OS can wake the screen
 with the guard intact. Deliver `focus_lost` on focus loss to cancel a hold.
 If Companion replaces the clock, the previous guard stops consuming PWR
