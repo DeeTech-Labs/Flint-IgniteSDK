@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Require `CapTouchBounds` (65536) for World Clock v2. Update the watch firmware if installation reports `not_supported`. The compiler and Core validate the required Lua touch declarations. Lua moves and releases include actual diagonal extrema so batched moves preserve tap distances. Rebuild C++ consumers and construct [MoveBounds](docs/en/SDK.md) from one point, then include each additional sample.
 - Let the OS handle PWR immediately after Companion replaces the clock, even before the next Core tick. The previous touch guard no longer consumes the button press.
 - Show Error in quick settings when Bluetooth is enabled but a failed startup check leaves the radio off. A rejected setting change keeps an active BLE connection or advertising status visible.
 - Honor an active-screen PWR unlock when the display adapter reports focus loss before the next Core tick. Pairing and owner changes still take priority.

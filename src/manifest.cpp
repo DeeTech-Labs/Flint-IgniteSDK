@@ -65,6 +65,12 @@ Error loadManifest(Package &package, Manifest &out) {
         }
         if (declarations.size() > 64)
             return Error::invalid_package;
+        if (c.capabilities & CapTouchBounds) {
+            constexpr auto required = CapLua | CapAppApi | CapTouchEvents;
+            if ((c.capabilities & required) != required || !c.logicSection ||
+                !localDeclarations.contains({"input.focused", ""}))
+                return Error::invalid_package;
+        }
         const bool service = c.type == Component::service;
         if (service) {
             if (++services > 1 || c.section || !c.logicSection || c.role != Role::none ||

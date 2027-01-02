@@ -263,6 +263,10 @@ def compile_project(project, root, *, project_path=None, output=None):
             if declaration in declarations:
                 raise ValueError("duplicate permission declaration")
             declarations.append(declaration)
+        if caps & 65536:
+            if not (flags["app_api"] and caps & 64 and caps & 2048 and
+                    ("input.focused", "") in declarations):
+                raise ValueError("CapTouchBounds requires Lua, app_api, CapTouchEvents and input.focused")
         if len(declarations) > 64:
             raise ValueError("permission budget exceeded")
         union.update(declarations)

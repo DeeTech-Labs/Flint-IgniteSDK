@@ -9,7 +9,7 @@ inline constexpr uint64_t CapDeclarative = 1, CapResources = 2, CapPackages = 4,
                           CapUsb = 16, CapBle = 32;
 #ifdef FLINT_ENABLE_LUA
 inline constexpr uint64_t HostLogicCapabilities =
-    CapLua | CapAppApi | CapTouchEvents | CapInteractiveUi | sensors::Capability;
+    CapLua | CapAppApi | CapTouchEvents | CapInteractiveUi | CapTouchBounds | sensors::Capability;
 #else
 inline constexpr uint64_t HostLogicCapabilities = 0;
 #endif
@@ -314,7 +314,11 @@ class Core {
         int16_t x, y;
         uint8_t pointer;
         bool moved{}, forwarded{}, holdCancelled{};
-        uint8_t left{}, right{}, above{}, below{};
+        // A deferred tap is bounded to 8 px. The largest diagonal
+        // component is 11 px for the calendar's circular threshold.
+        static constexpr uint8_t Outside = 15;
+        uint8_t left : 4 {}, right : 4 {}, above : 4 {}, below : 4 {};
+        uint8_t sumLow : 4 {}, sumHigh : 4 {}, diffLow : 4 {}, diffHigh : 4 {};
         void trackTap(const InputEvent &event);
         InputEvent down(uint64_t generation) const {
             return {InputKind::touch_down, value, generation, x, y, pointer, at};
