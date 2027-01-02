@@ -34,8 +34,11 @@ int main(int argc, char **argv) {
             r.tap(100, 130);
         r.input(InputKind::touch_down, 235, 130);
         r.tick(449);
+        r.setting("hour_format", "24");
         r.frame("UTC+05:00");
-        r.tick(1);
+        ++r.at;
+        r.setting("hour_format", "12"); // Delivery and the first repeat share one tick.
+        r.frame("UTC+05:01");
         for (int i = 1; i < 45; ++i)
             r.tick(120);
         r.input(InputKind::touch_up, 235, 130);
@@ -47,11 +50,16 @@ int main(int argc, char **argv) {
         r.tick(1000);
         r.tap(200, 190);
         r.sync(Monday + 6 * 3600);
-        r.launch(id);
         r.frame("+2", lang + "-list");
         r.frame("12:00 AM");
         r.frame("3:45 PM");
         r.tick(1000);
+        r.tap(60, 100);
+        r.tap(40, 130);
+        CHECK(r.core->runtime().suspend() == Error::ok);
+        CHECK(r.core->runtime().resume() == Error::ok);
+        r.frame("UTC+13:00");
+        r.tap(30, 27);
         const auto blocker = r.root / "app-flint.world-clock.kv.tmp";
         CHECK(fs::create_directory(blocker));
         r.tap(60, 100);
@@ -62,12 +70,34 @@ int main(int argc, char **argv) {
         r.tap(30, 27);
         r.frame("UTC+14:00");
         r.setting("utc_offset", "840");
-        r.tick(60000);
         r.frame("-2");
+        r.tick(60000);
         r.frame("12:01 AM");
         r.boot(0, false);
         r.launch(id);
         r.frame(ru ? "Сверьте время" : "Check time", lang + "-checkpoint");
+        r.frame("UTC+05:45");
+        r.sync(Monday + 7 * 3600);
+        r.frame(ru ? "Мировое время" : "World Clock");
+        r.frame("1:00 AM");
+        const auto file = r.root / "app-flint.world-clock.kv";
+        const auto backup = r.root / "saved.kv";
+        fs::rename(file, backup);
+        std::ofstream(file, std::ios::binary) << "broken";
+        r.launch(id);
+        r.frame(ru ? "Сбой чтения" : "Read failed");
+        fs::copy_file(backup, file, fs::copy_options::overwrite_existing);
+        for (int y : {100, 150, 200}) {
+            r.tap(60, y);
+            r.frame(ru ? "Сбой чтения" : "Read failed");
+        }
+        const auto bytes = [](const fs::path &path) {
+            std::ifstream input(path, std::ios::binary);
+            CHECK(input);
+            return std::string(std::istreambuf_iterator<char>(input), {});
+        };
+        CHECK(bytes(file) == bytes(backup));
+        r.launch(id);
         r.frame("UTC+05:45");
         r.tap(50, 200);
         r.tap(40, 130);
@@ -77,6 +107,7 @@ int main(int argc, char **argv) {
         r.tap(50, 193);
         r.frame(ru ? "+ Добавить" : "+ Add");
         r.setting("hour_format", "24");
+        r.frame("01:00");
         r.boot(Monday + 6 * 3600);
         r.launch(id);
         r.frame("00:00", lang + "-24");
@@ -89,9 +120,17 @@ int main(int argc, char **argv) {
         r.frame(ru ? "Мировое время" : "World Clock");
         r.frame(ru ? "+ Добавить" : "+ Add");
         r.setting("hour_format", "12");
+        r.frame("12:00 AM");
         r.sync(Monday + 18 * 3600);
-        r.launch(id);
         r.frame("12:00 PM");
+        CHECK(r.core->runtime().suspend() == Error::ok);
+        r.at += 120000;
+        CHECK(r.core->runtime().resume() == Error::ok);
+        r.frame("12:02 PM");
+        r.setting("hour_format", "24");
+        r.frame("12:02");
+        r.sync(Monday + 19 * 3600);
+        r.frame("13:00");
         r.tap(30, 27);
         r.tick();
         CHECK(r.core->runtime().manifest().id == "system.launcher");

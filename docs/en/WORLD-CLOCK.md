@@ -13,3 +13,5 @@
 The number beside an offset counts calendar days relative to the local watch date. For example, **+2** means the day after tomorrow and **−1** means yesterday. Matching dates have no marker. Offsets are fixed. Adjust them manually for seasonal changes.
 
 Dashes indicate missing time. **Check time** indicates approximate time restored from a checkpoint. Sync the watch in Flare. The package stores the list privately and uninstalling the package removes it.
+
+A **Read failed** row is locked. Close and reopen World Clock to read saved offsets again. The list refreshes when the computer changes the time or display format. An open editor keeps its draft.

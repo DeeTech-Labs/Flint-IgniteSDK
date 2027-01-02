@@ -1,13 +1,14 @@
 local set, value, read = ignite.set, ignite.value, ignite.read
 local ru = read('system.locale.read','language_code') == 'ru'
 local zones, keys = {}, {'zone1','zone2','zone3'}
-local slot, draft, pointer, held, repeated, readError
+local slot, draft, pointer, held, repeated
 local surface <const>, pressed <const>, accent <const> = 0xfffb,0xfffa,0xfffe
 
 for i=1,3 do
     local n,e = ignite.storage_get(keys[i],0)
     if e == 0 and n >= -720 and n <= 840 then zones[i] = n
-    elseif e ~= 7 then readError = true end
+    -- Missing keys can be added. Other failures lock the slot until a fresh launch.
+    elseif e ~= 7 then zones[i] = false end
 end
 
 local function two(n)
@@ -41,13 +42,15 @@ local function refresh()
         title = ru and 'Сверьте время' or 'Check time'
     end
     value('title',title)
-    value('home',readError and (ru and 'Сбой чтения' or 'Read failed') or (ru and 'Местное' or 'Local'))
+    value('home',ru and 'Местное' or 'Local')
     value('localtime',clock(here,twelve))
     for i=1,3 do
         local n = zones[i]
         local m = minutes and n and minutes+n
         local day = m and here and m//1440-here//1440 or 0
-        value('z'..(i-1),n and offset(n) or (ru and '+ Добавить' or '+ Add'))
+        local label = n and offset(n) or (ru and '+ Добавить' or '+ Add')
+        if n == false then label = ru and 'Сбой чтения' or 'Read failed' end
+        value('z'..(i-1),label)
         value('d'..(i-1),day == 0 and '' or (day > 0 and '+' or '') .. day)
         value('t'..(i-1),n and clock(m,twelve) or '')
     end
@@ -99,7 +102,10 @@ local function hit(x,y)
     if x < 58 and y < 56 then return 0 end
     if x < 12 or x >= 268 then return end
     if not slot then
-        if y >= 84 and y < 228 and (y-84)%48 < 44 then return (y-84)//48+1 end
+        if y >= 84 and y < 228 and (y-84)%48 < 44 then
+            local row = (y-84)//48+1
+            if zones[row] ~= false then return row end
+        end
     elseif y >= 110 and y < 158 and (x-12)%65 < 61 then return (x-12)//65+1
     elseif y >= 172 and y < 220 then
         if x < 136 then return 5 elseif x >= 144 then return 6 end
@@ -113,7 +119,9 @@ local function highlight(down)
 end
 
 local function event(kind,amount,x,y,id)
-    if kind == 'touch_down' and not pointer then
+    if kind == 'time_changed' or kind == 'resume' then
+        if not slot then refresh() end
+    elseif kind == 'touch_down' and not pointer then
         pointer,held = id,hit(x,y)
         repeated = false
         if held then highlight(true) end
