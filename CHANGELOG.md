@@ -75,6 +75,7 @@ The format follows Keep a Changelog.
 - Keep revocation denied in RAM if durable persistence fails, suppress pending readings after revoke, and distinguish saved output policy from failed hardware acknowledgement.
 
 ### Added
+- Drag vertically anywhere in the Spark [flashlight](docs/en/UI-LAYOUT.md) to adjust brightness temporarily within the active profile. Tap to exit and restore the current brightness policy. Rebuild Core with factory `system.status` v8.
 - Foreground Lua apps can refresh the power profile and language without polling. After a successful read, Core sends one `preferences_changed` event per tick when a requested value changes.
 - Add [Device Info](docs/en/DEVICE-INFO.md) as an installable Spark app showing the device profile, canvas size, build ID and active power mode. Device Info identifies Ignite and Flare simulators and refreshes on language and power changes without polling. Back uses the updated Core touch bounds to cancel a press that leaves the button and returns within one tick.
 - Lua screens that read `time_source` receive one `time_changed` event for pending changes to UTC, offset or time preferences. Refresh on resume to subscribe again. Rebuild C++ consumers with the updated Runtime.

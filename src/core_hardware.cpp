@@ -110,6 +110,10 @@ void Core::systemTick(uint64_t at) {
             systemNext_ = rtcNext_;
         }
     }
+    if (quick_.page != QuickAction::light)
+        brightnessTick(at);
+}
+void Core::brightnessTick(uint64_t at) {
     if (!platform_.brightness_apply)
         return;
     const auto mode = settings_.find("brightness_mode");
@@ -165,16 +169,23 @@ void Core::systemTick(uint64_t at) {
         systemNext_ = std::min(systemNext_, brightnessUntil_);
     }
     const unsigned cap = powerPolicy().brightnessCap;
+    const unsigned light = quick_.lightDrag ? quick_.lightDrag : quick_.lightLevel;
+    // Keep app expiry and ALS live beneath the panel. A temporary change and its
+    // rollback bypass ALS slew, but never bypass the final profile ceiling.
+    const bool restoring = lightOverride_ && !light;
+    if (light)
+        target = light;
     target = std::min(target, cap);
     const bool retry = brightnessError_ != Error::ok;
     // A newly lowered ceiling takes effect on this tick, even within the ALS
     // deadband. Keep the usual retry interval if the adapter rejects the write.
     const bool overCap = brightness_ <= 100 && brightness_ > cap;
-    const bool due = (!retry && (brightness_ > 100 || overCap)) || at < brightnessAt_ ||
-        at - brightnessAt_ >= 1000;
+    const bool due = (!retry && (restoring || light || brightness_ > 100 || overCap)) ||
+        at < brightnessAt_ || at - brightnessAt_ >= 1000;
     if (!due && (retry || target != brightness_) && brightnessAt_ <= UINT64_MAX - 1000)
         systemNext_ = std::min(systemNext_, brightnessAt_ + 1000);
-    const bool filtered = automatic && !brightnessUntil_ && brightness_ <= 100 && !overCap;
+    const bool filtered =
+        !light && !restoring && automatic && !brightnessUntil_ && brightness_ <= 100 && !overCap;
     const auto delta = std::abs(int(target) - int(brightness_));
     if (due && (retry || delta >= (filtered ? 3 : 1))) {
         const auto value = filtered
@@ -189,6 +200,8 @@ void Core::systemTick(uint64_t at) {
         else
             systemNext_ = std::min(systemNext_, at > UINT64_MAX - 1000 ? UINT64_MAX : at + 1000);
     }
+    // A failed restore still needs the full policy value on its scheduled retry.
+    lightOverride_ = light || (restoring && brightnessError_ != Error::ok);
 }
 static const char *bleLabel(BleLinkState state, bool ru) {
     switch (state) {
@@ -218,8 +231,40 @@ Error Core::quickRender(FlintRender::Scene &scene) {
     constexpr uint16_t accent = 0xfffe, background = 0xfffd, pressed = 0xfffa, mutedInk = 0xfff9;
     const bool ru = locale_.contains("language_code") && locale_.at("language_code") == "ru";
     Values values;
-    if (quick_.page == QuickAction::light)
-        return presentation_->render(values, scene);
+    if (quick_.page == QuickAction::light) {
+        const unsigned cap = powerPolicy().brightnessCap;
+        const unsigned target = std::min(quick_.lightDrag, cap);
+        const bool failed = brightnessError_ != Error::ok && (target || quick_.lightLevel);
+        if (target) {
+            values["light.level"] = std::to_string(target);
+            values["light.limit"] =
+                (target == brightness_ ? std::string{} : (ru ? "Цель · " : "Target · ")) +
+                (ru ? "До " : "Max ") + std::to_string(cap) + "%";
+        }
+        if (failed)
+            values["light.limit"] = ru ? "Ошибка яркости" : "Brightness error";
+        const auto result = presentation_->render(values, scene);
+        if (result != Error::ok)
+            return result;
+        if (scene.count != 6)
+            return Error::invalid_package;
+        if (failed) {
+            scene.ops[1] = scene.ops[3];
+            scene.count = 2;
+        } else if (!target) {
+            scene.count = 1;
+        } else {
+            const auto &digits = scene.ops[1];
+            const int width =
+                FlintRender::textWidth(digits.font, scene.data + digits.offset, digits.length);
+            scene.ops[2].x = digits.x + (digits.w + width) / 2 + 6;
+            const auto &track = scene.ops[4];
+            auto &thumb = scene.ops[5];
+            const int span = track.h - track.w;
+            thumb.y = track.y + (track.w - thumb.h) / 2 + span * (cap - target) / (cap - 5);
+        }
+        return Error::ok;
+    }
     if (quick_.page == QuickAction::lock) {
         values["quick.locked"] = ru ? "Касания заблокированы" : "Touch locked";
         values["quick.hint"] = ru ? "Удержите 2 с и отпустите" : "Hold for 2 s and release";

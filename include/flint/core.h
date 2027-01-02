@@ -139,12 +139,13 @@ class Core {
     uint8_t rtcState_{};
     bool rtcBootAccepted_{}, trustedTimeSet_{};
     void systemTick(uint64_t at);
+    void brightnessTick(uint64_t at);
     Error systemSetting(std::string_view key, std::string_view value, bool manual = false);
     bool autoBrightnessAvailable() const;
     sensors::SourceId lightSource_{};
     double filteredLux_{};
     uint64_t lightSample_{}, lightGeneration_{};
-    bool luxValid_{};
+    bool luxValid_{}, lightOverride_{};
     unsigned brightness_{101}, brightnessOverride_{};
     uint64_t brightnessAt_{}, brightnessUntil_{}, brightnessOwner_{};
     uint64_t systemNext_{UINT64_MAX};
@@ -374,6 +375,8 @@ class Core {
         BleLinkState bleState{};
         uint64_t releaseAt{UINT64_MAX};
         bool slider{}, ready{};
+        // Zero means follow policy (level) or no captured vertical gesture (drag).
+        unsigned lightLevel{}, lightStart{}, lightDrag{};
         unsigned level{};
         bool automaticAvailable{}, settingsAvailable{};
         Error error{};
@@ -421,7 +424,7 @@ class Core {
     static std::string uiText(std::string text, int width = 224);
     void operationUpdate(
         OperationPhase phase, uint32_t done, uint32_t total, Error error = Error::ok);
-    bool operationTick();
+    bool operationTick(bool deferredBrightness);
     Error operationRender(FlintRender::Scene &scene);
     Error appCall(HostBinding &, AppService service, std::string_view key, std::string_view value,
         AppReply &reply);

@@ -1614,6 +1614,7 @@ bool Core::tick() {
         checkpointEpoch();
     advanceInstall();
     sensorOwner();
+    const bool deferredBrightness = quick_.page == QuickAction::light;
     systemTick(platform_.monotonic());
     if (sensorDiagnostic_.session && platform_.monotonic() >= sensorDiagnostic_.expires)
         stopSensorDiagnostic();
@@ -1696,7 +1697,7 @@ bool Core::tick() {
         events_.post({2, 0, runtime_.generation()});
     }
     alarmTick(platform_.monotonic());
-    const bool operationDirty = operationTick();
+    const bool operationDirty = operationTick(deferredBrightness);
     const bool edgeDirty = edgeTick();
     bool dirty = logicDirty || operationDirty || edgeDirty;
     Event event;

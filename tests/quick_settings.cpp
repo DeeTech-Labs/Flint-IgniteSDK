@@ -401,6 +401,144 @@ static void tools(const fs::path &store, const char *factory, const fs::path &ou
     openPanel(reboot);
 }
 
+static void flashlight(const fs::path &store, const char *factory, const fs::path &output) {
+    Platform p;
+    p.system_ui = true;
+    uint64_t now = 1000;
+    p.monotonic = [&] { return now; };
+    Platform::PairingPrompt prompt;
+    p.pairing_prompt = [&] { return prompt; };
+    unsigned level = 0, writes = 0;
+    bool fail = false;
+    p.brightness_apply = [&](unsigned value) {
+        ++writes;
+        CHECK(value >= 5 && value <= 100);
+        if (fail)
+            return Error::io_error;
+        level = value;
+        return Error::ok;
+    };
+    Core c(store.string(), factory, p);
+    CHECK(c.begin() == Error::ok);
+    c.tick();
+    const auto enter = [&] {
+        openPanel(c);
+        swipe(c, 220, 190, 80, 190);
+        tap(c, 74, 120);
+        CHECK(text(c).empty());
+    };
+    Session session{true, true, 7};
+    const auto set = [&](std::string_view key, std::string_view value) {
+        Writer w;
+        w.text(key);
+        w.text(value);
+        const auto reply = c.handle({Method::settings_set, 1, false, w.data}, session);
+        CHECK(Reader{reply.payload}.n(2) == 0);
+        c.tick();
+    };
+    enter();
+    const auto before = settings(c);
+    const auto idle = c.nextWake(DisplayState::off);
+    const auto timeout = c.screenTimeoutSeconds();
+    CHECK(level == 100 && idle > now + 1000);
+    swipe(c, 140, 120, 149, 120);
+    swipe(c, 140, 120, 147, 129); // Too diagonal.
+    CHECK(text(c).empty() && level == 100);
+    input(c, InputKind::touch_down, 0, 0);
+    input(c, InputKind::touch_move, 2, 8); // Tap cancelled before axis capture.
+    input(c, InputKind::touch_move, 6, 9); // First vertical pixel at 3:2.
+    CHECK(text(c).find("Target") != std::string::npos && level == 100);
+    c.tick();
+    CHECK(level == 94 && text(c) == "94%Max 100%");
+    input(c, InputKind::touch_move, 0, 152);
+    c.tick();
+    CHECK(level == 5);
+    capture(c, output / "flash-en.ppm");
+    input(c, InputKind::touch_cancel, 0, 152);
+    c.tick();
+    CHECK(level == 100 && text(c).empty());
+    input(c, InputKind::touch_down, 279, 30);
+    input(c, InputKind::touch_move, 279, 182);
+    input(c, InputKind::touch_up, 279, 30);
+    c.tick();
+    CHECK(level == 100 && text(c).empty());
+    swipe(c, 279, 87, 279, 239);
+    CHECK(level == 5 && text(c).empty() && settings(c) == before);
+    const auto count = writes;
+    for (unsigned i = 0; i < 4; ++i) {
+        now += 1000;
+        c.tick();
+        CHECK(writes == count && c.nextWake(DisplayState::off) == idle);
+    }
+    CHECK(timeout == c.screenTimeoutSeconds());
+    input(c, InputKind::touch_down, 130, 200);
+    input(c, InputKind::touch_move, 130, 48);
+    c.tick();
+    CHECK(level == 100);
+    capture(c, output / "flash-max.ppm");
+    set("power_profile", "economy");
+    CHECK(level == 40 && text(c) == "40%Max 40%");
+    input(c, InputKind::touch_cancel, 130, 48);
+    c.tick();
+    CHECK(level == 5);
+    set("brightness_manual", "32");
+    CHECK(level == 5);
+    swipe(c, 140, 120, 140, 128);
+    CHECK(level == 32 && text(c).find("Bluetooth") != std::string::npos);
+    tap(c, 74, 120);
+    fail = true;
+    input(c, InputKind::touch_down, 120, 30);
+    input(c, InputKind::touch_move, 120, 200);
+    c.tick();
+    CHECK(level == 32 && text(c) == "Brightness error");
+    capture(c, output / "flash-error.ppm");
+    const auto attempts = writes;
+    input(c, InputKind::touch_up, 120, 200);
+    now += 999;
+    c.tick();
+    CHECK(writes == attempts && c.nextWake() == now + 1);
+    fail = false;
+    ++now;
+    c.tick();
+    CHECK(level == 5 && text(c).empty());
+    CHECK(!c.consumePowerButton(DisplayState::active));
+    c.tick();
+    CHECK(level == 32 && text(c).find("Bluetooth") == std::string::npos);
+    set("power_profile", "balanced");
+    enter();
+    swipe(c, 150, 200, 150, 48);
+    CHECK(level == 100);
+    input(c, InputKind::touch_down, 120, 30);
+    input(c, InputKind::touch_move, 120, 200);
+    prompt.code = 123456;
+    const auto prior = writes;
+    c.tick();
+    CHECK(level == 32 && writes == prior + 1 && text(c).find("123456") != std::string::npos);
+    prompt.code = -1;
+    c.tick();
+    enter();
+    swipe(c, 120, 30, 120, 200);
+    input(c, InputKind::focus_lost, 0, 0);
+    c.tick();
+    CHECK(level == 32);
+    enter();
+    swipe(c, 120, 30, 120, 200);
+    CHECK(!c.consumePowerButton(DisplayState::off));
+    c.tick();
+    CHECK(level == 32);
+    p.brightness_apply = {};
+    Core unsupported(store.string() + "-unsupported", factory, p);
+    CHECK(unsupported.begin() == Error::ok);
+    unsupported.tick();
+    openPanel(unsupported);
+    swipe(unsupported, 220, 190, 80, 190);
+    tap(unsupported, 74, 120);
+    swipe(unsupported, 120, 30, 120, 200);
+    CHECK(text(unsupported).empty());
+    tap(unsupported, 100, 140);
+    CHECK(text(unsupported).find("Bluetooth") != std::string::npos);
+}
+
 int main(int argc, char **argv) {
     CHECK(argc == 4);
     const fs::path store = argv[1], output = argv[3];
@@ -408,6 +546,7 @@ int main(int argc, char **argv) {
     bleStartupFailure(store / "ble-startup", argv[2]);
     bleSnapshots(store / "ble", argv[2], output);
     tools(store / "tools", argv[2], output);
+    flashlight(store / "flashlight", argv[2], output);
     uint64_t now = 1000;
     Platform p;
     p.system_ui = true;
@@ -520,6 +659,19 @@ int main(int argc, char **argv) {
     core.tick();
     CHECK(brightness == 95);
     capture(core, output / "automatic.ppm");
+    swipe(core, 220, 190, 80, 190);
+    tap(core, 74, 120);
+    swipe(core, 130, 192, 130, 40);
+    CHECK(brightness == 100 && settings(core).at("brightness_mode") == "automatic");
+    failLevel = true;
+    tap(core, 140, 120);
+    CHECK(brightness == 100);
+    failLevel = false;
+    now += 1000;
+    core.tick();
+    // The simulated sensor publishes 0 lux. Restore its target without a 5% slew.
+    CHECK(brightness == 10 && settings(core).at("brightness_mode") == "automatic");
+    swipe(core, 80, 190, 220, 190);
     tap(core, 224, 133);
     CHECK(settings(core).at("brightness_mode") == "manual");
     now += 1000;
@@ -748,6 +900,15 @@ int main(int argc, char **argv) {
     swipe(core, 220, 190, 80, 190);
     CHECK(text(core).find("Недоступен") != std::string::npos);
     capture(core, output / "tools-ru.ppm");
+    tap(core, 74, 120);
+    input(core, InputKind::touch_down, 120, 200);
+    input(core, InputKind::touch_move, 120, 48);
+    core.tick();
+    CHECK(text(core) == "100%До 100%");
+    capture(core, output / "flash-ru.ppm");
+    input(core, InputKind::touch_up, 120, 48);
+    core.tick();
+    tap(core, 140, 120);
     tap(core, 180, 140);
     capture(core, output / "lock-ru.ppm");
     CHECK(core.consumePowerButton(DisplayState::active));
