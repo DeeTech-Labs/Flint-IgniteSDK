@@ -102,7 +102,8 @@ if(FLINT_PLATFORM_TESTS)
         $<BOOL:${FLINT_ENABLE_LUA}>)
     add_executable(sync_history_tests tests/sync_history.cpp)
     target_link_libraries(sync_history_tests PRIVATE flint_platform)
-    add_test(NAME sync_history COMMAND sync_history_tests "${FLINT_FACTORY_DIR}")
+    add_test(NAME sync_history COMMAND sync_history_tests "${FLINT_FACTORY_DIR}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/temp")
     add_executable(clock_chooser_tests tests/clock_chooser.cpp)
     target_link_libraries(clock_chooser_tests PRIVATE flint_platform)
     add_test(NAME clock_chooser COMMAND ${Python3_EXECUTABLE}

@@ -1,3 +1,4 @@
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <flint/core.h>
@@ -290,17 +291,32 @@ void readOnlyRtc(Device d) {
     d.history(Second, "rtc");
 }
 
+void damagedCheckpoint(Device d) {
+    d.boot(false);
+    d.set(First);
+    d.core.reset();
+    // A valid prefix followed by an embedded NUL is not a saved instant.
+    std::ofstream file(d.root / "epoch", std::ios::binary);
+    file << First << '\0' << "broken";
+    file.close();
+    CHECK(file);
+    d.boot(false);
+    d.status(0, CoreOnly);
+    d.history(First, "unset");
+}
+
 } // namespace
 int main(int argc, char **argv) {
-    CHECK(argc == 2);
-    const fs::path root = "sync-history-data";
-    fs::remove_all(root);
-    fs::create_directory(root);
+    CHECK(argc == 3);
+    const auto unique = std::chrono::steady_clock::now().time_since_epoch().count();
+    const fs::path root = fs::path(argv[2]) / ("sync-history-" + std::to_string(unique));
+    CHECK(fs::create_directories(root));
     coreOnly({root / "core", argv[1]});
     withRtc({root / "rtc", argv[1]});
     storage({root / "storage-core", argv[1]}, false);
     storage({root / "storage-rtc", argv[1]}, true);
     readOnlyRtc({root / "read-only", argv[1]});
+    damagedCheckpoint({root / "broken-epoch", argv[1]});
     deadline({root / "deadline", argv[1]});
     fs::remove_all(root);
 }
