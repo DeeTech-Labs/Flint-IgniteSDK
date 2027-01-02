@@ -34,9 +34,9 @@ build/docs-installed/bin/ignite run build/my-clock.ignit --time 12:34 --locale r
 
 Каталог `share/FlintIgniteSDK/examples/` в установленном SDK содержит исходники
 [десяти циферблатов](WATCHFACES.md), [калькулятора](CALCULATOR.md),
-[календаря](CALENDAR.md), [секундомера](STOPWATCH.md) и [таймера](TIMER.md).
+[календаря](CALENDAR.md), [секундомера](STOPWATCH.md), [таймера](TIMER.md) и [мирового времени](WORLD-CLOCK.md).
 В папках восьми декларативных циферблатов есть готовые пакеты `sample.ignit`.
-При включённой Lua такие пакеты есть также у Classic, Orbit и четырёх приложений.
+При включённой Lua такие пакеты есть также у Classic, Orbit и пяти приложений.
 
 Проверьте локальную установку командой `ignite doctor`. Из корня исходного дерева укажите каталог с собранными инструментами.
 
