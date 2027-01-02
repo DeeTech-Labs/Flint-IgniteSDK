@@ -107,6 +107,29 @@ void lifecycle(Rig &r, bool ru) {
     CHECK(!r.core->alarmRinging());
 }
 
+void interruptTools(Rig &r, bool lock) {
+    r.boot(Monday - 3);
+    r.launch();
+    r.tap(80, 80);
+    r.tap(200, 200);
+    r.launch("system.clock");
+    r.input(InputKind::touch_down, 100, 12);
+    r.input(InputKind::touch_up, 100, 90);
+    r.input(InputKind::touch_down, 195, 190);
+    r.input(InputKind::touch_up, 80, 190);
+    r.frame("Bluetooth");
+    r.tap(lock ? 190 : 70, 100);
+    if (lock)
+        r.frame("Touch locked");
+    r.input(InputKind::touch_down, 195, 190);
+    r.tick(3000);
+    r.input(InputKind::touch_up, 195, 190);
+    CHECK(r.core->alarmRinging() && !r.core->consumePowerButton(DisplayState::active));
+    r.frame("Snooze 5m");
+    r.tap(205, 198);
+    CHECK(!r.core->alarmRinging());
+}
+
 void faults(Rig &r) {
     r.boot(Monday - 60);
     r.launch();
@@ -423,6 +446,10 @@ int main(int argc, char **argv) {
         wrongYear(year, repeat);
         Rig boundary{root / (repeat ? "minute-repeat" : "minute-once"), argv[2], argv[3]};
         minuteBoundary(boundary, repeat);
+    }
+    for (bool lock : {false, true}) {
+        Rig tool{root / (lock ? "guard" : "light"), argv[2], argv[3]};
+        interruptTools(tool, lock);
     }
     Rig eventDriven{root / "rtc-wake", argv[2], argv[3]};
     rtcWake(eventDriven);

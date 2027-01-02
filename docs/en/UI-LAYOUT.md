@@ -228,6 +228,36 @@ The [Economy capture](../../.github/assets/quick-economy-en.png) shows the activ
 These Core captures show [Auto with a simulated light sensor](../../.github/assets/quick-automatic.png)
 and [the panel without Lua or a light sensor](../../.github/assets/quick-no-lua.png).
 
+#### Second quick settings page
+
+Swipe left across the panel, for example over Sound and Settings. Swipe right
+to return. The longer mark at the bottom indicates the current page. Start
+outside the brightness slider. A gesture starting on the slider controls only
+brightness. Leaving the slider cancels the change and keeps the panel open.
+
+![Tools](../../.github/assets/quick-tools-en.png)
+![Touch guard](../../.github/assets/quick-lock-en.png)
+
+- **Bluetooth** shows the local watch setting. It gives no information about
+  a phone connection. Unsupported devices show Unavailable.
+- **Flashlight** fills the display with white. Tap to return. The brightness
+  setting, profile cap and display timeout still apply.
+- **Lock touch input** prevents accidental taps until you unlock or restart.
+  Hold Unlock for two seconds and lift your finger when Release appears.
+  Moving more than eight pixels across both axes combined, leaving the target
+  or losing contact cancels the hold. System alerts take over the display.
+  This feature provides no data protection.
+
+Each tile measures 124×160 pixels with an 8-pixel gap. The unlock button
+measures 232×68 pixels. Both pages and tools work without Lua.
+
+**OS adapter.** Before handling a short PWR click, call
+`Core::consumePowerButton(display)` on the Core owner thread with the display
+state before the click. If it returns `true`, run `tick()` and leave the screen
+on. The guard releases and the second page appears. After panel shutdown,
+pass `DisplayState::off`. The call returns `false` so the OS can wake the screen
+with the guard intact. Deliver `focus_lost` on focus loss to cancel a hold.
+
 ### When an alert interrupts a gesture
 
 An [alarm](ALARMS.md) or [countdown alert](SYSTEM-TIMER.md) closes the [face chooser](WATCHFACES.md) and quick

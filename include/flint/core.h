@@ -358,17 +358,24 @@ class Core {
         level,
         automatic,
         sound,
-        settings
+        settings,
+        tools,
+        light,
+        lock,
+        unlock
     };
     struct QuickPanel {
         uint64_t owner{};
-        QuickAction pressed{}, pending{};
+        QuickAction page{}, pressed{}, pending{};
+        uint64_t releaseAt{UINT64_MAX};
+        bool slider{}, ready{};
         unsigned level{};
         bool automaticAvailable{}, settingsAvailable{};
         Error error{};
     } quick_;
     Error clockInput(InputEvent event);
     Error quickInput(InputEvent event);
+    void cancelQuickContact();
     void closeQuick();
     void quickTick();
     Error quickRender(FlintRender::Scene &scene);
@@ -496,10 +503,14 @@ public:
     bool continuesLauncherTouch(uint64_t previous, uint64_t at) const;
     // Owner thread. Validated idle interval for the OS display adapter, in seconds.
     unsigned screenTimeoutSeconds() const;
-    // Owner-thread alarm or countdown signal for display policy. No hardware wake source is implied.
+    // Owner-thread alarm or countdown signal for display policy. No hardware wake source is
+    // implied.
     bool alarmRinging() const {
         return ringing_ != 0;
     }
+    // Owner thread. Consume an active-screen PWR click only for touch guard.
+    // An off-screen click belongs to the display adapter and must wake the panel.
+    bool consumePowerButton(DisplayState display);
     // Owner thread. Effective motion policy, including the active power profile.
     bool reducedMotion() const;
     // Pass off only after confirmed panel shutdown. Use active while dimming or restoring.
