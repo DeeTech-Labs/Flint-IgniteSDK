@@ -53,6 +53,8 @@ with tempfile.TemporaryDirectory(dir=ROOT / "temp") as store, \
         subprocess.run([sys.argv[1], other, copy, frames], check=True, timeout=25)
 
 screens = {"en": "en", "ru": "ru", "automatic": "automatic"} if sys.argv[3] == "1" else {"manual": "no-lua"}
+if sys.argv[3] == "1":
+    screens.update({"ru-watch-only": "watch-only-ru", "economy": "economy-en"})
 for name, asset in screens.items():
     documented = ROOT / ".github" / "assets" / f"quick-{asset}.png"
     with Image.open(output / f"{name}.ppm") as actual, Image.open(documented) as expected:
@@ -61,7 +63,10 @@ for name, asset in screens.items():
 
 for idle, down in (("en", "sound-pressed"), ("ru", "silent-pressed")):
     with Image.open(output / f"{idle}.ppm") as before, Image.open(output / f"{down}.ppm") as pressed:
-        assert ImageChops.difference(before, pressed).getbbox() == (12, 141, 136, 227)
+        assert ImageChops.difference(before, pressed).getbbox() == (12, 172, 136, 226)
     check_ink(output, idle, (14, 10, 52, 48), "accent", "surface")
-    check_ink(output, down, (12, 141, 136, 227), "text", "pressed")
-check_ink(output, "limited", (12, 141, 136, 227), "muted", "surface")
+    check_ink(output, down, (12, 172, 136, 226), "text", "pressed")
+check_ink(output, "en", (12, 56, 268, 100), "background", "accent")
+check_ink(output, "economy-pressed", (12, 56, 268, 100), "text", "pressed")
+check_ink(output, "ru-watch-only", (144, 172, 268, 226), "muted", "surface")
+check_ink(output, "limited", (12, 172, 136, 226), "muted", "surface")

@@ -155,12 +155,20 @@ int main(int argc, char **argv) {
     prompt.code = -1;
     core->tick();
     panel();
+    tap(206, 198); // Disabled Settings must neither launch nor exit Watch only.
+    tap(140, 78);  // Gutter between Exit and Economy.
+    CHECK(screen().find("Exit") != std::string::npos &&
+        settings().at("power_profile") == "watch_only");
+    tap(144, 56);
+    CHECK(settings().at("power_profile") == "economy");
+    CHECK(profile("watch_only") == Error::ok);
+    panel();
     CHECK(fs::create_directory(blocked));
-    tap(210, 180);
+    tap(74, 78);
     CHECK(settings().at("power_profile") == "watch_only");
     CHECK(screen().find("Exit") != std::string::npos && fs::remove(blocked));
-    input(InputKind::touch_down, 210, 180);
-    input(InputKind::touch_up, 210, 180);
+    input(InputKind::touch_down, 74, 78);
+    input(InputKind::touch_up, 74, 78);
     prompt.code = 123456;
     core->tick();
     CHECK(screen().find("123456") != std::string::npos);
@@ -168,7 +176,7 @@ int main(int argc, char **argv) {
     prompt.code = -1;
     core->tick();
     panel();
-    tap(210, 180);
+    tap(74, 78);
     CHECK(settings() == saved && core->runtime().manifest().id == "test.roles");
     CHECK(core->runtime().component().id == "face");
 #ifdef FLINT_ENABLE_LUA
@@ -184,8 +192,8 @@ int main(int argc, char **argv) {
     tap(40, 140);
     CHECK(profile("watch_only") == Error::ok);
     panel();
-    input(InputKind::touch_down, 210, 180);
-    input(InputKind::touch_up, 210, 180);
+    input(InputKind::touch_down, 74, 78);
+    input(InputKind::touch_up, 74, 78);
     now += 60000;
     core->tick();
     CHECK(core->alarmRinging() && settings().at("power_profile") == "watch_only");
@@ -211,7 +219,7 @@ int main(int argc, char **argv) {
     core->tick();
     CHECK(screen().find("Только часы") != std::string::npos);
     CHECK(screen().find("Выйти") != std::string::npos);
-    tap(210, 180);
+    tap(74, 78);
     CHECK(settings().at("power_profile") == "balanced");
     CHECK(profile("watch_only") == Error::ok);
     CHECK(request(Method::recover) == Error::ok);
@@ -234,8 +242,8 @@ int main(int argc, char **argv) {
     CHECK(request(Method::time_set, time) == Error::ok);
     core->tick();
     panel();
-    input(InputKind::touch_down, 210, 180);
-    input(InputKind::touch_up, 210, 180);
+    input(InputKind::touch_down, 74, 78);
+    input(InputKind::touch_up, 74, 78);
     now += 1000;
     core->tick();
     CHECK(core->alarmRinging() && settings().at("power_profile") == "watch_only");

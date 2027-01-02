@@ -633,8 +633,11 @@ Error Core::setPowerProfile(std::string_view name) {
     const auto *next = findPowerProfile(name);
     if (!next)
         return Error::invalid_argument;
-    if (next == power_)
+    if (next == power_) {
+        // Acknowledge the latest choice without letting an earlier touch override it.
+        quickSettingChanged(QuickAction::economy, QuickAction::balanced);
         return Error::ok;
+    }
     auto [entry, inserted] = settings_.try_emplace("power_profile");
     std::string previous(name);
     entry->second.swap(previous);
@@ -659,6 +662,7 @@ Error Core::setPowerProfile(std::string_view name) {
     }
     const bool leaving = powerPolicy().watchOnly;
     power_ = next;
+    quickSettingChanged(QuickAction::economy, QuickAction::balanced);
     if (leaving || next->watchOnly) {
         startupGeneration_ = 0;
         startupUntil_ = UINT64_MAX;

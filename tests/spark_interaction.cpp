@@ -138,7 +138,8 @@ int main(int argc, char **argv) {
     drag(140, 225, 140, 100);
     CHECK(core.runtime().manifest().id == "system.clock");
 #endif
-    const auto chooser = ru ? "Циферблаты" : "Watch faces", quick = ru ? "Яркость" : "Brightness";
+    const auto chooser = ru ? "Циферблаты" : "Watch faces",
+               quick = ru ? "Включить экономию" : "Use Economy";
     input(down, 140, 10);
     input(InputKind::touch_move, 149, 10);
     tick(610);
