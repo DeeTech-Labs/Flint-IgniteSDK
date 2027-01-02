@@ -1890,8 +1890,7 @@ Error Core::scene(FlintRender::Scene &scene) {
     TimingScope timing(platform_.microseconds, sceneTiming_);
     if (chooser_ && !chooserValid())
         closeChooser();
-    if (quick_.owner &&
-        (runtime_.consumerGeneration() != quick_.owner || runtime_.state() != State::active))
+    if (quick_.owner && !quickValid())
         closeQuick();
     auto error = presentation_ ? operationRender(scene)
         : chooser_             ? chooserRender(scene)
