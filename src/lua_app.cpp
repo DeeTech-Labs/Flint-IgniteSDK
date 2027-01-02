@@ -30,6 +30,7 @@ struct LuaApp::Impl {
     std::string_view pendingEvent;
     int32_t pendingValue{};
     InputEvent pendingInput{};
+    MoveBounds pendingMoves{};
     const sensors::Event *pendingSensor{}; // Borrowed only for the protected synchronous callback.
     const IpcEvent *pendingIpc{};
     uint64_t clock{}, lastUpdate{}, nextUpdate{}, interval{33};
@@ -967,7 +968,14 @@ struct LuaApp::Impl {
         lua_pushinteger(state, app.pendingInput.y);
         lua_pushinteger(state, app.pendingInput.pointer);
         lua_pushinteger(state, lua_Integer(app.pendingInput.at));
-        lua_call(state, 6, 0);
+        if (app.pendingEvent == "touch_move" || app.pendingEvent == "touch_up") {
+            lua_pushinteger(state, app.pendingMoves.minX);
+            lua_pushinteger(state, app.pendingMoves.minY);
+            lua_pushinteger(state, app.pendingMoves.maxX);
+            lua_pushinteger(state, app.pendingMoves.maxY);
+            lua_call(state, 10, 0);
+        } else
+            lua_call(state, 6, 0);
         return 0;
     }
     static int callUpdate(lua_State *state) {
@@ -1191,7 +1199,8 @@ Error LuaApp::finish(int status, std::string_view phase) {
     return Error::not_supported;
 #endif
 }
-Error LuaApp::event(std::string_view kind, int32_t value, const InputEvent *input) {
+Error LuaApp::event(
+    std::string_view kind, int32_t value, const InputEvent *input, const MoveBounds *moves) {
 #ifdef FLINT_ENABLE_LUA
     if (!impl_)
         return Error::invalid_state;
@@ -1209,6 +1218,10 @@ Error LuaApp::event(std::string_view kind, int32_t value, const InputEvent *inpu
     app.pendingEvent = kind;
     app.pendingValue = value;
     app.pendingInput = input ? *input : InputEvent{};
+    if (kind == "touch_move" || kind == "touch_up") {
+        const auto &point = app.pendingInput;
+        app.pendingMoves = moves ? *moves : MoveBounds{point.x, point.y, point.x, point.y};
+    }
     lua_pushcfunction(state, Impl::callEvent);
     lua_pushvalue(state, 1);
     return finish(lua_pcall(state, 1, 0, 0), "event");
@@ -1216,6 +1229,7 @@ Error LuaApp::event(std::string_view kind, int32_t value, const InputEvent *inpu
     (void)kind;
     (void)value;
     (void)input;
+    (void)moves;
     return Error::not_supported;
 #endif
 }

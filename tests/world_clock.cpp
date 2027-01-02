@@ -135,8 +135,42 @@ int main(int argc, char **argv) {
         r.tap(40, 130);
         r.tap(30, 27);
         r.frame("UTC+05:45");
+        const auto saved = bytes(file);
+        const auto post = [&](InputKind kind, int16_t x, int16_t y) {
+            CHECK(r.core->postInput({kind, 0, r.core->runtime().generation(), x, y, 3, r.at}) ==
+                Error::ok);
+        };
+        for (bool separate : {true, false}) {
+            r.tick(1000); // A real delete must be able to write.
+            r.tap(70, 200);
+            const auto excursion = [&](int x, int y, int startY = 193) {
+                post(InputKind::touch_down, 50, startY);
+                post(InputKind::touch_move, x, y);
+                if (separate)
+                    r.tick();
+                for (int m = 0; m < 65; ++m)
+                    post(InputKind::touch_move, 50 + m % 2, startY);
+                post(InputKind::touch_up, 50, startY);
+                r.tick();
+                CHECK(bytes(file) == saved);
+                r.frame(ru ? "Сохранить" : "Save");
+            };
+            excursion(136, 193);
+            excursion(11, 193);
+            excursion(50, 171);
+            excursion(50, 220);
+            excursion(50, 220, 219); // Home delays delivery at the bottom of the button.
+            r.launch(id);
+            r.frame("UTC+05:45");
+        }
         r.tap(70, 200);
-        r.tap(50, 193);
+        post(InputKind::touch_down, 50, 193);
+        post(InputKind::touch_move, 12, 172);
+        post(InputKind::touch_move, 135, 219);
+        post(InputKind::touch_up, 50, 193);
+        r.tick();
+        CHECK(bytes(file) != saved);
+        r.launch(id);
         r.frame(ru ? "+ Добавить" : "+ Add");
         r.setting("hour_format", "24");
         r.frame("01:00");

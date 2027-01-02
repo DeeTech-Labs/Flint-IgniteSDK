@@ -932,6 +932,23 @@ int main(int argc, char **argv) {
     CHECK(core.packages().commit(core.packages().staging(), id) == Error::ok);
     CHECK(core.launch(id, "main") == Error::ok);
     CHECK(text(core).find("Init:6") != std::string::npos); // No launch from load/update callbacks.
+    // A batch preserves the final sample and both axes' extrema. A different
+    // pointer or the next tick starts a fresh group, even after a long burst.
+    const auto moveSample = [&](int16_t x, int16_t y, uint8_t pointer, uint64_t at) {
+        return core.postInput({InputKind::touch_move, 42, core.runtime().generation(), x, y,
+                   pointer, at}) == Error::ok;
+    };
+    CHECK(moveSample(-2, 101, 3, 1));
+    CHECK(moveSample(200, 60, 3, 2));
+    for (int i = 3; i <= 123; ++i)
+        CHECK(moveSample(90, 70, 3, i));
+    CHECK(moveSample(10, 20, 4, 124));
+    core.tick();
+    CHECK(text(core).find("Init:101") != std::string::npos);
+    CHECK(text(core).find("Action:102") != std::string::npos);
+    CHECK(moveSample(30, 40, 4, 125));
+    core.tick();
+    CHECK(text(core).find("Init:103") != std::string::npos);
     CHECK(touch(InputKind::touch_up, 100, 100));
     CHECK(text(core).find("Timeout:5") != std::string::npos && core.screenTimeoutSeconds() == 30);
     CHECK(text(core).find("Power:5") != std::string::npos);

@@ -794,23 +794,18 @@ Error Core::edgeRender(FlintRender::Scene &scene) {
     edge.shownOffset = edge.offset;
     return Error::ok;
 }
-void Core::NavigationContact::trackEditorTap(InputEvent &event) {
-    // Only the factory calendar editor uses the motion value. Preserve the full
-    // tap envelope across coalesced moves, including taps replayed from the Home
-    // band. The editor owns the button bounds, which can change within a tick.
-    constexpr int radius = 8; // Euclidean distance in calendar-edit.lua.
+void Core::NavigationContact::trackTap(const InputEvent &event) {
+    // Home defers small movements. The calendar editor also needs the
+    // Euclidean tap radius across the whole contact, not just this batch.
     const int dx = event.x - x, dy = event.y - y;
-    if (left == UINT8_MAX || dx * dx + dy * dy > radius * radius) {
+    if (left == UINT8_MAX || dx * dx + dy * dy > TapSlop * TapSlop) {
         left = UINT8_MAX;
-        event.value = -1;
         return;
     }
     left = std::max<int>(left, -dx);
     right = std::max<int>(right, dx);
     above = std::max<int>(above, -dy);
     below = std::max<int>(below, dy);
-    // Four unsigned distances of at most eight pixels, one nibble each.
-    event.value = left | (right << 4) | (above << 8) | (below << 12);
 }
 Error Core::homeInput(InputEvent event) {
     if (event.generation != runtime_.generation())
@@ -831,7 +826,12 @@ Error Core::homeInput(InputEvent event) {
         caller(foregroundBinding_).system) {
         if (!navigationContact_->forwarded && event.at && event.at < navigationContact_->at)
             return Error::invalid_argument;
-        navigationContact_->trackEditorTap(event);
+        auto &contact = *navigationContact_;
+        contact.trackTap(event);
+        // The editor reads four unsigned distances, one nibble each.
+        event.value = contact.left == UINT8_MAX
+            ? -1
+            : contact.left | (contact.right << 4) | (contact.above << 8) | (contact.below << 12);
     }
     // Once the app owns the contact, a second pointer cannot take over navigation.
     if (navigationContact_ && navigationContact_->forwarded) {
@@ -862,7 +862,7 @@ Error Core::homeInput(InputEvent event) {
         bool focused = runtime_.focused_;
         for (size_t i = runtime_.inputSize_; i; --i) {
             const auto &input =
-                runtime_.inputs_[(runtime_.inputHead_ + i - 1) % runtime_.inputs_.size()];
+                runtime_.inputs_[(runtime_.inputHead_ + i - 1) % runtime_.inputs_.size()].event;
             if (input.kind == InputKind::focus_lost || input.kind == InputKind::focus_gained) {
                 focused = input.kind == InputKind::focus_gained;
                 break;
@@ -896,6 +896,8 @@ Error Core::homeInput(InputEvent event) {
     const int up = contact.y - event.y, across = std::abs(contact.x - event.x);
     const bool tap = !contact.moved && across + std::abs(up) <= TapSlop;
     if (event.kind == InputKind::touch_move && (tap || contact.moved || up > across)) {
+        if (tap)
+            navigationContact_->trackTap(event);
         navigationContact_->moved = !tap;
         return Error::ok;
     }
@@ -923,6 +925,13 @@ Error Core::homeInput(InputEvent event) {
         contact.forwarded = true;
         navigationContact_ = contact;
     }
-    return runtime_.postInput(event);
+    // A small out-and-back gesture may cross a button edge even when it
+    // stays inside the Home tap threshold. Replay its bounds with the sample.
+    MoveBounds moves{event.x, event.y, event.x, event.y};
+    if (contact.left != UINT8_MAX) {
+        moves.include(contact.x - contact.left, contact.y - contact.above);
+        moves.include(contact.x + contact.right, contact.y + contact.below);
+    }
+    return runtime_.queueInput(event, moves);
 }
 } // namespace flint

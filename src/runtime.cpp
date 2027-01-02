@@ -516,6 +516,9 @@ Error Runtime::serviceCall(const ServiceRequest &request, ServiceInfo &reply) {
     return host_.services(host_.context, request, reply);
 }
 Error Runtime::postInput(InputEvent event) {
+    return queueInput(event, {event.x, event.y, event.x, event.y});
+}
+Error Runtime::queueInput(InputEvent event, MoveBounds moves) {
     if (event.generation != generation_)
         return Error::stale_handle;
     if (state() != State::active || !scripted())
@@ -530,8 +533,11 @@ Error Runtime::postInput(InputEvent event) {
             return Error::invalid_argument;
         if (event.kind == InputKind::touch_move && inputSize_) {
             auto &last = inputs_[(inputHead_ + inputSize_ - 1) % inputs_.size()];
-            if (last.kind == InputKind::touch_move && last.pointer == event.pointer) {
-                last = event;
+            if (last.event.kind == InputKind::touch_move && last.event.pointer == event.pointer) {
+                // Keep the final sample for drags and the whole extent for hit testing.
+                last.moves.include(moves.minX, moves.minY);
+                last.moves.include(moves.maxX, moves.maxY);
+                last.event = event;
                 return Error::ok;
             }
         }
@@ -544,7 +550,7 @@ Error Runtime::postInput(InputEvent event) {
         return Error::permission_denied;
     if (inputSize_ == inputs_.size())
         return Error::quota_exceeded;
-    inputs_[(inputHead_ + inputSize_) % inputs_.size()] = event;
+    inputs_[(inputHead_ + inputSize_) % inputs_.size()] = {event, moves};
     ++inputSize_;
     return Error::ok;
 }
@@ -558,7 +564,7 @@ Error Runtime::tick(uint64_t now) {
     bool changed = pendingVisual_;
     pendingVisual_ = false;
     while (inputSize_) {
-        const auto input = inputs_[inputHead_];
+        const auto [input, moves] = inputs_[inputHead_];
         inputHead_ = (inputHead_ + 1) % inputs_.size();
         --inputSize_;
         if (input.generation != generation_)
@@ -572,7 +578,7 @@ Error Runtime::tick(uint64_t now) {
         Error error;
         if (component_.capabilities & CapAppApi) {
             inputDispatch_ = input.kind == InputKind::touch_up || input.kind == InputKind::release;
-            error = lua_.event(inputName(input.kind), input.value, &input);
+            error = lua_.event(inputName(input.kind), input.value, &input, &moves);
             inputDispatch_ = false;
         } else if (input.kind == InputKind::press)
             error = lua_.update(0, true);
