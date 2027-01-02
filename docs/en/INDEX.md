@@ -33,7 +33,7 @@ checkouts; that does not assert that the new pages have been published on GitHub
 ## Task guides
 
 [Images and icons](FLIM.md), [Spark watchfaces](WATCHFACES.md), [Spark Calculator](CALCULATOR.md),
-[stopwatch](STOPWATCH.md), [World Clock](WORLD-CLOCK.md), [Device Info](DEVICE-INFO.md),
+[stopwatch](STOPWATCH.md), [World Clock](WORLD-CLOCK.md), [Notes](NOTES.md), [Device Info](DEVICE-INFO.md),
 [sensor access](SENSORS.md), [UI + service](BACKGROUND-SERVICES.md), [PC Monitor](PC-MONITOR.md).
 See the [Timer example](TIMER.md) for foreground intervals and automatic repeat.
 References: [Lua](LUA-API.md), [generated registry](REGISTRY.md), [tools](SDK.md).
