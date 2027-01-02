@@ -13,6 +13,7 @@ inline constexpr uint64_t HostLogicCapabilities =
 #else
 inline constexpr uint64_t HostLogicCapabilities = 0;
 #endif
+enum class BleLinkState { unavailable, off, starting, advertising, connected, stopping, error };
 struct Platform {
     BackgroundPolicy background;
     std::function<MemoryBudget()> background_available_memory;
@@ -62,6 +63,8 @@ struct Platform {
     // Opt in only if publishing valid rtc_read data wakes the owner to call tick().
     // Otherwise armed alarms retry an unavailable boot clock once per second.
     bool rtc_wakes_core{};
+    // Optional cached GAP snapshot. Never wait for hardware or identify a Companion client.
+    std::function<BleLinkState()> ble_link_state;
 };
 struct Session {
     bool authenticated{}, compatible{};
