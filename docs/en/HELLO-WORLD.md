@@ -4,13 +4,16 @@
 
 After building the SDK, find the package at `<build>/generated/examples/hello-world/sample.ignit`. Installation copies it to `<prefix>/share/FlintIgniteSDK/examples/hello-world/sample.ignit`.
 
-From the SDK data directory, build the app and render its first frame with the installed CLI.
+Create a new folder that you can write to, such as `hello-world` in Documents. Copy `<prefix>/share/FlintIgniteSDK/examples/hello-world/project.json` into it. Open a terminal in **your copy** and run the commands below. On Linux and macOS, add `<prefix>/bin` to PATH. In PowerShell, replace `ignite` with `python "C:\path to SDK\bin\ignite"` using your installation path.
 
 ```sh
-ignite build examples/hello-world/project.json hello.ignit
-ignite run hello.ignit --image hello.ppm
+mkdir build
+ignite build project.json build/hello.ignit
+ignite run build/hello.ignit --image build/hello.ppm
 ```
 
 ![Hello World on the 280×240 Spark canvas](hello-world.png)
 
-The single component draws a background and centers the greeting at x = 140 with a baseline at y = 130. It needs only `ui.render` and runs without Lua. Change the `text` value and repeat both commands to see your greeting.
+The single component draws a background and centers the greeting at x = 140 with a baseline at y = 130. It needs only `ui.render` and runs without Lua.
+
+Edit `text` in your local `project.json`, save the file and repeat the two `ignite` commands. Open `build/hello.ppm` to see your new greeting. The installed SDK stays unchanged.

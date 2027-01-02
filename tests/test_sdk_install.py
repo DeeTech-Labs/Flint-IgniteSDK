@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -61,9 +62,9 @@ with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
     environment["PATH"] = os.pathsep.join([str(root), str(prefix / "bin"), os.environ["PATH"]])
     command = ["ignite"] if os.name != "nt" else [sys.executable, str(sdk)]
 
-    def installed(*args):
+    def installed(*args, cwd=root):
         return subprocess.run([*command, *args], check=True, capture_output=True,
-                              text=True, cwd=root, env=environment).stdout
+                              text=True, cwd=cwd, env=environment).stdout
 
     assert json.loads(installed("doctor", "--json"))["ok"]
     inputs = ["clock.ignit", "--time", "12:34", "--locale", "ru"]
@@ -116,7 +117,17 @@ with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
         sample = source.parent / "sample.ignit"
         supported = not (source.parent / "main.lua").exists() or doctor["simulator"]["lua"]
         assert sample.is_file() == supported, name
-        if supported:
+        if name == "hello-world":
+            # The installed SDK may be read-only. Follow the tutorial in a private workspace.
+            workspace = root / "My Hello World"
+            (workspace / "build").mkdir(parents=True)
+            original = source.read_bytes()
+            local = workspace / "project.json"
+            shutil.copyfile(source, local)
+            package = workspace / "build/hello.ignit"
+            installed("build", "project.json", "build/hello.ignit", cwd=workspace)
+            assert package.read_bytes() == sample.read_bytes()
+        elif supported:
             installed("build", source, package)
             assert sample.read_bytes() == package.read_bytes(), name
         else:
@@ -124,16 +135,25 @@ with tempfile.TemporaryDirectory(prefix="ignite installed ") as directory:
             run(sys.executable, sdk.resolve().parent / "compile_ignite.py", source, package)
         assert package.read_bytes() == (EXAMPLES_DIR / name / "sample.ignit").read_bytes(), name
         if name == "hello-world":
-            result = json.loads(installed("run", sample, "--image", image))
+            def greeting():
+                return json.loads(installed("run", "build/hello.ignit", "--image",
+                                            "build/hello.ppm", cwd=workspace))
+
+            result = greeting()
+            frame_path = workspace / "build/hello.ppm"
             assert result["lua_peak_bytes"] == 0
             assert result["pixel_hash"] == 100830582
-            assert image.read_bytes().startswith(b"P6\n280 240\n255\n")
+            assert frame_path.read_bytes().startswith(b"P6\n280 240\n255\n")
             # Both guides use this installed PNG. Close the PPM before the next CLI run on Windows.
-            with Image.open(image) as frame, Image.open(data / "docs/en/hello-world.png") as guide:
+            with Image.open(frame_path) as frame, Image.open(data / "docs/en/hello-world.png") as guide:
                 assert guide.format == "PNG" and guide.size == frame.size == (280, 240)
                 assert guide.convert("RGBA").getchannel("A").getextrema() == (255, 255)
                 changed = ImageChops.difference(frame, guide.convert("RGB")).getbbox()
                 assert changed is None, f"Installed Hello World PNG differs from the CLI frame at {changed}"
+            local.write_bytes(original.replace(b"Hello World!", b"Hello Spark!"))
+            installed("build", "project.json", "build/hello.ignit", cwd=workspace)
+            assert greeting()["pixel_hash"] != result["pixel_hash"]
+            assert source.read_bytes() == original
         if name not in apps:
             continue
         scenario = source.parent / "scenario.json"
