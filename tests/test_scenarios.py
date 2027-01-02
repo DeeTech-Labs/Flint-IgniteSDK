@@ -1,7 +1,9 @@
+import binascii
 import copy
 import hashlib
 import json
 import os
+import struct
 import subprocess
 import sys
 import tempfile
@@ -21,12 +23,13 @@ with tempfile.TemporaryDirectory(dir=ROOT / "temp") as directory:
     assert data == compile_project(project, project_path.parent)
     package.write_bytes(data)
     subprocess.run([CHECK, str(package)], check=True, capture_output=True, timeout=5)
-    def run(scenario, storage=None, success=True, env=None):
+    def run(scenario, storage=None, success=True, env=None, clock=None):
         script = root / "scenario.json"
         script.write_text(json.dumps(scenario))
         args = [sys.executable, str(ROOT / "tools/ignite.py"), "run", str(package),
             "--scenario", str(script), "--runner", RUN, "--image", str(root / "counter.ppm")]
         if storage: args += ["--storage", str(storage)]
+        if clock: args += ["--time", clock]
         result = subprocess.run(args, capture_output=True, text=True, timeout=10, env=env)
         assert (result.returncode == 0) == success, result.stdout + result.stderr
         return result
@@ -53,6 +56,17 @@ with tempfile.TemporaryDirectory(dir=ROOT / "temp") as directory:
     run(restored, store)
     assert foreign.read_bytes() == b"keep"
     assert set(store.iterdir()) == {foreign, state}
+
+    # A Companion history record can coexist with a simulated RTC. It must
+    # survive reopening the store, even with an interrupted atomic replacement.
+    history = state / "last-sync.bin"
+    body = struct.pack("<4sQ", b"FTS1", 1793592000)
+    record = body + struct.pack("<I", binascii.crc32(body))
+    history.write_bytes(record)
+    incomplete = state / "last-sync.bin.tmp"
+    incomplete.write_bytes(record[:6])
+    run(restored, store, clock="12:34")
+    assert history.read_bytes() == record and not incomplete.exists()
 
     # Restart at the .ref switch, before the staged predecessor has been renamed.
     replay = root / "interrupted-update"
@@ -101,7 +115,8 @@ with tempfile.TemporaryDirectory(dir=ROOT / "temp") as directory:
     assert not old_meta.exists() and not old_part.exists()
     part.unlink()
     meta.unlink()
-    for name in ("incoming.part.old.tmp", "incoming.part.meta.old.tmp", "epoch.old"):
+    for name in ("incoming.part.old.tmp", "incoming.part.meta.old.tmp", "epoch.old",
+                 "last-sync.bin.old"):
         extra = state / name
         extra.write_bytes(b"foreign")
         direct(store, False)

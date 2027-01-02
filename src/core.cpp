@@ -13,6 +13,27 @@
 #include <new>
 #include <sys/stat.h>
 namespace flint {
+namespace {
+constexpr uint32_t SyncMagic = 0x31535446; // FTS1
+constexpr size_t SyncRecordSize = 4 + 8 + 4;
+constexpr bool validUtc(uint64_t value) {
+    return value >= 1700000000 && value <= 4102444800ULL;
+}
+std::string formattedDate(const tm &day, const Values &settings) {
+    const auto format = settings.find("date_format");
+    char date[40]{};
+    if (format != settings.end() && format->second == "ymd")
+        std::snprintf(
+            date, sizeof(date), "%04d-%02d-%02d", day.tm_year + 1900, day.tm_mon + 1, day.tm_mday);
+    else if (format != settings.end() && format->second == "mdy")
+        std::snprintf(
+            date, sizeof(date), "%02d/%02d/%04d", day.tm_mon + 1, day.tm_mday, day.tm_year + 1900);
+    else
+        std::snprintf(
+            date, sizeof(date), "%02d.%02d.%04d", day.tm_mday, day.tm_mon + 1, day.tm_year + 1900);
+    return date;
+}
+} // namespace
 static Bytes valuesBytes(const Values &values) {
     Writer w;
     w.n(values.size(), 2);
@@ -1088,13 +1109,15 @@ Error Core::begin() {
         if (lastBlePolicyError_ == Error::ok)
             platform_.ble_apply(enabled);
     }
+    lastSyncStorage_ = loadLastSync();
     // A saved instant cannot account for time spent without power. RTC profiles
     // must wait for a valid reading or an explicit time sync.
     if (!platform_.rtc_read) {
         const auto epoch = readText(packages_.root() + "/epoch", 24);
-        char *tail{};
-        auto value = strtoull(epoch.c_str(), &tail, 10);
-        if (tail && !*tail && value >= 1700000000 && value <= 4102444800ULL)
+        uint64_t value{};
+        const auto end = epoch.data() + epoch.size();
+        const auto parsed = std::from_chars(epoch.data(), end, value);
+        if (parsed.ec == std::errc{} && parsed.ptr == end && validUtc(value))
             epoch_ = value;
     }
     if (!platform_.rtc_read && epoch_ && base_ <= UINT64_MAX - 60000)
@@ -1486,6 +1509,59 @@ Error Core::receiveMetrics(Reader &in, const Session &session) {
     sampleAt_ = at;
     return Error::ok;
 }
+const char *Core::timeSource() const {
+    return trustedTimeSet_ ? "companion"
+        : rtcBootAccepted_ ? "rtc"
+        : epoch_           ? "checkpoint"
+                           : "unset";
+}
+Error Core::loadLastSync() {
+    lastSyncUtc_ = 0;
+    const auto path = packages_.root() + "/last-sync.bin";
+    struct stat info{};
+    if (stat(path.c_str(), &info) != 0)
+        return errno == ENOENT ? Error::ok : Error::io_error;
+    if (!S_ISREG(info.st_mode) || size_t(info.st_size) != SyncRecordSize)
+        return Error::invalid_package;
+    const auto record = readText(path, SyncRecordSize);
+    if (record.size() != SyncRecordSize)
+        return Error::io_error;
+    const std::span bytes(reinterpret_cast<const uint8_t *>(record.data()), record.size());
+    Reader input{bytes};
+    const auto magic = input.n();
+    const auto utc = input.n(8);
+    if (input.n() != crc32(bytes.first(SyncRecordSize - 4)))
+        return Error::integrity_failed;
+    if (magic != SyncMagic || !validUtc(utc))
+        return Error::invalid_package;
+    lastSyncUtc_ = utc;
+    return Error::ok;
+}
+void Core::confirmTimeSync() {
+    // Only one time_set can be pending. Use its UTC, not the later readback time.
+    if (lastSyncUtc_ == epoch_ && lastSyncStorage_ == Error::ok)
+        return;
+    lastSyncUtc_ = epoch_;
+    Writer record;
+    record.data.reserve(SyncRecordSize);
+    record.n(SyncMagic);
+    record.n(lastSyncUtc_, 8);
+    record.n(crc32(record.data));
+    lastSyncStorage_ =
+        writeAtomic(packages_.root() + "/last-sync.bin", record.data) ? Error::ok : Error::io_error;
+    bindingsDirty_ = true;
+    // Only an asynchronous acknowledgement needs a second redraw.
+    if (platform_.rtc_set && runtime_.component().role == Role::settings)
+        events_.post({4, 0, runtime_.generation()});
+}
+std::string Core::lastSyncDate() const {
+    int offset{};
+    if (!lastSyncUtc_ || utcOffset(offset) != Error::ok)
+        return "—";
+    const time_t local = int64_t(lastSyncUtc_) + offset * 60;
+    struct tm date{};
+    return gmtime_r(&local, &date) ? formattedDate(date, settings_) : "—";
+}
 void Core::checkpointEpoch() {
     const auto at = platform_.monotonic();
     if (!epoch_ || nextEpochSave_ == UINT64_MAX || at < nextEpochSave_)
@@ -1683,15 +1759,13 @@ void Core::fillBindings(Values &values, const Runtime &source, uint64_t epoch, b
             if (seconds)
                 std::snprintf(full, sizeof(full), "%.5s:%02u", time.c_str(), unsigned(epoch % 60));
             values.emplace("clock.seconds", seconds && !epoch ? "--:--:--" : full);
-            const auto dateFormat = settings_.find("date_format");
-            char date[40]{};
-            if (epoch && dateFormat != settings_.end() && dateFormat->second == "ymd")
-                std::snprintf(date, sizeof(date), "%04d-%02d-%02d", tm.tm_year + 1900,
-                    tm.tm_mon + 1, tm.tm_mday);
-            else if (epoch && dateFormat != settings_.end() && dateFormat->second == "mdy")
-                std::snprintf(date, sizeof(date), "%02d/%02d/%04d", tm.tm_mon + 1, tm.tm_mday,
-                    tm.tm_year + 1900);
-            values.emplace("clock.date", date[0] ? date : values.at("time.date"));
+            values.emplace(
+                "clock.date", epoch ? formattedDate(tm, settings_) : values.at("time.date"));
+            const auto language = locale_.find("language_code");
+            const bool ru = language != locale_.end() && language->second == "ru";
+            const bool approximate = epoch && !trustedTimeSet_ && !rtcBootAccepted_;
+            values.emplace(
+                "clock.warning", approximate ? (ru ? "Время неточное" : "Time approximate") : "");
         }
     }
     if (declares("system.info"))
@@ -1700,6 +1774,8 @@ void Core::fillBindings(Values &values, const Runtime &source, uint64_t epoch, b
         for (const auto &[key, value] : locale_)
             values.emplace("locale:" + key, value);
     if (declares("system.settings.read")) {
+        if (source.component().role == Role::settings)
+            values.emplace("settings:last_sync_date", lastSyncDate());
         for (const auto &preference : TimePreferences)
             if (!settings_.contains(preference.key))
                 values.emplace(
@@ -2217,10 +2293,9 @@ Frame Core::handle(const Frame &request, Session &session) {
             values["alarm_audio_error"] = std::to_string(unsigned(alarmAudio_));
             values["epoch_durable_writes"] = std::to_string(epochWrites_);
             values["epoch_write_errors"] = std::to_string(epochWriteErrors_);
-            values["time_source"] = trustedTimeSet_ ? "companion"
-                : rtcBootAccepted_                  ? "rtc"
-                : epoch_                            ? "checkpoint"
-                                                    : "unset";
+            values["time_source"] = timeSource();
+            if (lastSyncStorage_ != Error::ok)
+                values["last_sync_storage_error"] = std::to_string(unsigned(lastSyncStorage_));
             values["epoch_checkpoint_disabled"] =
                 epoch_ && nextEpochSave_ == UINT64_MAX ? "1" : "0";
             values["event_queue_peak"] = std::to_string(events_.peak());
@@ -2267,7 +2342,7 @@ Frame Core::handle(const Frame &request, Session &session) {
             for (int pass = 0; pass < 2; ++pass)
                 for (const auto &[key, value] : values) {
                     const bool fault = key.starts_with("logic_") || key == "last_logic_error" ||
-                        key == "install_grant_restore_error";
+                        key == "install_grant_restore_error" || key == "last_sync_storage_error";
                     if (fault != (pass == 0) || key == truncatedKey)
                         continue;
                     const auto size = key.size() + value.size() + 4;
@@ -2520,7 +2595,7 @@ Frame Core::handle(const Frame &request, Session &session) {
             break;
         case Method::time_set: {
             auto epoch = in.n(8);
-            if (!in.done() || epoch < 1700000000 || epoch > 4102444800ULL) {
+            if (!in.done() || !validUtc(epoch)) {
                 fail(Error::invalid_argument);
                 break;
             }
@@ -2553,6 +2628,11 @@ Frame Core::handle(const Frame &request, Session &session) {
                     rtcState_ = rtcError_ == Error::ok ? 1 : 3;
                     rtcDeadline_ = base_ > UINT64_MAX - 5000 ? UINT64_MAX : base_ + 5000;
                     systemNext_ = 0;
+                } else {
+                    // A boot reading from a read-only RTC does not confirm this write.
+                    rtcState_ = 0;
+                    rtcError_ = Error::ok;
+                    confirmTimeSync();
                 }
             }
             break;
@@ -2580,6 +2660,8 @@ Frame Core::handle(const Frame &request, Session &session) {
                 for (const auto &preference : TimePreferences)
                     values.try_emplace(std::string(preference.key), preference.choices.front());
                 values["power_profile"] = powerPolicy().name;
+                values["last_sync_utc"] = std::to_string(lastSyncUtc_);
+                values["time_source"] = timeSource();
                 values["brightness_supported"] = platform_.brightness_apply ? "1" : "0";
                 values["mute_supported"] = platform_.mute_apply ? "1" : "0";
                 if (!values.contains("brightness_mode"))

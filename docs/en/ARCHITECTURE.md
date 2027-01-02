@@ -239,6 +239,23 @@ the owner when valid time becomes available, enable
 [`Platform::rtc_wakes_core`](ALARMS.md#integration) to skip one-second RTC checks for armed
 alarms. Routine cache updates need no wakeup.
 
+### Time source and last synchronization
+
+An authenticated client can read two fields through `settings_get`. Both are read-only. Passing either key to `settings_set` returns `invalid_argument`.
+
+| Field | Value |
+|---|---|
+| `time_source` | Current time source. `unset` means no time is available, `checkpoint` indicates approximate time after restart, `rtc` indicates a hardware clock reading and `companion` means Core accepted a `time_set` request |
+| `last_sync_utc` | Decimal Unix UTC seconds from the last successful `time_set` request. The string `0` means there is no confirmed history |
+
+On platforms with `rtc_set`, Core records a sync once `rtc_result` confirms the write. While the operation is pending, after a failure or after a timeout, the previous date remains visible. The current `time_source` can already be `companion`. Core must observe confirmation within the first 5,000 ms of the request. An acknowledgement first observed at or after the deadline counts as a timeout, even if the adapter already reports success. Without `rtc_set`, saving the time in Core completes the sync. Boot RTC readings and periodic checkpoints leave the history unchanged.
+
+Core atomically replaces a single 16-byte record in `last-sync.bin`. The `FTS1` signature precedes UTC (`u64`) and the CRC32 of the first 12 bytes (`u32`), both little-endian. Core ignores damaged records. If the history write fails, the current session keeps the confirmed sync in memory. After restart, Core can only report the last saved record. Diagnostics include `last_sync_storage_error` on read or write failure and omit it again after a successful write.
+
+For the settings role with `system.settings.read`, the `settings:last_sync_date` binding uses the current UTC offset and date format. A dash indicates missing history. On the factory face, `clock.warning` indicates approximate time only when the source is `checkpoint`. An RTC device never takes its current time from the sync history.
+
+### Periodic checkpoints
+
 The following checkpoint policy applies to platforms without `rtc_read`.
 
 `scene()` never writes `epoch`. The Core owner saves it in `tick()` every 60 seconds; `nextWake()` accounts for the checkpoint independently of frame rate. Successful `time_set` persists immediately and schedules the next checkpoint 60 seconds later. Storage failure preserves the running clock in RAM; `epoch_write_errors` and `epoch_checkpoint_disabled` expose the problem. Automatic retries stop after three failures (60 then 120 second delays) until a successful `time_set` or reboot. `epoch_durable_writes` counts successful writes by the current Core.

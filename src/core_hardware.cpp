@@ -86,15 +86,22 @@ void Core::systemTick(uint64_t at) {
     }
     if (rtcState_ == 1) {
         bool complete = false;
-        const auto result =
-            platform_.rtc_result ? platform_.rtc_result(rtcToken_, complete) : Error::not_supported;
-        if (complete || result != Error::ok || at >= rtcDeadline_) {
-            rtcError_ =
-                complete ? result : (result != Error::ok ? result : Error::source_unavailable);
+        // The adapter supplies no completion timestamp. Only accept a result
+        // observed before the deadline, including when the first tick was late.
+        Error result = Error::source_unavailable;
+        if (at < rtcDeadline_) {
+            result = platform_.rtc_result ? platform_.rtc_result(rtcToken_, complete)
+                                          : Error::not_supported;
+            if (platform_.monotonic() >= rtcDeadline_)
+                result = Error::source_unavailable;
+        }
+        if (complete || result != Error::ok) {
+            rtcError_ = result;
             rtcState_ = rtcError_ == Error::ok ? 2 : 3;
             if (rtcState_ == 2) {
                 rtcBootAccepted_ = true;
                 nextEpochSave_ = UINT64_MAX;
+                confirmTimeSync();
             }
             rtcNext_ = UINT64_MAX;
         } else {

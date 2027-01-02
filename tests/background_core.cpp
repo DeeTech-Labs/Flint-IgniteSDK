@@ -164,6 +164,7 @@ static void publicSettings(const fs::path &fixtures, const std::string &factory)
         CHECK(values.at("role1") == "system.clock/main" && values.at("hour_format") == "12");
         CHECK(values.at("date_format") == "dmy" && values.at("week_start") == "monday");
         CHECK(values.at("power_profile") == "balanced");
+        CHECK(values.at("last_sync_utc") == "0" && values.at("time_source") == "unset");
         CHECK(h.rows().at(worker).autostart);
         CHECK(fileBytes(path) == full);
     };
