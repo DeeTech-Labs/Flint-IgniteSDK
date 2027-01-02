@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Let the OS handle PWR immediately after Companion replaces the clock, even before the next Core tick. The previous touch guard no longer consumes the button press.
 - Honor an active-screen PWR unlock when the display adapter reports focus loss before the next Core tick. Pairing and owner changes still take priority.
 - Preview Lua watch faces and apps with `ignite run` without simulated presses by default. Use `--press-every 24` to restore the previous input schedule. Unsupported presses now report the component requirements.
 - Report a Core-only time update on platforms with a read-only RTC. An earlier RTC boot reading no longer counts as confirmation of a subsequent write.

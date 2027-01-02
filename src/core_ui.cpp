@@ -415,6 +415,11 @@ Error Core::operationRender(FlintRender::Scene &scene) {
     operationPaintAt_ = platform_.monotonic();
     return error;
 }
+bool Core::quickValid() const {
+    return quick_.owner && quick_.owner == runtime_.consumerGeneration() &&
+        runtime_.state() == State::active;
+}
+
 void Core::closeQuick() {
     if (!quick_.owner)
         return;
@@ -448,7 +453,7 @@ void Core::cancelQuickContact() {
 }
 
 bool Core::consumePowerButton(DisplayState display) {
-    if (quick_.page != QuickAction::lock)
+    if (quick_.page != QuickAction::lock || !quickValid())
         return false;
     cancelQuickContact();
     if (display == DisplayState::off)
@@ -499,7 +504,7 @@ Core::QuickAction Core::quickHit(int x, int y) const {
 }
 
 Error Core::quickInput(InputEvent event) {
-    if (quick_.owner != runtime_.consumerGeneration() || runtime_.state() != State::active) {
+    if (!quickValid()) {
         closeQuick();
         return Error::stale_handle;
     }
@@ -588,8 +593,7 @@ Error Core::quickInput(InputEvent event) {
 }
 
 void Core::quickTick() {
-    if (quick_.owner != runtime_.consumerGeneration() || runtime_.state() != State::active ||
-        install_ || edge_) {
+    if (!quickValid() || install_ || edge_) {
         closeQuick();
         return;
     }

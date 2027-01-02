@@ -375,6 +375,7 @@ class Core {
     } quick_;
     Error clockInput(InputEvent event);
     Error quickInput(InputEvent event);
+    bool quickValid() const;
     void cancelQuickContact();
     void closeQuick();
     void quickTick();
