@@ -7,6 +7,77 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from compile_ignite import compile_project
+
+
+def time_probe(root):
+    (root / "time.lua").write_text("""
+local function read(key) return ignite.read('system.settings.read', key) end
+local source, err = read('time_source')
+local trace, started = '', false
+local function append(mark)
+    trace = trace .. mark
+    ignite.value('result', trace)
+end
+ignite.schedule(0)
+ignite.value('result',source or err)
+return {
+    event=function(kind, n)
+        if kind == 'time_changed' and n == 0 then
+            local current = read('time_source')
+            append(current == 'rtc' and 'R' or current == 'companion' and 'C' or '?')
+        elseif kind == 'press' then
+            append('P')
+            ignite.schedule(450)
+            ignite.timer(1,450,false)
+        elseif kind == 'release' then
+            append('X')
+            ignite.schedule(0)
+        elseif kind == 'timer' then append('T') end
+    end,
+    update=function()
+        if started then append('U') end
+        started = true
+    end
+}
+""", encoding="utf-8")
+    (root / "quiet-time.lua").write_text("""
+ignite.read('system.settings.read','hour_format')
+ignite.schedule(0)
+ignite.value('result','idle')
+return {update=function() end, event=function(kind)
+    if kind == 'time_changed' then ignite.value('result','unexpected') end
+end}
+""", encoding="utf-8")
+    (root / "budget.lua").write_text("""
+local function probe() return ignite.read('system.settings.read','time_source') end
+probe()
+return {event=function(kind)
+    if kind=='time_changed' then for i=1,17 do probe() end end
+end, update=function(dt)
+    if dt>0 then
+        for i=1,15 do probe() end
+        local _,err=probe()
+        ignite.value('result',err)
+    end
+end}
+""", encoding="utf-8")
+
+    def component(name, path="time.lua", extra=()):
+        return dict(id=name, type="app", app_api=1, capabilities=65,
+                    permissions=["ui.render", "time.timer.create", *extra],
+                    budget=dict(internal=49152, external=0, instructions=4096),
+                    ui=[dict(kind="rect", w=280, h=240), dict(kind="text", text="${app.result}")],
+                    logic=dict(language="lua", path=path))
+
+    read = ["system.settings.read"]
+    project = dict(id="test.time", publisher="tests", name="Time", version=1,
+                   components=[component("watch", extra=read), component("denied"),
+                               component("quiet", "quiet-time.lua", read),
+                               component("hold", extra=[*read, "input.focused"]),
+                               component("budget", "budget.lua", read)])
+    (root / "time.ignit").write_bytes(compile_project(project, root))
+
+
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
     project = json.loads((ROOT / "examples/flappy-bird/project.json").read_text())
@@ -41,7 +112,8 @@ with tempfile.TemporaryDirectory() as directory:
         end}
     """)
     (root / "audio.ignit").write_bytes(compile_project(project, root))
+    time_probe(root)
     subprocess.run([sys.argv[1],str(root / "store"),str(FACTORY_DIR),
                     str(root / "game.ignit"),str(root / "fault.ignit"),
-                    str(root / "quiet.ignit"), str(root / "audio.ignit")],
+                    str(root / "quiet.ignit"), str(root / "audio.ignit"), str(root / "time.ignit")],
                    check=True, timeout=5)

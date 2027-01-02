@@ -11,7 +11,7 @@ using namespace flint;
         }                                                                                          \
     } while (false)
 int main(int argc, char **argv) {
-    CHECK(argc == 7);
+    CHECK(argc == 8);
     uint64_t now = 1000;
     Platform platform;
     platform.build_id = "lua-test";
@@ -33,6 +33,11 @@ int main(int argc, char **argv) {
     platform.mute_apply = [&](bool) {
         ++muteCalls;
         return Error::ok;
+    };
+    uint64_t rtc{};
+    platform.rtc_read = [&](uint64_t &epoch) {
+        epoch = rtc;
+        return rtc ? Error::ok : Error::source_unavailable;
     };
     Core core(argv[1], argv[2], platform);
     CHECK(core.begin() == Error::ok);
@@ -86,11 +91,11 @@ int main(int argc, char **argv) {
         const auto frame = core.handle({method, 1, false, data.data}, session);
         CHECK(Reader{frame.payload}.n(2) == uint16_t(expected));
     };
-    const auto setting = [&](const char *key, const char *value) {
+    const auto setting = [&](const char *key, const char *value, Error error = Error::ok) {
         Writer data;
         data.text(key);
         data.text(value);
-        send(Method::settings_set, data);
+        send(Method::settings_set, data, error);
     };
     std::filesystem::copy_file(argv[6], core.packages().staging());
     std::string id;
@@ -151,6 +156,118 @@ int main(int argc, char **argv) {
     setting("power_profile", "balanced");
     checkSound(true);
     CHECK(muteCalls == initialMuteCalls + 2);
+
+    // A successful time_source read during load opts in even without input.focused.
+    std::filesystem::copy_file(argv[7], core.packages().staging());
+    CHECK(core.packages().commit(core.packages().staging(), id) == Error::ok);
+    const auto launch = [&](const char *component) {
+        CHECK(core.launch(id, component) == Error::ok);
+        core.tick();
+    };
+    const auto expect = [&](const std::string &value) {
+        CHECK(core.runtime().manifest().id == id);
+        CHECK(core.scene(after) == Error::ok);
+        const std::string result(reinterpret_cast<const char *>(after.data), after.used);
+        if (result != value)
+            std::cerr << "expected " << value << ", got " << result << '\n';
+        CHECK(result == value);
+    };
+    Writer epoch;
+    epoch.n(1793592000, 8);
+    launch("watch");
+    expect("unset");
+    CHECK(core.runtime().nextWake() == UINT64_MAX);
+    rtc = 1793591000;
+    CHECK(core.tick());
+    expect("R");
+    CHECK(!core.tick());
+    send(Method::time_set, epoch);
+    setting("utc_offset", "-90");
+    setting("hour_format", "12");
+    CHECK(core.nextWake() <= now && core.runtime().nextWake() == 0);
+    expect("R");
+    CHECK(core.tick());
+    expect("RC");
+    CHECK(core.runtime().nextWake() == UINT64_MAX && core.nextWake() > now);
+    setting("utc_offset", "-090"); // Numeric equivalent.
+    setting("hour_format", "12");
+    setting("date_format", "dmy"); // First explicit write of the default.
+    setting("show_seconds", "1");
+    setting("utc_offset", "999", Error::invalid_argument);
+    setting("time_source", "rtc", Error::invalid_argument);
+    const auto store = std::filesystem::path(argv[1]);
+    CHECK(std::filesystem::create_directory(store / "settings.bin.tmp"));
+    setting("hour_format", "24", Error::io_error);
+    setting("utc_offset", "0", Error::io_error);
+    CHECK(std::filesystem::remove(store / "settings.bin.tmp"));
+    CHECK(std::filesystem::create_directory(store / "epoch.tmp"));
+    send(Method::time_set, epoch, Error::io_error);
+    CHECK(std::filesystem::remove(store / "epoch.tmp"));
+    core.tick();
+    expect("RC");
+    setting("date_format", "ymd");
+    core.tick();
+    expect("RCC");
+    setting("week_start", "sunday");
+    core.tick();
+    expect("RCCC");
+    setting("hour_format", "24");
+    core.tick();
+    expect("RCCCC");
+
+    // Suspend and screen changes discard queued events and the subscription.
+    setting("utc_offset", "15");
+    CHECK(core.runtime().nextWake() == 0);
+    CHECK(core.runtime().suspend() == Error::ok);
+    setting("utc_offset", "30");
+    CHECK(core.runtime().resume() == Error::ok);
+    setting("utc_offset", "45");
+    core.tick();
+    expect("RCCCC");
+    launch("watch");
+    setting("utc_offset", "60");
+    launch("quiet");
+    send(Method::time_set, epoch);
+    core.tick();
+    expect("idle");
+    launch("denied");
+    setting("hour_format", "12");
+    core.tick();
+    expect(std::to_string(unsigned(Error::permission_denied)));
+
+    // Input first, no premature repeat, no stolen deadline or second update.
+    launch("hold");
+    const auto input = [&](InputKind kind) {
+        CHECK(core.runtime().postInput({kind, 1, core.runtime().generation()}) == Error::ok);
+    };
+    input(InputKind::press);
+    setting("utc_offset", "75");
+    core.tick();
+    expect("PC");
+    const auto due = now + 450;
+    CHECK(core.runtime().nextWake() == due);
+    now = due - 1;
+    setting("utc_offset", "90");
+    core.tick();
+    expect("PCC");
+    CHECK(core.runtime().nextWake() == due);
+    now = due;
+    send(Method::time_set, epoch);
+    core.tick();
+    expect("PCCCTU");
+    now += 450;
+    input(InputKind::release);
+    setting("utc_offset", "105");
+    core.tick();
+    expect("PCCCTUXC");
+    CHECK(core.runtime().nextWake() == UINT64_MAX);
+
+    // The event and the due update share the 32-call native budget.
+    launch("budget");
+    now += 100;
+    setting("utc_offset", "120");
+    core.tick();
+    expect(std::to_string(unsigned(Error::quota_exceeded)));
 
     std::cout << "Lua scheduler, suspend, input permission and factory recovery: "
                  "passed\n";
