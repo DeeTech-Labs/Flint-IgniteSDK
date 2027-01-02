@@ -272,6 +272,7 @@ int main(int argc, char **argv) {
     CHECK(std::filesystem::create_directory(store / "settings.bin.tmp"));
     setting("hour_format", "24", Error::io_error);
     setting("utc_offset", "0", Error::io_error);
+    CHECK(core.runtime().nextWake() == UINT64_MAX); // No time_changed pending before tick.
     CHECK(std::filesystem::remove(store / "settings.bin.tmp"));
     CHECK(std::filesystem::create_directory(store / "epoch.tmp"));
     send(Method::time_set, epoch, Error::io_error);
