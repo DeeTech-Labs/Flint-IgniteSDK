@@ -6,6 +6,7 @@ The format follows Keep a Changelog.
 ## [Unreleased]
 
 ### Fixed
+- Preserve the last restorable [clock checkpoint](docs/en/ARCHITECTURE.md#periodic-checkpoints) on devices without an RTC when the running clock passes the UTC limit. Core skips out-of-range writes and retries. The restored time remains approximate.
 - Schedule the Events month view at local midnight instead of polling every second. Rebuild Core together with the version 4 `system.calendar` factory package.
 - Skip minute redraw deadlines for idle declarative watch faces such as Dusk when the adapter confirms the display is off. Lua schedules and time checkpoints are unchanged.
 - Keep taps and holds next to the Apps scroll indicator consistent when moves arrive together. Entering the visible track still cancels selection. Update Core and Launcher v9 together.
