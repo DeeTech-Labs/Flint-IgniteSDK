@@ -36,7 +36,24 @@ static void panelSleep(const fs::path &root, const char *factory) {
     CHECK(backend.add(light) == Error::ok);
     Platform platform;
     platform.monotonic = [&] { return now; };
-    platform.sensors = &backend;
+    struct Gate final : sensors::Backend {
+        sensors::Simulation &source;
+        bool frozen{};
+        explicit Gate(sensors::Simulation &backend) : source(backend) {}
+        size_t catalog(std::span<sensors::Source> out) override {
+            return source.catalog(out);
+        }
+        void demand(std::span<const sensors::Demand> requests) override {
+            source.demand(requests);
+        }
+        size_t poll(uint64_t at, std::span<sensors::Sample> out) override {
+            return frozen ? 0 : source.poll(at, out);
+        }
+        uint64_t nextWake() const override {
+            return frozen ? UINT64_MAX : source.nextWake();
+        }
+    } gate(backend);
+    platform.sensors = &gate;
     platform.rtc_read = [](uint64_t &) { return Error::source_unavailable; };
     platform.rtc_set = [](uint64_t, uint64_t &token) {
         token = 1;
@@ -137,6 +154,48 @@ static void panelSleep(const fs::path &root, const char *factory) {
     CHECK(level == 70 && backend.nextWake() == UINT64_MAX);
     core.notifyDisplayWake();
     CHECK(level == 70 && backend.nextWake() == UINT64_MAX);
+
+    now += light.staleAfterMs;
+    set("brightness_fallback", "35");
+    CHECK(backend.setValue(2, sensors::Channel::ambient_light, {}) == Error::ok);
+    set("brightness_mode", "automatic");
+    const auto advance = [&](unsigned ms) {
+        now += ms;
+        core.tick();
+        core.tick();
+    };
+    for (bool frozen : {false, true}) {
+        for (unsigned i = 0; i < 14; ++i)
+            advance(1000);
+        CHECK(level == 10);
+        core.notifyDisplayOff();
+        gate.frozen = frozen;
+        backend.available(2, frozen);
+        for (unsigned i = 0; i < 3; ++i) {
+            core.notifyDisplayWake();
+            advance(10);
+            CHECK(level == 10);
+            core.notifyDisplayOff();
+            CHECK(core.nextWake(DisplayState::off) == UINT64_MAX);
+        }
+        core.notifyDisplayWake();
+        const auto wake = now;
+        CHECK(core.nextWake() <= wake + 1000);
+        advance(999);
+        CHECK(level == 10 && core.nextWake() == wake + 1000);
+        core.notifyDisplayWake(); // A duplicate notification cannot extend the grace period.
+        advance(1);
+        std::cout << (frozen ? "Frozen" : "Failed") << " ALS after one second: " << level << "%\n";
+        CHECK(level == 15);
+        for (unsigned expected : {20, 25, 30, 35, 35}) {
+            advance(1000);
+            CHECK(level == expected);
+        }
+        gate.frozen = false;
+        backend.available(2, true);
+        advance(1000);
+        CHECK(level == 30);
+    }
 }
 
 static void hardwareTests(const fs::path &root, const char *factory) {

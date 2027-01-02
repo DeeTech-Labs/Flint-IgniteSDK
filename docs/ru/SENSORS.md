@@ -52,6 +52,8 @@ Mask bits0..5 соответствуют порядку каналов выше.
 
 Authenticated settings_get/set: brightness_mode=manual/automatic, brightness_manual5..100, brightness_fallback5..100, audio_muted0/1. Read-only brightness_supported/mute_supported отражают backend. Автояркость создаёт system demand ALS1Hz, EMA1/4 на новом sample, hysteresis3п.п., максимум5п.п./s. Ошибка ALS ведёт к fallback50% по умолчанию. Override прекращается при expiry, смене consumer, suspend или revoke, затем возвращается системная политика. Это начальная policy без измеренной фотометрической калибровки.
 
+После подтверждённого выключения экрана Core снимает системный запрос автояркости. При пробуждении он удерживает последний подтверждённый уровень с учётом ограничения профиля до одного периода ALS (1 с). Если нового корректного образца нет, в том числе при неизменном кэше, действуют обычный гистерезис и ограничение скорости перехода к `brightness_fallback`. Новый корректный образец возобновляет автоматическую регулировку.
+
 RTC использует валидный UTC cache и monotonic extrapolation. time_set сначала durably обновляет Core epoch fallback, затем запрашивает RTC write/readback. Success time_set — Core принял время, не подтверждение RTC. time_status(epoch:u64,state:u8,error:u16) сообщает0 no RTC/Core-only,1 pending,2 RTC confirmed,3 partial RTC failure. Пока pending следующий time_set запрещён. Deadline5s; частичный отказ не откатывает уже принятое Core время. При настроенном RTC периодические epoch Flash checkpoints отключены; trusted time_set пишет fallback один раз. Sensor deadlines/grant expiry всегда monotonic.
 
 ## Companion wire и диагностика

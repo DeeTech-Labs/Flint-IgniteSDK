@@ -285,8 +285,9 @@ After confirmed shutdown Core releases only the system ambient-light demand.
 On leaving off, call `Core::notifyDisplayWake()` once on the owner thread before
 checking brightness restoration. This includes button, gesture and alert wakes.
 Core resumes automatic brightness and holds the last confirmed policy level,
-subject to the current profile cap, until a fresh sample arrives. Other sensor
-consumers and timer deadlines continue throughout sleep.
+subject to the current profile cap, for up to one second. If no fresh sample
+arrives, it moves toward the configured fallback by at most five percentage
+points per second. Other sensor consumers and timers continue during sleep.
 
 Check `Core::brightnessRestorePending()` after `scene()` and before revealing
 the screen. While it returns `true`, withhold ordinary frames. Core also

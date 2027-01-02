@@ -455,6 +455,7 @@ void Core::notifyDisplayWake() {
         return;
     displayOff_ = false;
     const auto at = platform_.monotonic();
+    lightWakeAt_ = at;
     // A diagnostic or app may have kept the sensor running while the panel slept.
     const auto cached =
         sensors_.inspect(0, sensors::bit(sensors::Channel::ambient_light), false, at);

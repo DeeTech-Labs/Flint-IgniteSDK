@@ -146,7 +146,8 @@ class Core {
     bool autoBrightnessAvailable() const;
     sensors::SourceId lightSource_{};
     double filteredLux_{};
-    uint64_t lightSample_{}, lightGeneration_{};
+    static constexpr uint32_t LightPeriodMs = 1000;
+    uint64_t lightSample_{}, lightGeneration_{}, lightWakeAt_{};
     bool luxValid_{}, displayOff_{}, awaitingLight_{};
     enum class LightState : uint8_t { idle, active, restoring, waiting };
     LightState lightState_{};

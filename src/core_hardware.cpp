@@ -137,7 +137,7 @@ void Core::brightnessTick(uint64_t at) {
         lightSource_ = wanted;
         luxValid_ = false;
         if (wanted) {
-            const auto demand = sensors_.systemDemand(wanted, mask, 1000);
+            const auto demand = sensors_.systemDemand(wanted, mask, LightPeriodMs);
             if (demand != Error::ok)
                 brightnessError_ = demand;
         }
@@ -174,10 +174,24 @@ void Core::brightnessTick(uint64_t at) {
             luxValid_ = false;
         brightnessNext_ = std::min(brightnessNext_, retryAt);
     }
-    // Keep the last confirmed policy level until a new sample arrives.
-    // Temporary app and flashlight levels must not become the wake target.
-    if (automatic && awaitingLight_ && policyBrightness_ <= 100)
-        target = policyBrightness_;
+    // Keep the pre-wake sample excluded even after the grace period. A sensor
+    // may leave a valid but frozen cache behind. Only a new identity ends it.
+    if (automatic && awaitingLight_) {
+        const auto deadline = lightWakeAt_ > UINT64_MAX - LightPeriodMs
+            ? UINT64_MAX
+            : lightWakeAt_ + LightPeriodMs;
+        if (displayOff_ || at < deadline) {
+            if (policyBrightness_ <= 100)
+                target = policyBrightness_;
+            if (!displayOff_)
+                brightnessNext_ = std::min(brightnessNext_, deadline);
+        } else if (lightState_ != LightState::idle && policyBrightness_ <= 100) {
+            // A delayed flashlight restore starts from the last ordinary
+            // brightness, not the temporary PWM level still in the driver.
+            target = unsigned(std::clamp(int(target), int(policyBrightness_) - 5,
+                int(policyBrightness_) + 5));
+        }
+    }
     if (brightnessUntil_) {
         target = brightnessOverride_;
         brightnessNext_ = std::min(brightnessNext_, brightnessUntil_);
