@@ -482,9 +482,8 @@ public:
     }
     // Owner thread. Effective motion policy, including the active power profile.
     bool reducedMotion() const;
-    uint64_t nextWake() const;
     // Pass off only after confirmed panel shutdown. Use active while dimming or restoring.
-    uint64_t nextWake(DisplayState display) const;
+    uint64_t nextWake(DisplayState display = DisplayState::active) const;
     Error lastLogicError() const {
         return lastLogicError_;
     }

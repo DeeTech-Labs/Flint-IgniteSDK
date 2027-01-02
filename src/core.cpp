@@ -722,9 +722,6 @@ uint64_t Core::clockRedrawDeadline(uint64_t at, DisplayState display) const {
     const auto delay = (period - (epoch_ + elapsed / 1000) % period) * 1000 - elapsed % 1000;
     return delay <= UINT64_MAX - at ? at + delay : UINT64_MAX;
 }
-uint64_t Core::nextWake() const {
-    return nextWake(DisplayState::active);
-}
 uint64_t Core::nextWake(DisplayState display) const {
     const auto at = platform_.monotonic();
     if ((chooser_ && chooser_->dirty) || !pendingUiAction_.empty() || install_ || operationDirty_ ||
